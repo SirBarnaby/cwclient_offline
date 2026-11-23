@@ -13,6 +13,8 @@ namespace CW.Kex
     /// map is left out when either bundle is in the cache without a Unity bundle signature after
     /// the cache's 4-byte version prefix. Bundles not in the cache yet still count: the content
     /// server can supply them, and a failed try turns into a stub that this check then catches.
+    /// A bundle copied in without the prefix (signature at byte 0) counts the same way, because
+    /// the game sees no matching version in it and downloads the map again.
     /// The CW.Bots self-test reads <see cref="Playable"/> by reflection; keep its name and signature.
     /// </summary>
     public static class OfflineMaps
@@ -45,11 +47,16 @@ namespace CW.Kex
                 var head = new byte[12];
                 using (var stream = file.OpenRead())
                     if (stream.Read(head, 0, head.Length) < head.Length) return false;
-                string signature = Encoding.ASCII.GetString(head, 4, 8);
-                return signature == "UnityWeb" || signature == "UnityRaw";
+                return Signed(head, 4) || Signed(head, 0);
             }
             catch (IOException) { return false; }
             catch (UnauthorizedAccessException) { return false; }
+        }
+
+        private static bool Signed(byte[] head, int at)
+        {
+            string signature = Encoding.ASCII.GetString(head, at, 8);
+            return signature == "UnityWeb" || signature == "UnityRaw";
         }
     }
 }
