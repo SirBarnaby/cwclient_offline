@@ -529,7 +529,6 @@ namespace CW.Kex.SelfTest
             return 0;
         }
 
-        /// <summary>What a click on the loading screen's READY does.</summary>
         /// <summary>Does what a click on the loading card's READY does (LoadingGUI.GameGUI).</summary>
         private static void ContinueFromLoading()
         {
