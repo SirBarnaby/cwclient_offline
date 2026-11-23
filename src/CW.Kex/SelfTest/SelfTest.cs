@@ -135,7 +135,80 @@ namespace CW.Kex.SelfTest
                 Line("  " + p.playerInfo.Nick + ": level " + (GunGameServer.LevelOf(p.ID) + 1));
             }
 
+            // 7. Extra steps other plugins' tests add, still in the match.
+            yield return ExtraSteps();
+
             Finish();
+        }
+
+        /// <summary>
+        /// Runs <c>BepInEx\config\kex-selftest-extra.txt</c> if it exists, one step per line:
+        /// <c>console &lt;line&gt;</c>, <c>wait &lt;seconds&gt;</c>, <c>shot &lt;name&gt;</c>, <c>players</c>, <c>log &lt;text&gt;</c>.
+        /// Lines starting with # are comments. The file is kept so the steps run every time.
+        /// </summary>
+        private static IEnumerator ExtraSteps()
+        {
+            string path = Path.Combine(Paths.ConfigPath, "kex-selftest-extra.txt");
+            if (!File.Exists(path)) yield break;
+            string[] lines;
+            try { lines = File.ReadAllLines(path); }
+            catch (IOException e) { Line("extra steps not read: " + e.Message); yield break; }
+
+            Line("extra steps from kex-selftest-extra.txt");
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                int cut = line.IndexOf(' ');
+                string verb = (cut < 0 ? line : line.Substring(0, cut)).ToLowerInvariant();
+                string arg = cut < 0 ? "" : line.Substring(cut + 1).Trim();
+                if (!Main.IsGameLoaded && verb != "log") { Line("extra: match ended, stopping"); yield break; }
+
+                switch (verb)
+                {
+                    case "console":
+                        Line("extra: console " + arg);
+                        ServerCreator.BotsLink.Console(arg);
+                        break;
+                    case "wait":
+                        float seconds;
+                        if (!float.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out seconds)) seconds = 1f;
+                        Line("extra: wait " + seconds + " s");
+                        yield return new WaitForSeconds(Mathf.Clamp(seconds, 0f, 600f));
+                        break;
+                    case "shot":
+                        yield return Shot("extra-" + SafeName(arg));
+                        break;
+                    case "players":
+                        Players();
+                        break;
+                    case "log":
+                        Line("extra: " + arg);
+                        break;
+                    default:
+                        Line("extra: unknown step '" + line + "'");
+                        break;
+                }
+            }
+        }
+
+        private static void Players()
+        {
+            int alive = 0, total = 0;
+            foreach (var p in Peer.ClientGame.AllPlayers)
+            {
+                if (p == null) continue;
+                total++;
+                if (p.IsAlive) alive++;
+            }
+            Line("extra: players " + total + ", alive " + alive);
+        }
+
+        private static string SafeName(string name)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in name) sb.Append(char.IsLetterOrDigit(ch) || ch == '-' ? ch : '_');
+            return sb.Length > 0 ? sb.ToString() : "shot";
         }
 
         private static bool MenuReady()

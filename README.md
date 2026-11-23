@@ -53,6 +53,10 @@ Create `BepInEx/config/kex-selftest.flag` (or start `CWClient.exe -kexselftest`)
 screenshots the menu and both Settings tabs, hosts a gun game with five bots, spawns, forces a level-up
 swap, plays 30 seconds and quits. Results: `BepInEx/kex-selftest/report.txt` and PNGs.
 
+Other plugins can add steps that run in the same match, before it quits, through
+`BepInEx/config/kex-selftest-extra.txt` (kept between runs), one per line: `console <line>`,
+`wait <seconds>`, `shot <name>`, `players`, `log <text>`; `#` starts a comment.
+
 ## For other plugins
 
 `CW.Kex.KexMatch`: `Mode` (-1 not hosting, 0-3 game modes, 100 gun game), `IsGunGame`, `Realism`,

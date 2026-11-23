@@ -94,7 +94,7 @@ namespace CW.Kex.ServerCreator
             if (field != null) field.SetValue(null, value);
         }
 
-        private static void Console(string line)
+        internal static void Console(string line)
         {
             try
             {
