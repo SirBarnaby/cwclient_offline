@@ -212,10 +212,16 @@ namespace CW.Kex.SelfTest
 
             Step("spawn");
             until = Time.realtimeSinceStartup + 60f;
-            while (Time.realtimeSinceStartup < until && !LocalAlive())
+            while (Time.realtimeSinceStartup < until && !LocalAlive() && MatchRunning())
             {
                 TrySpawn();
                 yield return Wait(2f);
+            }
+            if (!MatchRunning())
+            {
+                Check("match still running after loading (it closed: " + LoadState() + ")", false);
+                Finish();
+                yield break;
             }
             if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
@@ -510,6 +516,12 @@ namespace CW.Kex.SelfTest
                 me.Spawn();
             }
             catch (Exception e) { Line("spawn: " + e.Message); }
+        }
+
+        private static bool MatchRunning()
+        {
+            try { return Main.IsGameLoaded && Peer.Info != null && Peer.ServerGame != null && Peer.ClientGame != null; }
+            catch { return false; }
         }
 
         private static bool LocalAlive()

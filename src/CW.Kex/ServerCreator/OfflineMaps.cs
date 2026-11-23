@@ -18,6 +18,7 @@ namespace CW.Kex
     public static class OfflineMaps
     {
         private static readonly Dictionary<string, bool> Known = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> Logged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>False when one of the map's bundles is an empty stub in the local cache.</summary>
         public static bool Playable(string mapName)
@@ -27,7 +28,7 @@ namespace CW.Kex
             string cache = Path.Combine(Paths.GameRootPath, "Cache");
             bool ok = !Directory.Exists(cache) || (Bundle(cache, mapName) && Bundle(cache, mapName + "_add"));
             Known[mapName] = ok;
-            if (!ok) Plugin.Log.LogInfo("offline maps: " + mapName + " has an empty bundle in Cache, not offered");
+            if (!ok && Logged.Add(mapName)) Plugin.Log.LogInfo("offline maps: " + mapName + " has an empty bundle in Cache, not offered");
             return ok;
         }
 
