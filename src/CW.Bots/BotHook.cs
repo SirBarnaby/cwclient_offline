@@ -5,7 +5,8 @@ namespace CW.Bots
         public static int Think(int saved, object bot)
         {
             var dir = BotDirector.Instance;
-            if (dir == null || !Refl.Ready) return 0;
+            // The game's own 'botstop' holds every bot where it stands until 'botstart'.
+            if (dir == null || !Refl.Ready || !Refl.BotsMayMove) return 0;
 
             try
             {

@@ -28,7 +28,9 @@ namespace CW.Bots.Patches
                 var added = loading[loading.Count - 1];
                 if (added == null) return;
 
-                dir.RegisterBotBody(Refl.Group(added));
+                int group = Refl.Group(added);
+                dir.RegisterBotBody(group);
+                HostGuard.Link(Refl.NetworkPlayerOf(added), group);
             }
             catch (System.Exception e)
             {

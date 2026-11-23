@@ -156,6 +156,8 @@ namespace CW.Bots
         internal static int Joins;
         internal static int Leaves;
         internal static int RageQuits;
+        internal static int Drops;
+        internal static int Refusals;
         internal static int Errors;
         private static readonly Dictionary<string, int> ErrorCounts = new Dictionary<string, int>();
         private static bool _reportStarted;
@@ -178,7 +180,8 @@ namespace CW.Bots
                       + " mode=" + Modes.Current + (dir.IsGunGame ? " (gun game)" : string.Empty));
             lines.Add("  lobby: " + dir.BodyCount + " bodies, " + dir.Wanted + " wanted, " + SkillProfile.NameOf(dir.SkillTier) + (dir.Mixed ? " mixed" : string.Empty)
                       + ", chat " + (Plugin.ChatEnabled.Value ? "on" : "off") + ", antics " + (Plugin.Antics.Value ? "on" : "off")
-                      + "; joins " + Joins + ", leaves " + Leaves + ", rage quits " + RageQuits + ", errors " + Errors);
+                      + "; joins " + Joins + ", leaves " + Leaves + ", rage quits " + RageQuits + ", dropped by the server " + Drops
+                      + ", turned away " + Refusals + ", errors " + Errors);
             lines.Add("  nav: " + (dir.Grid == null ? "none" : dir.Grid.Count + " nodes") + ", bake " + dir.BakeStatus
                       + ", spots " + (dir.Spots == null ? "none" : dir.Spots.Status));
 

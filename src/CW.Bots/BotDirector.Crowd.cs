@@ -173,6 +173,55 @@ namespace CW.Bots
             _nextTopUp = Mathf.Max(_nextTopUp, Time.time + 15f + (float)_rng.NextDouble() * 30f);
         }
 
+        // ------------------------------------------------------------------ the server dropping bots
+
+        private readonly HashSet<string> _refusalsSaid = new HashSet<string>();
+
+        /// <summary>
+        /// The server is dropping a bot (a kick, a failed profile load, or a leave we asked for).
+        /// Our own leaves are already known; anything else is worth one log line.
+        /// </summary>
+        internal void NoteServerDrop(object serverPlayer, string reason)
+        {
+            int group;
+            try { group = Refl.Group(serverPlayer); }
+            catch (System.Exception) { return; }
+            var a = AgentByGroup(group);
+            if ((a != null && a.QuitScheduled) || RecentlyDeparted(group)) return;
+            Telemetry.Drops++;
+            var b = BrainFor(group);
+            Plugin.Log.LogInfo((b != null ? b.Name : "bot g" + group) + " is dropped by the server" + (string.IsNullOrEmpty(reason) ? string.Empty : ": " + reason));
+        }
+
+        /// <summary>The server closed a bot's connection: only the bot goes, so despawn its own client and forget it.</summary>
+        internal void BotConnectionClosed(int group, string reason)
+        {
+            if (RecentlyDeparted(group)) return;
+            var a = AgentByGroup(group);
+            object client = a != null ? a.Bot : Refl.FindBotClient(group);
+            try { Refl.QuitBotClient(client); }
+            catch (System.Exception e) { Plugin.Log.LogWarning("bot client cleanup failed: " + e.Message); }
+            _departed[group] = Time.time;
+            Forget(group);
+            // A replacement turns up a little later, like someone new joining.
+            _nextTopUp = Mathf.Max(_nextTopUp, Time.time + 4f + (float)_rng.NextDouble() * 6f);
+        }
+
+        /// <summary>Peer.AddBot turned a bot away (server full and the like): say why once, then wait before trying again.</summary>
+        internal void JoinRefused(string reason)
+        {
+            Telemetry.Refusals++;
+            string key = reason ?? string.Empty;
+            if (_refusalsSaid.Add(key)) Plugin.Log.LogInfo("the server turned a bot away" + (key.Length > 0 ? ": " + key : string.Empty));
+            _nextTopUp = Mathf.Max(_nextTopUp, Time.time + 15f);
+        }
+
+        private bool RecentlyDeparted(int group)
+        {
+            float gone;
+            return _departed.TryGetValue(group, out gone) && Time.time - gone < 10f;
+        }
+
         private void ProcessLeaving(float now)
         {
             for (int i = 0; i < _leaving.Count; i++)
