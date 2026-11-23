@@ -11,14 +11,14 @@ namespace CW.Bots
     {
         internal static Type TChatInfo, TRadioEnum, TLanguage, TServerNetPlayer, TTacticalPoint, TPlacement;
 
-        private static MethodInfo _serverChat, _serverRadio, _nickGet, _idGet, _isAliveGet;
+        private static MethodInfo _serverChat, _serverRadio, _piNickGet, _idGet;
         private static MethodInfo _matchStateGet, _placementGet, _playerDisconnected, _quitFromServer, _beaconGet;
         private static FieldInfo _fUiNick, _fUiClanTag, _fUiNickColor, _fPiLevel, _fPiClanTag, _fPiUserId, _fPiNickColor;
         private static FieldInfo _fTacticalPoints, _fTpState, _fPlacementState;
         private static MethodInfo _obscuredToInt;
         private static FieldInfo _fWpName, _fWpShortName, _fPiBuffs, _fBearPlacement, _fBearWins, _fUsecWins;
         private static MethodInfo _gameModeInfo, _pointInAction;
-        private static FieldInfo _fIsWalk, _fBotMove;
+        private static FieldInfo _fIsWalk, _fBotMove, _fTeamChosen;
         private static MethodInfo _netPlayerGet;
 
         private static void InitEx()
@@ -36,9 +36,10 @@ namespace CW.Bots
             if (serverGame != null && TRadioEnum != null)
                 _serverRadio = AccessTools.Method(serverGame, "Radio", new[] { TRadioEnum, typeof(bool) });
 
-            _nickGet = AccessTools.PropertyGetter(TBaseNetPlayer, "Nick");
+            // Never BaseNetPlayer.Nick/IsAlive/Health, PlayerInfo.Health or EntityNetPlayer.IsClientPlayer: the game
+            // treats any caller outside its own assembly as tampering and disconnects (see TamperSafeTests).
+            _piNickGet = AccessTools.PropertyGetter(TPlayerInfo, "Nick");
             _idGet = AccessTools.PropertyGetter(TBaseNetPlayer, "ID");
-            _isAliveGet = AccessTools.PropertyGetter(TBaseNetPlayer, "IsAlive");
             _matchStateGet = AccessTools.PropertyGetter(TBaseGame, "MatchState");
             _placementGet = AccessTools.PropertyGetter(TBaseGame, "Placement");
             if (TServerNetPlayer != null)
@@ -46,6 +47,7 @@ namespace CW.Bots
             _quitFromServer = AccessTools.Method(TBotNetPlayer, "QuitFromServer");
             _netPlayerGet = AccessTools.PropertyGetter(TBaseRpcNetPlayer, "NetworkPlayer");
             _fBotMove = AccessTools.Field(TCVars, "g_botmove");
+            _fTeamChosen = AccessTools.Field(TBotNetPlayer, "_isTeamChoosen");
             if (TPlacement != null) _beaconGet = AccessTools.PropertyGetter(TPlacement, "Beacon");
             _fPlacementState = TPlacement == null ? null : AccessTools.Field(TPlacement, "state");
 
@@ -96,10 +98,16 @@ namespace CW.Bots
 
         // ---- identity ----
 
+        /// <summary>What BaseNetPlayer.Nick returns ("unknown" reads as empty), read from its PlayerInfo.</summary>
         internal static string Nick(object netPlayer)
         {
-            if (netPlayer == null || _nickGet == null) return string.Empty;
-            try { return (string)_nickGet.Invoke(netPlayer, null) ?? string.Empty; }
+            if (netPlayer == null || _piNickGet == null) return string.Empty;
+            try
+            {
+                var info = PlayerInfo(netPlayer);
+                string nick = info == null ? null : (string)_piNickGet.Invoke(info, null);
+                return nick == null || nick == "unknown" ? string.Empty : nick;
+            }
             catch (TargetInvocationException) { return string.Empty; }
         }
 
@@ -108,9 +116,11 @@ namespace CW.Bots
             return netPlayer == null || _idGet == null ? -1 : ToInt(_idGet.Invoke(netPlayer, null));
         }
 
+        /// <summary>What BaseNetPlayer.IsAlive returns (!playerInfo.dead), without calling it.</summary>
         internal static bool IsAlive(object netPlayer)
         {
-            return netPlayer != null && _isAliveGet != null && (bool)_isAliveGet.Invoke(netPlayer, null);
+            var info = netPlayer == null ? null : PlayerInfo(netPlayer);
+            return info != null && !Dead(info);
         }
 
         internal static int UserIdOf(object playerInfo)
@@ -212,6 +222,17 @@ namespace CW.Bots
             foreach (var o in UnityEngine.Object.FindObjectsOfType(TBotNetPlayer))
                 if (o != null && Group(o) == group) return o;
             return null;
+        }
+
+        /// <summary>
+        /// Lets a bot client pick a team again (BotNetPlayer._isTeamChoosen = false); its next LateUpdate asks the
+        /// server. True when the flag was set. The game pools bot clients and never clears this flag.
+        /// </summary>
+        internal static bool ResetTeamChoice(object botClient)
+        {
+            if (botClient == null || _fTeamChosen == null || !(bool)_fTeamChosen.GetValue(botClient)) return false;
+            _fTeamChosen.SetValue(botClient, false);
+            return true;
         }
 
         /// <summary>The game's own bot switch: 'botstop' clears it (bots hold still), 'botstart' sets it. On by default.</summary>

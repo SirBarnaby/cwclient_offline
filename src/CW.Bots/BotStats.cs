@@ -26,13 +26,14 @@ namespace CW.Bots
         internal readonly List<float> FirstShot = new List<float>();
         internal readonly Dictionary<string, float> StateTime = new Dictionary<string, float>();
 
+        private const float TurnWindow = 0.05f;
         private static readonly char[] KeyBreaks = { ' ', '(' };
         private string _lastState;
         private string _lastKey;
         private Vector3 _lastPos;
         private bool _hasPos;
         private bool _firing;
-        private float _lastYaw;
+        private float _windowYaw, _windowTime;
         private object _seen;
         private float _seenAt = -1f;
 
@@ -50,11 +51,22 @@ namespace CW.Bots
             {
                 float step = (a.Position - _lastPos).magnitude;
                 if (step < 3f) Distance += step;
-                float turn = Mathf.Abs(Mathf.DeltaAngle(_lastYaw, a.Yaw)) / Mathf.Max(dt, 0.005f);
-                if (turn > MaxTurn) MaxTurn = turn;
+                // Turn speed over 50 ms windows: one uncapped frame of a few ms says nothing about the hand.
+                _windowTime += dt;
+                if (_windowTime >= TurnWindow)
+                {
+                    float turn = Mathf.Abs(Mathf.DeltaAngle(_windowYaw, a.Yaw)) / _windowTime;
+                    if (turn > MaxTurn) MaxTurn = turn;
+                    _windowYaw = a.Yaw;
+                    _windowTime = 0f;
+                }
+            }
+            else
+            {
+                _windowYaw = a.Yaw;
+                _windowTime = 0f;
             }
             _lastPos = a.Position;
-            _lastYaw = a.Yaw;
             _hasPos = true;
 
             bool fire = (buttons & Btn.Fire) != 0;
