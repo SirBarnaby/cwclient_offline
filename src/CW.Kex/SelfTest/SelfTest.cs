@@ -134,7 +134,9 @@ namespace CW.Kex.SelfTest
                 while (!LoadProfile.profileLoaded && Time.realtimeSinceStartup < until) yield return Wait(1f);
             }
             if (!Check("signed in and profile loaded", LoadProfile.profileLoaded)) { Finish(); yield break; }
-            yield return Wait(6f);
+            yield return Wait(3f);
+            PressStart();
+            yield return Wait(3f);
 
             var info = Harmony.GetPatchInfo(AccessTools.Method(typeof(MainGUI), "MainGUIMainButtons"));
             Check("CREATE GAME button patched into the main menu", info != null && info.Transpilers.Count > 0);
@@ -458,6 +460,21 @@ namespace CW.Kex.SelfTest
                 return (suits == null ? "not loaded" : suits.Count + " loaded") + ", current suit " + index;
             }
             catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
+        }
+
+        /// <summary>
+        /// After sign-in the title screen waits over the menu for START; do what that button does.
+        /// </summary>
+        private static void PressStart()
+        {
+            if (!LoadProfile.splashScreenOn) return;
+            LoadProfile.splashScreenOn = false;
+            if (SplashGUI.I != null)
+            {
+                SplashGUI.I.Hide(0.35f);
+                SplashGUI.I.buttonA.Hide(0.5f, 0f);
+            }
+            Line("title screen: START pressed");
         }
 
         private static int DeathmatchMap()
