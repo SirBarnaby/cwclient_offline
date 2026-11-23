@@ -57,6 +57,7 @@ namespace CW.Bots
             Application.runInBackground = true;
             _dir = Path.Combine(Paths.BepInExRootPath, "cw-bots-selftest");
             Directory.CreateDirectory(_dir);
+            WatchGameConsole();
             host.StartCoroutine(Guarded(Suite(spec)));
         }
 
@@ -203,6 +204,7 @@ namespace CW.Bots
             if (!Check("CW.Kex create-game window found", kexConfig != null && window != null)) yield break;
 
             int map = spec.Map >= 0 ? spec.Map : PickMap(spec.Mode == Modes.GunGame ? Modes.Deathmatch : spec.Mode);
+            if (!Check("a map for mode " + spec.Mode + " has its content on disk", map >= 0)) yield break;
             SetEntry(kexConfig, "Map", map);
             SetEntry(kexConfig, "Mode", spec.Mode);
             SetEntry(kexConfig, "MaxPlayers", Mathf.Min(30, spec.Bots + 4));
@@ -418,6 +420,32 @@ namespace CW.Bots
                 yield return new WaitForSeconds(1f);
             }
             Check("signed in, profile loaded" + (sent ? " (self-test pressed Sign In)" : string.Empty), ProfileLoaded());
+            if (ProfileLoaded()) yield return PressStart();
+        }
+
+        /// <summary>
+        /// After sign-in the game shows its title screen over the menu until START is clicked; do what that
+        /// button does (SplashGUI.LateGUI) so the menu, the create window and the match are what get tested.
+        /// </summary>
+        private static IEnumerator PressStart()
+        {
+            float until = Time.realtimeSinceStartup + 20f;
+            object splash = null;
+            while (Time.realtimeSinceStartup < until)
+            {
+                splash = Traverse.CreateWithType("SplashGUI").Field("I").GetValue();
+                if (splash != null && Traverse.Create(splash).Property("Visible").GetValue<bool>()) break;
+                splash = null;
+                yield return new WaitForSeconds(0.5f);
+            }
+            if (splash == null) { Line("title screen not showing; nothing to press"); yield break; }
+            Traverse.CreateWithType("LoadProfile").Field("splashScreenOn").SetValue(false);
+            AccessTools.Method(splash.GetType(), "Hide", new[] { typeof(float) }).Invoke(splash, new object[] { 0.35f });
+            var button = Traverse.Create(splash).Field("buttonA").GetValue();
+            if (button != null) AccessTools.Method(button.GetType(), "Hide", new[] { typeof(float), typeof(float) }).Invoke(button, new object[] { 0.5f, 0f });
+            Line("pressed START on the title screen");
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("00-menu");
         }
 
         private static bool ProfileLoaded()
@@ -544,7 +572,7 @@ namespace CW.Bots
         private static bool Loaded()
         {
             if (!Refl.PeerUp) return false;
-            try { return Refl.IsGameLoaded && Refl.ClientGame != null; }
+            try { return Refl.IsGameLoaded && Refl.ClientGame != null && !string.IsNullOrEmpty(Refl.MapName); }
             catch (Exception) { return false; }
         }
 
@@ -560,7 +588,46 @@ namespace CW.Bots
             return index >= 0 && index < maps.Length ? Traverse.Create(maps.GetValue(index)).Property("Name").GetValue<string>() : "?";
         }
 
-        /// <summary>A map that offers the mode, preferring one whose nav grid is already baked.</summary>
+        private static Func<string, bool> _playable;
+
+        /// <summary>
+        /// Whether a map's content can load offline. Uses CW.Kex's check when it has one; otherwise both
+        /// bundles must be in Cache\ as real asset bundles (a failed download leaves a 0-4 byte stub).
+        /// </summary>
+        private static bool Playable(string map)
+        {
+            if (_playable == null)
+            {
+                var m = AccessTools.Method(AccessTools.TypeByName("CW.Kex.OfflineMaps"), "Playable", new[] { typeof(string) });
+                _playable = m != null ? (Func<string, bool>)Delegate.CreateDelegate(typeof(Func<string, bool>), m) : CachedBundles;
+            }
+            return _playable(map);
+        }
+
+        private static bool CachedBundles(string map)
+        {
+            string cache = Path.Combine(Path.Combine(Application.dataPath, ".."), "Cache");
+            return IsBundle(Path.Combine(cache, map + ".unity3d")) && IsBundle(Path.Combine(cache, map + "_add.unity3d"));
+        }
+
+        private static bool IsBundle(string path)
+        {
+            try
+            {
+                using (var f = File.OpenRead(path))
+                {
+                    if (f.Length < 64) return false;
+                    var head = new byte[12];
+                    f.Read(head, 0, head.Length);
+                    string text = Encoding.ASCII.GetString(head);
+                    return text.IndexOf("Unity", StringComparison.Ordinal) >= 0; // UnityWeb/UnityRaw, after the 4-byte version
+                }
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>A map that offers the mode and can load offline, preferring one whose nav grid is already baked.</summary>
         private static int PickMap(int mode)
         {
             var maps = Maps();
@@ -571,11 +638,11 @@ namespace CW.Bots
                 if (modes == null) continue;
                 bool offers = false;
                 foreach (var m in modes) if (Convert.ToInt32(m) == mode) { offers = true; break; }
-                if (!offers) continue;
+                if (!offers || !Playable(MapName(i))) continue;
                 if (first < 0) first = i;
                 if (Nav.NavCache.Exists(MapName(i))) return i;
             }
-            return Mathf.Max(0, first);
+            return first;
         }
 
         /// <summary>Sets a CW.Kex create-game setting for this run, remembering the player's own value for Finish.</summary>
@@ -629,8 +696,48 @@ namespace CW.Bots
         {
             RestoreSettings();
             RetireLeftoverRuns();
+            KeepLog();
             Line("done: " + (_totalPass + _pass) + " passed, " + (_totalFail + _fail) + " failed");
             _host.StartCoroutine(Quit());
+        }
+
+        /// <summary>The next launch starts a fresh LogOutput.log, so keep this run's copy next to the report.</summary>
+        private static void KeepLog()
+        {
+            try
+            {
+                string log = Path.Combine(Paths.BepInExRootPath, "LogOutput.log");
+                using (var src = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var dst = File.Create(Path.Combine(_dir, "LogOutput-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log")))
+                {
+                    var buf = new byte[65536];
+                    int n;
+                    while ((n = src.Read(buf, 0, buf.Length)) > 0) dst.Write(buf, 0, n);
+                }
+            }
+            catch (IOException e) { Line("could not keep LogOutput.log: " + e.Message); }
+        }
+
+        /// <summary>
+        /// The game's own console (sign-in steps, downloads, level loading) only shows on screen; while
+        /// testing, copy it into the log, and have the game log every content request it makes.
+        /// </summary>
+        private static void WatchGameConsole()
+        {
+            try
+            {
+                var cvars = AccessTools.TypeByName("CVars");
+                AccessTools.Field(cvars, "n_httpDebug").SetValue(null, true);
+                AccessTools.Field(cvars, "n_httpAssetsDebug").SetValue(null, true);
+                var print = AccessTools.Method(AccessTools.TypeByName("Console"), "printI_base");
+                new Harmony(Plugin.Guid + ".selftest").Patch(print, postfix: new HarmonyMethod(AccessTools.Method(typeof(SelfTest), nameof(ConsoleLine))));
+            }
+            catch (Exception e) { Line("game console not mirrored: " + e.Message); }
+        }
+
+        private static void ConsoleLine(string str)
+        {
+            if (!string.IsNullOrEmpty(str)) Plugin.Log.LogInfo("game console: " + str);
         }
 
         /// <summary>
