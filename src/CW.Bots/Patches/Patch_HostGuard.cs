@@ -18,24 +18,21 @@ namespace CW.Bots.Patches
             yield return AccessTools.Method(t, "DisconnectPlayer", new[] { typeof(string), typeof(string) });
         }
 
-        // One entry per call in progress (the two can nest), so the finalizer undoes exactly its prefix.
-        private static readonly Stack<bool> Calls = new Stack<bool>();
-
-        private static void Prefix(object __instance, object[] __args)
+        // __state carries "this call is about a bot" from the prefix to its own finalizer (the two can nest).
+        private static void Prefix(object __instance, object[] __args, out bool __state)
         {
-            bool bot = false;
-            try { bot = Refl.Ready && Refl.IsBotPlayer(__instance); }
-            catch (Exception) { }
-            Calls.Push(bot);
-            if (!bot) return;
+            __state = false;
+            try { __state = Refl.Ready && Refl.IsBotPlayer(__instance); }
+            catch (Exception) { /* not a player we can read: treat it as a person */ }
+            if (!__state) return;
             HostGuard.DroppingBot++;
             var dir = BotDirector.Instance;
             if (dir != null) dir.NoteServerDrop(__instance, __args.Length > 0 ? __args[0] as string : null);
         }
 
-        private static Exception Finalizer(Exception __exception)
+        private static Exception Finalizer(Exception __exception, bool __state)
         {
-            if (Calls.Count > 0 && Calls.Pop()) HostGuard.DroppingBot--;
+            if (__state) HostGuard.DroppingBot--;
             return __exception;
         }
     }
@@ -110,7 +107,7 @@ namespace CW.Bots.Patches
             var dir = BotDirector.Instance;
             if (dir == null || dir.CachedGame == null) return;
             try { Plugin.Log.LogInfo("leaving the hosted match (" + Callers(new StackTrace(2, false), 6) + ")"); }
-            catch (Exception) { }
+            catch (Exception) { /* a log line must never stop the game leaving */ }
         }
 
         internal static string Callers(StackTrace trace, int max)

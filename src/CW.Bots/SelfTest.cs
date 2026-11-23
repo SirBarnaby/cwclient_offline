@@ -618,8 +618,8 @@ namespace CW.Bots
                 {
                     if (f.Length < 64) return false;
                     var head = new byte[12];
-                    f.Read(head, 0, head.Length);
-                    string text = Encoding.ASCII.GetString(head);
+                    int got = f.Read(head, 0, head.Length);
+                    string text = Encoding.ASCII.GetString(head, 0, got);
                     return text.IndexOf("Unity", StringComparison.Ordinal) >= 0; // UnityWeb/UnityRaw, after the 4-byte version
                 }
             }
