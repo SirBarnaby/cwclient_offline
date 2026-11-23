@@ -525,9 +525,14 @@ namespace CW.Kex.SelfTest
         private static IEnumerator Shot(string name)
         {
             yield return new WaitForEndOfFrame();
-            Application.CaptureScreenshot(Path.Combine(_dir, name + ".png"));
-            Line("screenshot " + name + ".png");
-            yield return Wait(0.5f);
+            string file = Path.Combine(_dir, name + ".png");
+            Application.CaptureScreenshot(file);
+            yield return Wait(1.5f);
+            // A locked or sleeping screen loses the game's Direct3D device: nothing is drawn, so
+            // nothing can be photographed, while the rest of the test still runs.
+            Line(File.Exists(file)
+                ? "screenshot " + name + ".png"
+                : "screenshot " + name + ".png not saved (the PC screen is probably locked or off, so the game draws nothing)");
         }
 
         private static bool Check(string what, bool ok)
