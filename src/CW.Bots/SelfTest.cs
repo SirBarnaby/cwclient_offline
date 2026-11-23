@@ -305,7 +305,8 @@ namespace CW.Bots
             Check("bot code threw no errors (" + errors + ")", errors == 0);
             Check("first shot after sighting looks human (median " + (median < 0f ? "-" : median.ToString("F2") + " s") + " over " + t.FirstShots.Count + ")",
                   median >= 0.12f && median <= 1.6f);
-            Check("no instant flicks (fastest turn " + t.MaxTurn.ToString("F0") + " deg/s)", t.MaxTurn < 4000f);
+            // The fastest hand (pro) tops out at 1500 deg/s; a 50 ms window over that is a snap or a spin.
+            Check("no instant flicks (fastest turn " + t.MaxTurn.ToString("F0") + " deg/s, while " + (t.MaxTurnState ?? "-") + ")", t.MaxTurn < 2000f);
             if (spec.Mode == Modes.TargetDesignation)
             {
                 Check("target designation: a planter was picked (" + plantersSeen + " times)", plantersSeen > 0);
