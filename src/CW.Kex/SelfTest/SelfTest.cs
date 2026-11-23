@@ -55,6 +55,7 @@ namespace CW.Kex.SelfTest
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
             Application.runInBackground = true;
+            if (KexConfig.SelfTestHideWindow.Value) Diagnostics.HiddenWindow.Activate("self-test");
             _deadline = Time.realtimeSinceStartup + WholeLimit;
             Step("start");
             new Thread(Watch) { IsBackground = true, Name = "CW Kex self-test watcher" }.Start();
@@ -133,7 +134,9 @@ namespace CW.Kex.SelfTest
                 while (!LoadProfile.profileLoaded && Time.realtimeSinceStartup < until) yield return Wait(1f);
             }
             if (!Check("signed in and profile loaded", LoadProfile.profileLoaded)) { Finish(); yield break; }
-            yield return Wait(6f);
+            yield return Wait(3f);
+            PressStart();
+            yield return Wait(3f);
 
             var info = Harmony.GetPatchInfo(AccessTools.Method(typeof(MainGUI), "MainGUIMainButtons"));
             Check("CREATE GAME button patched into the main menu", info != null && info.Transpilers.Count > 0);
@@ -459,12 +462,32 @@ namespace CW.Kex.SelfTest
             catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
         }
 
+        /// <summary>
+        /// After sign-in the title screen waits over the menu for START; do what that button does.
+        /// </summary>
+        private static void PressStart()
+        {
+            if (!LoadProfile.splashScreenOn) return;
+            LoadProfile.splashScreenOn = false;
+            if (SplashGUI.I != null)
+            {
+                SplashGUI.I.Hide(0.35f);
+                SplashGUI.I.buttonA.Hide(0.5f, 0f);
+            }
+            Line("title screen: START pressed");
+        }
+
         private static int DeathmatchMap()
         {
             var maps = Globals.I.maps;
+            var playable = new List<string>();
             for (int i = 0; i < maps.Length; i++)
-                foreach (var m in maps[i].Modes)
-                    if (m == GameMode.Deathmatch) return i;
+                if (OfflineMaps.Playable(maps[i].Name)) playable.Add(maps[i].Name);
+            Line("maps that load offline: " + (playable.Count == 0 ? "none" : string.Join(", ", playable.ToArray())));
+            for (int i = 0; i < maps.Length; i++)
+                if (OfflineMaps.Playable(maps[i].Name))
+                    foreach (var m in maps[i].Modes)
+                        if (m == GameMode.Deathmatch) return i;
             return 0;
         }
 
@@ -519,9 +542,14 @@ namespace CW.Kex.SelfTest
         private static IEnumerator Shot(string name)
         {
             yield return new WaitForEndOfFrame();
-            Application.CaptureScreenshot(Path.Combine(_dir, name + ".png"));
-            Line("screenshot " + name + ".png");
-            yield return Wait(0.5f);
+            string file = Path.Combine(_dir, name + ".png");
+            Application.CaptureScreenshot(file);
+            yield return Wait(1.5f);
+            // A locked or sleeping screen loses the game's Direct3D device: nothing is drawn, so
+            // nothing can be photographed, while the rest of the test still runs.
+            Line(File.Exists(file)
+                ? "screenshot " + name + ".png"
+                : "screenshot " + name + ".png not saved (the PC screen is probably locked or off, so the game draws nothing)");
         }
 
         private static bool Check(string what, bool ok)
