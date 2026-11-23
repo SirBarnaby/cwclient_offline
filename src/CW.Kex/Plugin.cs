@@ -18,6 +18,9 @@ namespace CW.Kex
         internal static ManualLogSource Log;
         internal static Plugin Instance;
 
+        /// <summary>Patch groups that failed to apply at start; the self-test fails on any.</summary>
+        internal static int FailedPatches;
+
         private void Awake()
         {
             Instance = this;
@@ -40,6 +43,7 @@ namespace CW.Kex
                     Log.LogError("patch " + type.Name + " failed: " + e);
                 }
             }
+            FailedPatches = failed;
             Log.LogInfo("CW Kex " + Version + " ready: " + ok + " patch groups" + (failed > 0 ? ", " + failed + " FAILED" : string.Empty));
 
             gameObject.AddComponent<KexRunner>();

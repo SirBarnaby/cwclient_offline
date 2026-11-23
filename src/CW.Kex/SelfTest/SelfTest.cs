@@ -1,7 +1,11 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using BepInEx;
 using CW.Kex.Audio;
 using CW.Kex.GunGame;
@@ -16,12 +20,27 @@ namespace CW.Kex.SelfTest
     /// Runs when the game starts with <c>-kexselftest</c> or when
     /// <c>BepInEx\config\kex-selftest.flag</c> exists (the flag is removed on start).
     /// Writes <c>BepInEx\kex-selftest\report.txt</c> plus screenshots, then quits the game.
+    ///
+    /// Nobody watches these runs, so the test guards itself: every step has a time limit, an
+    /// exception in a step fails it instead of silently ending the run, a watcher thread notes a
+    /// frozen game loop, and the game's own output_log.txt is copied next to the report.
     /// </summary>
     internal static class SelfTest
     {
-        private static string _dir;
+        private const float StepLimit = 420f;       // one step, seconds
+        private const float WholeLimit = 25f * 60f; // whole run, seconds
+        private const int FrozenKillSeconds = 300;  // game loop stuck this long: end the process
+
+        private static readonly object FileGate = new object();
         private static readonly StringBuilder Report = new StringBuilder();
+        private static string _dir;
         private static int _pass, _fail;
+        private static volatile string _step = "start";
+        private static float _stepSince, _deadline;
+        private static volatile int _frame;
+        private static volatile bool _finished;
+
+        private static bool Running => _dir != null && !_finished;
 
         internal static void StartIfRequested(MonoBehaviour host)
         {
@@ -40,41 +59,67 @@ namespace CW.Kex.SelfTest
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
             Application.runInBackground = true;
-            host.StartCoroutine(Run());
+            _deadline = Time.realtimeSinceStartup + WholeLimit;
+            Step("start");
+            new Thread(Watch) { IsBackground = true, Name = "CW Kex self-test watcher" }.Start();
+            host.StartCoroutine(Guarded(Run()));
+        }
+
+        /// <summary>Called every frame by the runner: feeds the watcher and enforces the time limits.</summary>
+        internal static void Tick()
+        {
+            if (!Running) return;
+            _frame = Time.frameCount;
+            float now = Time.realtimeSinceStartup;
+            if (now - _stepSince > StepLimit)
+            {
+                Check("step \"" + _step + "\" finished within " + StepLimit + " s", false);
+                Finish();
+            }
+            else if (now > _deadline)
+            {
+                Check("whole run finished within " + WholeLimit / 60f + " min", false);
+                Finish();
+            }
         }
 
         private static IEnumerator Run()
         {
+            Check("every patch group applied", Plugin.FailedPatches == 0);
+
             // 1. Main menu.
+            Step("main menu");
             float until = Time.realtimeSinceStartup + 240f;
-            while (!MenuReady() && Time.realtimeSinceStartup < until) yield return new WaitForSeconds(1f);
+            while (!MenuReady() && Time.realtimeSinceStartup < until) yield return Wait(1f);
             if (!Check("main menu reached", MenuReady())) { Finish(); yield break; }
-            yield return new WaitForSeconds(6f);
+            yield return Wait(6f);
 
             var info = Harmony.GetPatchInfo(AccessTools.Method(typeof(MainGUI), "MainGUIMainButtons"));
             Check("CREATE GAME button patched into the main menu", info != null && info.Transpilers.Count > 0);
             yield return Shot("01-main-menu");
 
             // 2. Settings rows.
+            Step("settings");
             EventFactory.Call("ShowSettings", null);
-            yield return new WaitForSeconds(1.2f);
+            yield return Wait(1.2f);
             var settings = Forms.Get(typeof(SettingsGUI)) as SettingsGUI;
             if (Check("settings window opens", settings != null && settings.Visible))
             {
                 settings.settingsState = SettingsState.GAME;
-                yield return new WaitForSeconds(0.6f);
+                yield return Wait(0.6f);
                 yield return Shot("02-settings-game");
                 settings.settingsState = SettingsState.VIDEO_AUDIO;
-                yield return new WaitForSeconds(0.6f);
+                yield return Wait(0.6f);
                 yield return Shot("03-settings-video-audio");
                 settings.settingsState = SettingsState.GAME;
                 EventFactory.Call("HideSettings", null);
-                yield return new WaitForSeconds(0.8f);
+                yield return Wait(0.8f);
             }
             Line("second speaker devices: " + string.Join(" | ", WaveOut.DeviceNames().ToArray()));
             Line("second speaker: " + (SecondSpeaker.Active ? "on \"" + SecondSpeaker.OpenedName + "\"" : "off"));
 
             // 3. Create game window, set up a gun game.
+            Step("create game window");
             int map = DeathmatchMap();
             KexConfig.Map.Value = map;
             KexConfig.Mode.Value = KexMatch.GunGameMode;
@@ -83,29 +128,47 @@ namespace CW.Kex.SelfTest
             KexConfig.BotCount.Value = 5;
             KexConfig.BotDifficulty.Value = 1;
             CreateGameWindow.Open();
-            yield return new WaitForSeconds(1.5f);
+            yield return Wait(1.5f);
             var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
             Check("create game window opens", form != null && form.Visible);
             yield return Shot("04-create-game");
 
             // 4. Host it.
+            Step("hosting");
             Line("hosting gun game on " + Globals.I.maps[map].Name);
             CreateGameWindow.PressCreate();
+            Line("create pressed; waiting for the match to load");
             until = Time.realtimeSinceStartup + 300f;
-            while (!Main.IsGameLoaded && Time.realtimeSinceStartup < until) yield return new WaitForSeconds(1f);
-            if (!Check("match loaded", Main.IsGameLoaded)) { Finish(); yield break; }
+            float nextNote = Time.realtimeSinceStartup + 30f;
+            while (!Main.IsGameLoaded && Time.realtimeSinceStartup < until)
+            {
+                if (Time.realtimeSinceStartup >= nextNote)
+                {
+                    nextNote += 30f;
+                    Line("  loading: " + LoadState());
+                }
+                yield return Wait(1f);
+            }
+            if (!Check("match loaded", Main.IsGameLoaded))
+            {
+                Line("  last loading state: " + LoadState());
+                yield return Shot("05-load-failed");
+                Finish();
+                yield break;
+            }
             Check("gun game active on the server", GunGameServer.Active);
-            yield return new WaitForSeconds(2f);
+            yield return Wait(2f);
             ContinueFromLoading();
 
+            Step("spawn");
             until = Time.realtimeSinceStartup + 60f;
             while (Time.realtimeSinceStartup < until && !LocalAlive())
             {
                 TrySpawn();
-                yield return new WaitForSeconds(2f);
+                yield return Wait(2f);
             }
-            if (!Check("local player spawned", LocalAlive())) { Finish(); yield break; }
-            yield return new WaitForSeconds(4f);
+            if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
+            yield return Wait(4f);
             yield return Shot("05-in-match");
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
@@ -115,9 +178,10 @@ namespace CW.Kex.SelfTest
             Line("players in match: " + Peer.ClientGame.AllPlayers.Count);
 
             // 5. Level up in place.
+            Step("level up");
             if (GunGameServer.ForceLevel(me.ID, 4))
             {
-                yield return new WaitForSeconds(2.5f);
+                yield return Wait(2.5f);
                 me = Peer.ClientGame.LocalPlayer;
                 expected = GunGameServer.GunAt(4);
                 Check("level 5 swaps to " + GunGameServer.GunName(expected) + " in place",
@@ -127,8 +191,9 @@ namespace CW.Kex.SelfTest
             else Check("level change accepted", false);
 
             // 6. Movement and bots over half a minute.
+            Step("play 30 s");
             Line("source movement " + (Movement.SourceMovement.Enabled ? "on" : "off") + ", view roll " + (Movement.ViewRoll.Enabled ? "on" : "off"));
-            yield return new WaitForSeconds(30f);
+            yield return Wait(30f);
             yield return Shot("07-after-30s");
             Line("players in match after 30 s: " + Peer.ClientGame.AllPlayers.Count);
             foreach (var p in Peer.ClientGame.AllPlayers)
@@ -154,7 +219,11 @@ namespace CW.Kex.SelfTest
             if (!File.Exists(path)) yield break;
             string[] lines;
             try { lines = File.ReadAllLines(path); }
-            catch (IOException e) { Line("extra steps not read: " + e.Message); yield break; }
+            catch (IOException e)
+            {
+                Line("extra steps not read: " + e.Message);
+                yield break;
+            }
 
             Line("extra steps from kex-selftest-extra.txt");
             foreach (string raw in lines)
@@ -163,20 +232,26 @@ namespace CW.Kex.SelfTest
                 if (line.Length == 0 || line.StartsWith("#")) continue;
                 int cut = line.IndexOf(' ');
                 string verb = (cut < 0 ? line : line.Substring(0, cut)).ToLowerInvariant();
-                string arg = cut < 0 ? "" : line.Substring(cut + 1).Trim();
-                if (!Main.IsGameLoaded && verb != "log") { Line("extra: match ended, stopping"); yield break; }
+                string arg = cut < 0 ? string.Empty : line.Substring(cut + 1).Trim();
+                if (!Main.IsGameLoaded && verb != "log")
+                {
+                    Line("extra: match ended, stopping");
+                    yield break;
+                }
+                Step("extra: " + line);
 
                 switch (verb)
                 {
                     case "console":
                         Line("extra: console " + arg);
-                        ServerCreator.BotsLink.Console(arg);
+                        BotsLink.Console(arg);
                         break;
                     case "wait":
                         float seconds;
-                        if (!float.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out seconds)) seconds = 1f;
+                        if (!float.TryParse(arg, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds)) seconds = 1f;
+                        seconds = Mathf.Clamp(seconds, 0f, 300f);
                         Line("extra: wait " + seconds + " s");
-                        yield return new WaitForSeconds(Mathf.Clamp(seconds, 0f, 600f));
+                        yield return Wait(seconds);
                         break;
                     case "shot":
                         yield return Shot("extra-" + SafeName(arg));
@@ -192,6 +267,143 @@ namespace CW.Kex.SelfTest
                         break;
                 }
             }
+        }
+
+        // ---------------------------------------------------------------- guards
+
+        /// <summary>
+        /// Runs a coroutine one step at a time: nested enumerators run inline (Unity 4 does not
+        /// run a yielded IEnumerator by itself) and an exception fails the step and ends the run.
+        /// </summary>
+        private static IEnumerator Guarded(IEnumerator root)
+        {
+            var stack = new Stack<IEnumerator>();
+            stack.Push(root);
+            while (stack.Count > 0 && !_finished)
+            {
+                IEnumerator top = stack.Peek();
+                object current = null;
+                bool moved;
+                try
+                {
+                    moved = top.MoveNext();
+                    if (moved) current = top.Current;
+                }
+                catch (Exception e)
+                {
+                    Check("step \"" + _step + "\" ran without an exception", false);
+                    Line(e.ToString());
+                    Finish();
+                    yield break;
+                }
+                if (!moved)
+                {
+                    stack.Pop();
+                    continue;
+                }
+                var nested = current as IEnumerator;
+                if (nested != null) stack.Push(nested);
+                else yield return current;
+            }
+        }
+
+        /// <summary>Waits in real time, so a paused or slowed game clock cannot stall the run.</summary>
+        private static IEnumerator Wait(float seconds)
+        {
+            float end = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < end && !_finished) yield return null;
+        }
+
+        private static void Step(string name)
+        {
+            _step = name;
+            _stepSince = Time.realtimeSinceStartup;
+        }
+
+        /// <summary>Background watcher: notes a frozen game loop, and ends the process if it stays frozen.</summary>
+        private static void Watch()
+        {
+            int lastFrame = -1;
+            int frozenFor = 0;
+            while (!_finished)
+            {
+                Thread.Sleep(30000);
+                if (_finished) return;
+                int frame = _frame;
+                if (frame == lastFrame) frozenFor += 30;
+                else frozenFor = 0;
+                lastFrame = frame;
+                if (frozenFor == 60) Line("watcher: game loop frozen for 60 s at step \"" + _step + "\" (frame " + frame + ")");
+                if (frozenFor >= FrozenKillSeconds)
+                {
+                    Line("FAIL game loop frozen for " + frozenFor + " s at step \"" + _step + "\"; ending the game process");
+                    CopyGameLog();
+                    try { Process.GetCurrentProcess().Kill(); }
+                    catch (Exception e) { Line("watcher: could not end the process: " + e.Message); }
+                    return;
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- game helpers
+
+        private static bool MenuReady()
+        {
+            try
+            {
+                return Main.UserInfo != null && Globals.I != null && Globals.I.maps != null && Globals.I.maps.Length > 0
+                       && MainGUI.Instance != null && !Main.IsGameLoaded && Peer.ClientGame == null;
+            }
+            catch { return false; }
+        }
+
+        private static string LoadState()
+        {
+            try
+            {
+                var loader = SingletoneForm<Loader>.Instance;
+                return "loader " + (loader == null ? "missing" : "loaded=" + loader.IsGameLoaded + ", progress=" + Loader.Progress("GameData").ToString("0.00"))
+                       + ", server game " + (Peer.ServerGame != null ? "up" : "none")
+                       + ", client game " + (Peer.ClientGame != null ? "up" : "none")
+                       + ", frame " + Time.frameCount;
+            }
+            catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
+        }
+
+        private static int DeathmatchMap()
+        {
+            var maps = Globals.I.maps;
+            for (int i = 0; i < maps.Length; i++)
+                foreach (var m in maps[i].Modes)
+                    if (m == GameMode.Deathmatch) return i;
+            return 0;
+        }
+
+        /// <summary>What a click on the loading screen's READY does.</summary>
+        private static void ContinueFromLoading()
+        {
+            var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
+            if (loading != null && loading.Visible) loading.Hide();
+            SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked = true;
+            SpectactorGUI.I.timeFirstSpawn = Time.realtimeSinceStartup + 0.3f;
+        }
+
+        private static void TrySpawn()
+        {
+            try
+            {
+                ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
+                if (me == null || !me.IsDeadOrSpectactor) return;
+                if (!me.IsTeamChoosed) me.ChooseTeam(PlayerType.bear);
+                me.Spawn();
+            }
+            catch (Exception e) { Line("spawn: " + e.Message); }
+        }
+
+        private static bool LocalAlive()
+        {
+            try { return Peer.ClientGame != null && Peer.ClientGame.LocalPlayer != null && Peer.ClientGame.LocalPlayer.IsAlive; }
+            catch { return false; }
         }
 
         private static void Players()
@@ -213,90 +425,66 @@ namespace CW.Kex.SelfTest
             return sb.Length > 0 ? sb.ToString() : "shot";
         }
 
-        private static bool MenuReady()
-        {
-            try
-            {
-                return Main.UserInfo != null && Globals.I != null && Globals.I.maps != null && Globals.I.maps.Length > 0
-                       && MainGUI.Instance != null && !Main.IsGameLoaded && Peer.ClientGame == null;
-            }
-            catch { return false; }
-        }
-
-        private static int DeathmatchMap()
-        {
-            var maps = Globals.I.maps;
-            for (int i = 0; i < maps.Length; i++)
-                foreach (var m in maps[i].Modes)
-                    if (m == GameMode.Deathmatch) return i;
-            return 0;
-        }
-
-        /// <summary>What a click on the loading screen's READY does.</summary>
-        private static void ContinueFromLoading()
-        {
-            try
-            {
-                var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
-                if (loading != null && loading.Visible) loading.Hide();
-                SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked = true;
-                SpectactorGUI.I.timeFirstSpawn = Time.realtimeSinceStartup + 0.3f;
-            }
-            catch (Exception e) { Line("loading screen: " + e.Message); }
-        }
-
-        private static void TrySpawn()
-        {
-            try
-            {
-                ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
-                if (me == null || !me.IsDeadOrSpectactor) return;
-                if (!me.IsTeamChoosed) me.ChooseTeam(PlayerType.bear);
-                me.Spawn();
-            }
-            catch (Exception e) { Line("spawn: " + e.Message); }
-        }
-
-        private static bool LocalAlive()
-        {
-            try { return Peer.ClientGame != null && Peer.ClientGame.LocalPlayer != null && Peer.ClientGame.LocalPlayer.IsAlive; }
-            catch { return false; }
-        }
+        // ---------------------------------------------------------------- report
 
         private static IEnumerator Shot(string name)
         {
             yield return new WaitForEndOfFrame();
-            string path = Path.Combine(_dir, name + ".png");
-            Application.CaptureScreenshot(path);
+            Application.CaptureScreenshot(Path.Combine(_dir, name + ".png"));
             Line("screenshot " + name + ".png");
-            yield return new WaitForSeconds(0.5f);
+            yield return Wait(0.5f);
         }
 
         private static bool Check(string what, bool ok)
         {
-            if (ok) _pass++;
-            else _fail++;
+            if (ok) Interlocked.Increment(ref _pass);
+            else Interlocked.Increment(ref _fail);
             Line((ok ? "PASS " : "FAIL ") + what);
             return ok;
         }
 
         private static void Line(string text)
         {
-            Report.AppendLine(text);
             Plugin.Log.LogInfo("selftest: " + text);
-            try { File.WriteAllText(Path.Combine(_dir, "report.txt"), Report.ToString()); }
-            catch (IOException) { /* the log line above still has it */ }
+            lock (FileGate)
+            {
+                Report.AppendLine(text);
+                try { File.WriteAllText(Path.Combine(_dir, "report.txt"), Report.ToString()); }
+                catch (IOException) { /* the log line above still has it */ }
+            }
+        }
+
+        /// <summary>The game's own log holds exceptions its console swallowed.</summary>
+        private static void CopyGameLog()
+        {
+            try
+            {
+                string log = Path.Combine(Application.dataPath, "output_log.txt");
+                if (!File.Exists(log)) return;
+                using (var src = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var dst = new FileStream(Path.Combine(_dir, "output_log.txt"), FileMode.Create, FileAccess.Write))
+                {
+                    var buffer = new byte[65536];
+                    int n;
+                    while ((n = src.Read(buffer, 0, buffer.Length)) > 0) dst.Write(buffer, 0, n);
+                }
+            }
+            catch (Exception e) { Line("game log not copied: " + e.Message); }
         }
 
         private static void Finish()
         {
+            if (_finished) return;
+            _finished = true;
             Line("done: " + _pass + " passed, " + _fail + " failed");
+            CopyGameLog();
             Plugin.Instance.StartCoroutine(Quit());
         }
 
         private static IEnumerator Quit()
         {
-            yield return new WaitForSeconds(3f);
+            float end = Time.realtimeSinceStartup + 3f;
+            while (Time.realtimeSinceStartup < end) yield return null;
             Application.Quit();
         }
     }

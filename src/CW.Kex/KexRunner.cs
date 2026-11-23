@@ -17,6 +17,7 @@ namespace CW.Kex
             GunGame.GunGameServer.Tick();
             Audio.SecondSpeaker.Tick();
             Audio.SecondSpeakerPreview.Tick();
+            SelfTest.SelfTest.Tick();
         }
     }
 }

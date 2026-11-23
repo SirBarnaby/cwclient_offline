@@ -111,7 +111,7 @@ namespace CW.Kex.GunGame
             PendingSwaps.Clear();
         }
 
-        [HarmonyPatch(typeof(BaseServerGame), nameof(BaseServerGame.MatchStart))]
+        [HarmonyPatch(typeof(BaseServerGame), nameof(BaseServerGame.MatchStart), new Type[0])]
         [HarmonyPostfix]
         private static void MatchStartPostfix()
         {
