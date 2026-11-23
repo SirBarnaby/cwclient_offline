@@ -19,6 +19,7 @@ namespace CW.Kex
             Audio.SecondSpeaker.Tick();
             Audio.SecondSpeakerPreview.Tick();
             SelfTest.SelfTest.Tick();
+            Diagnostics.HiddenWindow.Tick();
         }
     }
 }

@@ -42,6 +42,9 @@ namespace CW.Kex
         internal static ConfigEntry<int> SecondSpeakerPlays;
         internal static ConfigEntry<float> SecondSpeakerVolume;
 
+        // Unattended test runs.
+        internal static ConfigEntry<bool> SelfTestHideWindow;
+
         internal static void Bind(ConfigFile cfg)
         {
             File = cfg;
@@ -79,6 +82,9 @@ namespace CW.Kex
             SecondSpeakerDevice = cfg.Bind(sp, "Device", string.Empty, "Output device name; empty is off.");
             SecondSpeakerPlays = cfg.Bind(sp, "Plays", 1, "0 kill streaks and XP, 1 also menu and UI sounds.");
             SecondSpeakerVolume = cfg.Bind(sp, "Volume", 1f, "0-1, on top of the game's sound volume.");
+
+            SelfTestHideWindow = cfg.Bind("Self-test", "HideWindow", true,
+                "Keep the game window off screen while the self-test plays (it still renders and takes screenshots).");
         }
     }
 }

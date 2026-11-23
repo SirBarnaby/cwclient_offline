@@ -55,6 +55,7 @@ namespace CW.Kex.SelfTest
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
             Application.runInBackground = true;
+            if (KexConfig.SelfTestHideWindow.Value) Diagnostics.HiddenWindow.Activate("self-test");
             _deadline = Time.realtimeSinceStartup + WholeLimit;
             Step("start");
             new Thread(Watch) { IsBackground = true, Name = "CW Kex self-test watcher" }.Start();
