@@ -165,6 +165,20 @@ index 8bb6da5..57fbab3 100644
      }
  
      public JsonNode SkillRent(LegacyRequest request)
+diff --git a/Infrastructure/Json.cs b/Infrastructure/Json.cs
+index d226a26..5d38ec5 100644
+--- a/Infrastructure/Json.cs
++++ b/Infrastructure/Json.cs
+@@ -10,6 +10,9 @@ public static class Json
+     {
+         WriteIndented = false,
+         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
++        // .NET 8 refuses to serialize JsonValues made from CLR objects with options that name no
++        // resolver ("must specify a TypeInfoResolver"); .NET 9 fills one in. Name it for both.
++        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),
+     };
+ 
+     private static readonly JsonNodeOptions NodeOptions = new() { PropertyNameCaseInsensitive = false };
 diff --git a/Services/ProfileFactory.cs b/Services/ProfileFactory.cs
 index 98a984f..6add268 100644
 --- a/Services/ProfileFactory.cs

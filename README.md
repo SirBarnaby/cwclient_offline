@@ -45,7 +45,9 @@ DOTNET_ROLL_FORWARD=Major dotnet build -c Release src/CW.Kex
 
 Server: apply the patch to a copy of EFT-SDK/CW.Server and publish
 `-r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true`.
-The patch retargets net8.0 because only the .NET 8 SDK was available; nothing in the server needs 9.
+The patch retargets net8.0 because only the .NET 8 SDK was available. It also names a JSON type resolver
+in `Json.SerializerOptions`: .NET 8 refuses to write some replies without one (the profile load failed with
+`InvalidOperationException`), where .NET 9 fills it in.
 
 ## Self-test
 
