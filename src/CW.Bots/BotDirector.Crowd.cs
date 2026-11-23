@@ -120,6 +120,7 @@ namespace CW.Bots
             ProcessLeaving(now);
             ForgetLostBodies(now);
             UnstickSpectators(now);
+            ProbeRespawns(now);
 
             int active = _bodies.Count - _leaving.Count;
             if (active < Wanted && now >= _nextTopUp)

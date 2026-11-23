@@ -19,7 +19,8 @@ namespace CW.Bots
         private static FieldInfo _fWpName, _fWpShortName, _fPiBuffs, _fBearPlacement, _fBearWins, _fUsecWins;
         private static MethodInfo _gameModeInfo, _pointInAction;
         private static FieldInfo _fIsWalk, _fBotMove, _fTeamChosen;
-        private static MethodInfo _netPlayerGet;
+        private static MethodInfo _netPlayerGet, _isRoundedGet, _serverUtcGet;
+        private static FieldInfo _fCanSpawn, _fRespawnTime;
 
         private static void InitEx()
         {
@@ -48,6 +49,13 @@ namespace CW.Bots
             _netPlayerGet = AccessTools.PropertyGetter(TBaseRpcNetPlayer, "NetworkPlayer");
             _fBotMove = AccessTools.Field(TCVars, "g_botmove");
             _fTeamChosen = AccessTools.Field(TBotNetPlayer, "_isTeamChoosen");
+            _isRoundedGet = AccessTools.PropertyGetter(TBaseGame, "IsRounedGame");
+            _serverUtcGet = AccessTools.PropertyGetter(AccessTools.TypeByName("HtmlLayer"), "serverUtc");
+            if (TServerNetPlayer != null)
+            {
+                _fCanSpawn = AccessTools.Field(TServerNetPlayer, "canSpawn");
+                _fRespawnTime = AccessTools.Field(TServerNetPlayer, "_respawnTime");
+            }
             if (TPlacement != null) _beaconGet = AccessTools.PropertyGetter(TPlacement, "Beacon");
             _fPlacementState = TPlacement == null ? null : AccessTools.Field(TPlacement, "state");
 
@@ -233,6 +241,35 @@ namespace CW.Bots
             if (botClient == null || _fTeamChosen == null || !(bool)_fTeamChosen.GetValue(botClient)) return false;
             _fTeamChosen.SetValue(botClient, false);
             return true;
+        }
+
+        /// <summary>Round modes spawn everyone at round start; the others answer each spawn request (BaseGame.IsRounedGame).</summary>
+        internal static bool IsRoundedGame(object game)
+        {
+            return game != null && _isRoundedGet != null && (bool)_isRoundedGet.Invoke(game, null);
+        }
+
+        /// <summary>
+        /// Why the server might not respawn a dead bot, from the fields its spawn check reads
+        /// (ServerNetPlayer.BaseServerSpawn: match state, canSpawn, _respawnTime against HtmlLayer.serverUtc)
+        /// and from the bot's own client, which asks for a spawn every frame while it sees itself dead.
+        /// </summary>
+        internal static string SpawnFacts(object game, object serverPlayer, object botClient)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("match state ").Append(MatchState(game));
+            if (_fCanSpawn != null) sb.Append(", canSpawn ").Append(_fCanSpawn.GetValue(serverPlayer));
+            if (_fRespawnTime != null && _serverUtcGet != null)
+                sb.Append(", respawn wait ").Append((int)_fRespawnTime.GetValue(serverPlayer) - (int)_serverUtcGet.Invoke(null, null)).Append(" s");
+            var info = PlayerInfo(serverPlayer);
+            if (info != null) sb.Append(", type ").Append(PlayerType(info));
+            if (botClient == null) return sb.Append(", no bot client").ToString();
+            var behaviour = botClient as Behaviour;
+            if (behaviour != null && !(behaviour.enabled && behaviour.gameObject.activeInHierarchy)) sb.Append(", bot client switched off");
+            var clientInfo = PlayerInfo(botClient);
+            sb.Append(", client sees ").Append(clientInfo == null ? "no info" : Dead(clientInfo) ? "dead" : "alive");
+            if (_fTeamChosen != null) sb.Append(", team picked ").Append(_fTeamChosen.GetValue(botClient));
+            return sb.ToString();
         }
 
         /// <summary>The game's own bot switch: 'botstop' clears it (bots hold still), 'botstart' sets it. On by default.</summary>

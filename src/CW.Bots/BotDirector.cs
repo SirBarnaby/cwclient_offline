@@ -180,6 +180,7 @@ namespace CW.Bots
             _refusalsSaid.Clear();
             _watchingSince.Clear();
             _unstickSaid = false;
+            ForgetRespawnProbe();
             CachedGame = null;
             _lastMap = string.Empty;
             _lastMatchState = -1;
