@@ -92,6 +92,24 @@ namespace CW.Kex.SelfTest
             float until = Time.realtimeSinceStartup + 240f;
             while (!MenuReady() && Time.realtimeSinceStartup < until) yield return Wait(1f);
             if (!Check("main menu reached", MenuReady())) { Finish(); yield break; }
+
+            // The standalone build waits at its Sign In popup; nothing loads until you sign in.
+            Step("sign in");
+            if (!LoadProfile.profileLoaded)
+            {
+                if (!Main.StandaloneLogined)
+                {
+                    if (!Check("saved sign-in available (sign in once with \"Save password\" ticked)", SavedSignIn()))
+                    {
+                        Finish();
+                        yield break;
+                    }
+                    SignIn();
+                }
+                until = Time.realtimeSinceStartup + 120f;
+                while (!LoadProfile.profileLoaded && Time.realtimeSinceStartup < until) yield return Wait(1f);
+            }
+            if (!Check("signed in and profile loaded", LoadProfile.profileLoaded)) { Finish(); yield break; }
             yield return Wait(6f);
 
             var info = Harmony.GetPatchInfo(AccessTools.Method(typeof(MainGUI), "MainGUIMainButtons"));
@@ -373,6 +391,34 @@ namespace CW.Kex.SelfTest
                        + ", frame " + Time.frameCount;
             }
             catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
+        }
+
+        private static bool SavedSignIn()
+        {
+            return Main.SavePass && Main.PassHashed && !string.IsNullOrEmpty(Main.StandaloneMail);
+        }
+
+        /// <summary>
+        /// What the Sign In popup's button does, with the sign-in the game saved itself
+        /// ("Save password"): the stored hash goes to the local server; nothing is typed or read out.
+        /// </summary>
+        private static void SignIn()
+        {
+            Login login = SingletoneComponent<Main>.Instance.GetComponentInChildren<Login>();
+            Main.AddDatabaseRequestCallBack<StandaloneLoginRequest>(delegate
+            {
+                Main.StandalonePass = string.Empty;
+                if (login != null) login.SuccessAction();
+                Main.StandaloneLogined = true;
+                EventFactory.Call("HidePopup", new Popup(WindowsID.Invite, Language.StandaloneLoginCaption, string.Empty, PopupState.StandaloneLogin, false, true, "ExitGame", string.Empty));
+                EventFactory.Call("StartSplash");
+                Line("signed in");
+            }, delegate
+            {
+                if (login != null) login.FailedAction();
+                Line("sign in refused by the server");
+            }, Main.StandaloneMail, Main.StandalonePass);
+            Line("signing in with the saved sign-in");
         }
 
         private static string SuitState()
