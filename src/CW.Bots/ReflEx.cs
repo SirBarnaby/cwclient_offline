@@ -18,7 +18,8 @@ namespace CW.Bots
         private static MethodInfo _obscuredToInt;
         private static FieldInfo _fWpName, _fWpShortName, _fPiBuffs, _fBearPlacement, _fBearWins, _fUsecWins;
         private static MethodInfo _gameModeInfo, _pointInAction;
-        private static FieldInfo _fIsWalk;
+        private static FieldInfo _fIsWalk, _fBotMove;
+        private static MethodInfo _netPlayerGet;
 
         private static void InitEx()
         {
@@ -43,6 +44,8 @@ namespace CW.Bots
             if (TServerNetPlayer != null)
                 _playerDisconnected = AccessTools.Method(TServerNetPlayer, "PlayerDisconnected", new[] { typeof(string) });
             _quitFromServer = AccessTools.Method(TBotNetPlayer, "QuitFromServer");
+            _netPlayerGet = AccessTools.PropertyGetter(TBaseRpcNetPlayer, "NetworkPlayer");
+            _fBotMove = AccessTools.Field(TCVars, "g_botmove");
             if (TPlacement != null) _beaconGet = AccessTools.PropertyGetter(TPlacement, "Beacon");
             _fPlacementState = TPlacement == null ? null : AccessTools.Field(TPlacement, "state");
 
@@ -187,7 +190,34 @@ namespace CW.Bots
                 string reason = Lang("UserQuited") ?? "quit";
                 _playerDisconnected.Invoke(serverPlayer, new object[] { reason });
             }
+            QuitBotClient(botClient);
+        }
+
+        /// <summary>Despawns a bot's own client object (BotNetPlayer.QuitFromServer).</summary>
+        internal static void QuitBotClient(object botClient)
+        {
             if (botClient != null && _quitFromServer != null) _quitFromServer.Invoke(botClient, null);
+        }
+
+        /// <summary>A player's eNetworkPlayer (BaseRpcNetPlayer.NetworkPlayer).</summary>
+        internal static object NetworkPlayerOf(object netPlayer)
+        {
+            return netPlayer == null || _netPlayerGet == null ? null : _netPlayerGet.Invoke(netPlayer, null);
+        }
+
+        /// <summary>A bot's own client object (BotNetPlayer) by body group, or null.</summary>
+        internal static object FindBotClient(int group)
+        {
+            if (TBotNetPlayer == null) return null;
+            foreach (var o in UnityEngine.Object.FindObjectsOfType(TBotNetPlayer))
+                if (o != null && Group(o) == group) return o;
+            return null;
+        }
+
+        /// <summary>The game's own bot switch: 'botstop' clears it (bots hold still), 'botstart' sets it. On by default.</summary>
+        internal static bool BotsMayMove
+        {
+            get { return _fBotMove == null || (bool)_fBotMove.GetValue(null); }
         }
 
         // ---- match ----

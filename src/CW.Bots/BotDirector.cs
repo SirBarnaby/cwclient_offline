@@ -66,6 +66,28 @@ namespace CW.Bots
             Roster.Load();
         }
 
+        // Start runs a frame after every plugin's Awake, so older plugins have patched by now.
+        private void Start() { RetireOldBotInput(); }
+
+        /// <summary>
+        /// CW Bot Input (EFT-SDK) kept bots idle until 'botstart', then made them copy the host's keys.
+        /// CW.Bots plays the bots itself, so that plugin's patches come off and bots play from the start.
+        /// </summary>
+        private static void RetireOldBotInput()
+        {
+            const string id = "com.cw.botinput";
+            try
+            {
+                if (!HarmonyLib.Harmony.HasAnyPatches(id)) return;
+                HarmonyLib.Harmony.UnpatchID(id);
+                Plugin.Log.LogInfo("CW Bot Input switched off: CW.Bots plays the bots ('botstop' holds them, 'botstart' lets them go)");
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Log.LogWarning("could not switch off CW Bot Input: " + e.Message);
+            }
+        }
+
         internal BotAgent Agent(object bot)
         {
             if (bot == null) return null;
@@ -154,6 +176,8 @@ namespace CW.Bots
             Talk.Clear();
             Roster.ClearLobby();
             Roster.SaveIfDirty();
+            HostGuard.Clear();
+            _refusalsSaid.Clear();
             CachedGame = null;
             _lastMap = string.Empty;
             _lastMatchState = -1;
