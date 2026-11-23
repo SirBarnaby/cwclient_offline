@@ -49,9 +49,12 @@ The patch retargets net8.0 because only the .NET 8 SDK was available; nothing in
 
 ## Self-test
 
-Create `BepInEx/config/kex-selftest.flag` (or start `CWClient.exe -kexselftest`). The game then logs in,
+Create `BepInEx/config/kex-selftest.flag` (or start `CWClient.exe -kexselftest`). The game then signs in
+the way the Sign In button does, with the e-mail it remembered (the local server keys accounts by e-mail),
 screenshots the menu and both Settings tabs, hosts a gun game with five bots, spawns, forces a level-up
-swap, plays 30 seconds and quits. Results: `BepInEx/kex-selftest/report.txt` and PNGs.
+swap, plays 30 seconds and quits. Results: `BepInEx/kex-selftest/report.txt` and PNGs; earlier runs move
+to `BepInEx/kex-selftest-runs/<time>/` (ten kept). Game errors are copied into `LogOutput.log`, and every
+step has a time limit, so an unattended run always ends.
 
 Other plugins can add steps that run in the same match, before it quits, through
 `BepInEx/config/kex-selftest-extra.txt` (kept between runs), one per line: `console <line>`,

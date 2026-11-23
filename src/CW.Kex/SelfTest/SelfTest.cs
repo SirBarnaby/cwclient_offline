@@ -51,11 +51,7 @@ namespace CW.Kex.SelfTest
             catch (IOException e) { Plugin.Log.LogWarning("selftest: flag not removed: " + e.Message); }
             _dir = Path.Combine(Paths.BepInExRootPath, "kex-selftest");
             Directory.CreateDirectory(_dir);
-            foreach (string old in Directory.GetFiles(_dir))
-            {
-                try { File.Delete(old); }
-                catch (IOException e) { Plugin.Log.LogWarning("selftest: old file kept: " + e.Message); }
-            }
+            KeepPreviousRun();
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
             Application.runInBackground = true;
@@ -63,6 +59,33 @@ namespace CW.Kex.SelfTest
             Step("start");
             new Thread(Watch) { IsBackground = true, Name = "CW Kex self-test watcher" }.Start();
             host.StartCoroutine(Guarded(Run()));
+        }
+
+        /// <summary>
+        /// Moves the last run's files (and anything copied next to them) to
+        /// <c>BepInEx\kex-selftest-runs\&lt;time&gt;</c>, keeping the ten newest runs.
+        /// </summary>
+        private static void KeepPreviousRun()
+        {
+            string[] files = Directory.GetFiles(_dir);
+            if (files.Length == 0) return;
+            string runs = Path.Combine(Paths.BepInExRootPath, "kex-selftest-runs");
+            string report = Path.Combine(_dir, "report.txt");
+            DateTime when = File.Exists(report) ? File.GetLastWriteTime(report) : DateTime.Now;
+            string dest = Path.Combine(runs, when.ToString("yyyyMMdd-HHmmss"));
+            try
+            {
+                Directory.CreateDirectory(dest);
+                foreach (string file in files)
+                {
+                    string target = Path.Combine(dest, Path.GetFileName(file));
+                    if (!File.Exists(target)) File.Move(file, target);
+                }
+                string[] old = Directory.GetDirectories(runs);
+                Array.Sort(old, StringComparer.Ordinal);
+                for (int i = 0; i < old.Length - 10; i++) Directory.Delete(old[i], true);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("selftest: previous run not moved: " + e.Message); }
         }
 
         /// <summary>Called every frame by the runner: feeds the watcher and enforces the time limits.</summary>
@@ -91,7 +114,7 @@ namespace CW.Kex.SelfTest
             Step("main menu");
             float until = Time.realtimeSinceStartup + 240f;
             while (!MenuReady() && Time.realtimeSinceStartup < until) yield return Wait(1f);
-            if (!Check("main menu reached", MenuReady())) { Finish(); yield break; }
+            if (!Check("menu scene loaded", MenuReady())) { Finish(); yield break; }
 
             // The standalone build waits at its Sign In popup; nothing loads until you sign in.
             Step("sign in");
@@ -99,7 +122,7 @@ namespace CW.Kex.SelfTest
             {
                 if (!Main.StandaloneLogined)
                 {
-                    if (!Check("saved sign-in available (sign in once with \"Save password\" ticked)", SavedSignIn()))
+                    if (!Check("remembered sign-in e-mail available (sign in once by hand)", !string.IsNullOrEmpty(Main.StandaloneMail)))
                     {
                         Finish();
                         yield break;
@@ -393,17 +416,21 @@ namespace CW.Kex.SelfTest
             catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
         }
 
-        private static bool SavedSignIn()
-        {
-            return Main.SavePass && Main.PassHashed && !string.IsNullOrEmpty(Main.StandaloneMail);
-        }
-
         /// <summary>
-        /// What the Sign In popup's button does, with the sign-in the game saved itself
-        /// ("Save password"): the stored hash goes to the local server; nothing is typed or read out.
+        /// What the Sign In popup's button does, with the e-mail the game remembered. With a saved
+        /// password the stored hash goes along; without one the field is empty, exactly as when you
+        /// press Sign In with it empty. The local CW.Server keys accounts by e-mail and leaves the
+        /// stored password alone when an empty one arrives, so this opens the same profile.
+        /// Nothing is typed into the game and no password is read out.
         /// </summary>
         private static void SignIn()
         {
+            bool saved = Main.SavePass && Main.PassHashed;
+            if (!saved)
+            {
+                Main.StandalonePass = string.Empty;
+                Main.PassHashed = false;
+            }
             Login login = SingletoneComponent<Main>.Instance.GetComponentInChildren<Login>();
             Main.AddDatabaseRequestCallBack<StandaloneLoginRequest>(delegate
             {
@@ -418,7 +445,7 @@ namespace CW.Kex.SelfTest
                 if (login != null) login.FailedAction();
                 Line("sign in refused by the server");
             }, Main.StandaloneMail, Main.StandalonePass);
-            Line("signing in with the saved sign-in");
+            Line("signing in with the remembered e-mail" + (saved ? " and saved password" : ""));
         }
 
         private static string SuitState()
