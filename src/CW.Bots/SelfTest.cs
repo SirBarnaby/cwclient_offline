@@ -747,10 +747,12 @@ namespace CW.Bots
         private static void RetireLeftoverRuns()
         {
             if (!File.Exists(_flag)) return;
-            string parked = Path.Combine(Path.GetDirectoryName(_flag), "cw-bots-selftest.stopped.txt");
+            string dir = Path.GetDirectoryName(_flag);
+            string parked = Path.Combine(dir, "cw-bots-selftest.stopped.txt");
+            // An older parked file is the player's to keep: take a new name instead of replacing it.
+            if (File.Exists(parked)) parked = Path.Combine(dir, "cw-bots-selftest.stopped-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
             try
             {
-                if (File.Exists(parked)) File.Delete(parked);
                 File.Move(_flag, parked);
                 Line("unplayed runs moved to " + Path.GetFileName(parked));
             }
