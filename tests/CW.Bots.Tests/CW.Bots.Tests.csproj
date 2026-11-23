@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plain .NET tests for the Unity-free brain in src/CW.Bots/Core. Overrides the game build props. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <NoStdLib>false</NoStdLib>
+    <DisableImplicitFrameworkReferences>false</DisableImplicitFrameworkReferences>
+    <IsPackable>false</IsPackable>
+    <Nullable>disable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Remove="@(Reference)" />
+    <Compile Include="../../src/CW.Bots/Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../src/CW.Bots/Core/ChatDefaults.txt" LogicalName="CW.Bots.ChatDefaults.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>
