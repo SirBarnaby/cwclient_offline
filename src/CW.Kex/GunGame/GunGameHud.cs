@@ -33,13 +33,46 @@ namespace CW.Kex.GunGame
             catch { return int.MinValue; }
         }
 
-        [HarmonyPatch(typeof(BannerGUI), nameof(BannerGUI.GameGUI))]
+        private static BannerGUI _banner;
+
+        // Drawn after every in-match form rather than from BannerGUI.GameGUI, which reads
+        // IsAlive and must stay unpatched (see GunGameServer, "guns at spawn").
+        [HarmonyPatch(typeof(Forms), nameof(Forms.GameGUI))]
         [HarmonyPostfix]
-        private static void GameGUIPostfix(BannerGUI __instance)
+        private static void FormsGameGUIPostfix()
         {
             if (!GunGameServer.Active) { Pending.Clear(); return; }
-            try { Draw(__instance); }
+            try
+            {
+                // Not over the loading card: it stays up until the player presses READY.
+                if (!SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked) return;
+                var banner = Banner();
+                if (banner != null && banner.isRendering) Draw(banner);
+            }
             catch (System.Exception e) { Plugin.Log.LogError("gun game hud: " + e.Message); }
+        }
+
+        private static BannerGUI Banner()
+        {
+            if (_banner != null) return _banner;
+            var forms = SingletoneComponent<Forms>.instance != null ? SingletoneComponent<Forms>.instance.forms : null;
+            if (forms == null) return null;
+            foreach (var form in forms)
+            {
+                var banner = form as BannerGUI;
+                if (banner != null) return _banner = banner;
+            }
+            return null;
+        }
+
+        private static bool LocalAlive()
+        {
+            try
+            {
+                var local = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+                return local != null && local.playerInfo != null && !local.playerInfo.dead;
+            }
+            catch { return false; }
         }
 
         private static void Draw(BannerGUI banner)
@@ -56,7 +89,7 @@ namespace CW.Kex.GunGame
                 if (_bannerUp && banner.weaponLevelUp != null) global::Audio.Play(banner.weaponLevelUp);
                 else if (!_bannerUp && gui.error_sound != null) global::Audio.Play(gui.error_sound);
             }
-            if (me == int.MinValue || Peer.HardcoreMode && !Main.IsAlive) return;
+            if (me == int.MinValue || Peer.HardcoreMode && !LocalAlive()) return;
 
             int level = GunGameServer.LevelOf(me);
             int gun = GunGameServer.GunAt(level);
@@ -64,7 +97,7 @@ namespace CW.Kex.GunGame
             Color keep = gui.color;
 
             // Level strip, centred above the XP bars.
-            if (Main.IsAlive)
+            if (LocalAlive())
             {
                 string strip = Text.GunGameUpper + "   " + Text.Level + " " + (level + 1) + "/" + GunPaths.Levels + "   " + GunGameServer.GunName(gun)
                                + (last ? "   " + Text.FinalGun.ToUpper() : "   " + Text.Next + ": " + GunGameServer.GunName(GunGameServer.GunAt(level + 1)));

@@ -15,6 +15,11 @@ namespace CW.Kex.GunGame
     {
         internal const int KnifeMethod = 124;
         internal const int WorldMethod = 123;
+        /// <summary>
+        /// The game builds a sidearm for every player and breaks without one, so a level with a
+        /// primary gun keeps the PM in the sidearm slot. It can't be drawn while gun game runs.
+        /// </summary>
+        internal const int SlotSidearm = 0;
 
         /// <summary>Set by the create game window just before it calls Peer.CreateServer.</summary>
         internal static bool CreatingFromWindow;
@@ -120,6 +125,7 @@ namespace CW.Kex.GunGame
                 Levels.Clear();
                 PendingSwaps.Clear();
                 _winner = -1;
+                EquipEveryone();
             }
             KexMatch.RaiseMatchStarted();
         }
@@ -156,14 +162,46 @@ namespace CW.Kex.GunGame
         }
 
         // ------------------------------------------------------------ guns at spawn
+        // The game's spawn methods read BaseNetPlayer.IsAlive, which reacts to callers from outside
+        // the game's own code (a patched method counts as outside). So the gun is set wherever the
+        // loadout changes instead: when a player picks a loadout, when their level changes, and
+        // when the server builds the player's body.
 
-        [HarmonyPatch(typeof(ServerNetPlayer), nameof(ServerNetPlayer.BaseServerSpawn), new Type[0])]
-        [HarmonyPrefix]
-        private static void SpawnPrefix(ServerNetPlayer __instance) { Equip(__instance); }
+        /// <summary>A player (or bot) picked a loadout: gun game replaces it with their level's gun.</summary>
+        [HarmonyPatch(typeof(BaseRpcNetPlayer), nameof(BaseRpcNetPlayer.ChooseAmmunitionFromClient))]
+        [HarmonyPostfix]
+        private static void ChooseAmmunitionPostfix(BaseRpcNetPlayer __instance) { Equip(__instance); }
 
-        [HarmonyPatch(typeof(BaseRpcNetPlayer), nameof(BaseRpcNetPlayer.BaseServerSpawn), typeof(int))]
+        /// <summary>The server builds the body with the level's gun, whatever path led here.</summary>
+        [HarmonyPatch(typeof(ServerNetPlayer), "SpawnPlayerObject")]
         [HarmonyPrefix]
-        private static void SpawnAtPrefix(BaseRpcNetPlayer __instance) { Equip(__instance); }
+        private static void ServerBodyPrefix(ServerNetPlayer __instance, ref int secondaryIndex, ref int primaryIndex,
+                                             ref bool secondaryMod, ref bool primaryMod,
+                                             ref float secondary_repair_info, ref float primary_repair_info,
+                                             ref string secondaryMods, ref string primaryMods)
+        {
+            if (!Active) return;
+            Equip(__instance);
+            if (secondaryIndex != __instance.SecondaryIndex) secondary_repair_info = Repair(__instance, __instance.SecondaryIndex);
+            if (primaryIndex != __instance.PrimaryIndex) primary_repair_info = Repair(__instance, __instance.PrimaryIndex);
+            secondaryIndex = __instance.SecondaryIndex;
+            primaryIndex = __instance.PrimaryIndex;
+            secondaryMod = primaryMod = false;
+            secondaryMods = primaryMods = string.Empty;
+        }
+
+        private static float Repair(BaseNetPlayer p, int weapon)
+        {
+            try { return weapon == 127 ? 0f : p.UserInfo.weaponsStates[weapon].repair_info; }
+            catch { return 0f; }
+        }
+
+        private static void EquipEveryone()
+        {
+            var game = Peer.ServerGame;
+            if (!Active || game == null) return;
+            foreach (var p in game.serverNetPlayers) Equip(p);
+        }
 
         /// <summary>No grenades in gun game: kills come from the gun of your level.</summary>
         [HarmonyPatch(typeof(BaseNetPlayer), nameof(BaseNetPlayer.SpawnPlayerObject))]
@@ -186,12 +224,30 @@ namespace CW.Kex.GunGame
             else
             {
                 p.PrimaryIndex = gun;
-                p.SecondaryIndex = 127;
+                p.SecondaryIndex = SlotSidearm;
             }
             p.PrimaryMod = false;
             p.SecondaryMod = false;
             p.PrimaryMods = string.Empty;
             p.SecondaryMods = string.Empty;
+        }
+
+        /// <summary>The level's gun stays in hand: the sidearm key and the toggle key do nothing.</summary>
+        [HarmonyPatch(typeof(BaseAmmunitions), nameof(BaseAmmunitions.ToggleTo))]
+        [HarmonyPrefix]
+        private static bool ToggleToPrefix(BaseAmmunitions __instance, WeaponEquipedState newState)
+        {
+            return !(Active && newState == WeaponEquipedState.Secondary && __instance.cPrimary != null);
+        }
+
+        /// <summary>The gun in a player's hands right now, or -1 while nothing is drawn.</summary>
+        internal static int HeldGun(BaseNetPlayer p)
+        {
+            var ammo = p == null ? null : p.Ammo;
+            if (ammo == null || ammo.state == null) return -1;
+            if (ammo.state.equiped == WeaponEquipedState.Primary) return ammo.cPrimary != null ? ammo.state.primaryIndex : -1;
+            if (ammo.state.equiped == WeaponEquipedState.Secondary) return ammo.cSecondary != null ? ammo.state.secondaryIndex : -1;
+            return -1;
         }
 
         // ------------------------------------------------------------ kills
@@ -235,6 +291,7 @@ namespace CW.Kex.GunGame
             level = Mathf.Clamp(level, 0, GunPaths.Levels - 1);
             if (level == old) return;
             Levels[id] = level;
+            Equip(p); // the next spawn brings this gun
             KexMatch.RaiseGunLevelChanged(id, old, level);
             GunGameHud.OnLevelChanged(id, old, level);
             if (swap) PendingSwaps.Enqueue(id);
@@ -276,10 +333,11 @@ namespace CW.Kex.GunGame
         /// <summary>The next gun appears in the player's hands where they stand, nothing else changes.</summary>
         private static void SwapInPlace(ServerNetPlayer p)
         {
-            if (!p.IsAlive || p.PlayerObject == null || p.Controller == null) return;
+            // playerInfo, never IsAlive or Health: see the note above "guns at spawn".
+            if (p.playerInfo == null || p.playerInfo.dead || p.PlayerObject == null || p.Controller == null) return;
             var saved = new MoveState();
             saved.Clone(p.Controller.state);
-            float health = p.Health, armor = p.Armor;
+            float health = p.playerInfo._health, armor = p.Armor;
             var buffs = p.playerInfo.buffs;
             bool wasImmortal = p.Immortal;
             Vector3 pos = saved.pos, euler = saved.euler;

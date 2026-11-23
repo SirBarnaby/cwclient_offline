@@ -207,24 +207,39 @@ namespace CW.Kex.SelfTest
                 yield break;
             }
             Check("gun game active on the server", GunGameServer.Active);
+            int errorsAtLoad = Diagnostics.GameLogMirror.Count;
             yield return Wait(2f);
             ContinueFromLoading();
 
             Step("spawn");
             until = Time.realtimeSinceStartup + 60f;
-            while (Time.realtimeSinceStartup < until && !LocalAlive())
+            while (Time.realtimeSinceStartup < until && !LocalAlive() && MatchRunning())
             {
                 TrySpawn();
                 yield return Wait(2f);
             }
+            if (!MatchRunning())
+            {
+                Check("match still running after loading (it closed: " + LoadState() + ")", false);
+                Finish();
+                yield break;
+            }
+            Check("loading card closed after READY", LoadingCardGone());
             if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
             yield return Shot("05-in-match");
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
-            Check("spawned with the path's first gun (" + GunGameServer.GunName(expected) + ")",
-                  me.PrimaryIndex == expected || me.SecondaryIndex == expected);
+            int held = GunGameServer.HeldGun(me);
+            Check("spawned holding the path's first gun (" + GunGameServer.GunName(expected) + ")", held == expected);
+            if (held != expected) Line("in hand: " + (held < 0 ? "nothing" : GunGameServer.GunName(held)));
+            if (GunGameServer.HeldGun(me) == expected && me.Ammo != null)
+            {
+                me.Ammo.ToggleTo(WeaponEquipedState.Secondary);
+                yield return Wait(1.5f);
+                Check("sidearm key keeps the gun in hand", GunGameServer.HeldGun(me) == expected);
+            }
             Line("players in match: " + Peer.ClientGame.AllPlayers.Count);
 
             // 5. Level up in place.
@@ -234,8 +249,9 @@ namespace CW.Kex.SelfTest
                 yield return Wait(2.5f);
                 me = Peer.ClientGame.LocalPlayer;
                 expected = GunGameServer.GunAt(4);
-                Check("level 5 swaps to " + GunGameServer.GunName(expected) + " in place",
-                      me != null && (me.PrimaryIndex == expected || me.SecondaryIndex == expected));
+                held = GunGameServer.HeldGun(me);
+                Check("level 5 swaps to " + GunGameServer.GunName(expected) + " in place", held == expected);
+                if (held != expected) Line("in hand: " + (held < 0 ? "nothing" : GunGameServer.GunName(held)));
                 yield return Shot("06-level-five");
             }
             else Check("level change accepted", false);
@@ -254,6 +270,28 @@ namespace CW.Kex.SelfTest
 
             // 7. Extra steps other plugins' tests add, still in the match.
             yield return ExtraSteps();
+
+            int matchErrors = Diagnostics.GameLogMirror.Count - errorsAtLoad;
+            Check("no game errors during the match (" + matchErrors + ")", matchErrors == 0);
+            if (matchErrors > 0) Line("newest game error: " + Diagnostics.GameLogMirror.LastText);
+
+            // 8. Leave the match the way the game sends you back to the menu, and land there.
+            Step("leave match");
+            int errorsBeforeLeave = Diagnostics.GameLogMirror.Count;
+            try
+            {
+                Peer.Disconnect(unloadAll: true);
+                EventFactory.Call("ShowInterface");
+            }
+            catch (Exception e) { Line("leave: " + e.GetType().Name + ": " + e.Message); }
+            until = Time.realtimeSinceStartup + 60f;
+            while (!MenuReady() && Time.realtimeSinceStartup < until) yield return Wait(1f);
+            Check("left the match back to the main menu", MenuReady());
+            int leaveErrors = Diagnostics.GameLogMirror.Count - errorsBeforeLeave;
+            Check("no game errors while leaving (" + leaveErrors + ")", leaveErrors == 0);
+            if (leaveErrors > 0) Line("newest game error: " + Diagnostics.GameLogMirror.LastText);
+            yield return Wait(2f);
+            yield return Shot("08-back-in-menu");
 
             Finish();
         }
@@ -492,12 +530,29 @@ namespace CW.Kex.SelfTest
         }
 
         /// <summary>What a click on the loading screen's READY does.</summary>
+        /// <summary>Does what a click on the loading card's READY does (LoadingGUI.GameGUI).</summary>
         private static void ContinueFromLoading()
         {
             var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
-            if (loading != null && loading.Visible) loading.Hide();
+            if (loading != null)
+            {
+                loading.Hide();
+                loading.backgroundAlpha.Hide(0.5f, 0f);
+                loading.CancelInvoke("LoadNewHint");
+            }
             SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked = true;
+            if (Peer.ClientGame != null && Peer.ClientGame.IsTeamGame)
+            {
+                EventFactory.Call("ShowTeamChoose", 1f);
+                SpectactorGUI.I.teamChoosing = true;
+            }
             SpectactorGUI.I.timeFirstSpawn = Time.realtimeSinceStartup + 0.3f;
+        }
+
+        private static bool LoadingCardGone()
+        {
+            var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
+            return loading == null || !loading.Visible && !loading.backgroundAlpha.Visible;
         }
 
         private static void TrySpawn()
@@ -505,16 +560,23 @@ namespace CW.Kex.SelfTest
             try
             {
                 ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
-                if (me == null || !me.IsDeadOrSpectactor) return;
+                if (me == null || me.playerInfo == null || !me.playerInfo.dead && !me.IsSpectactor) return;
                 if (!me.IsTeamChoosed) me.ChooseTeam(PlayerType.bear);
                 me.Spawn();
             }
             catch (Exception e) { Line("spawn: " + e.Message); }
         }
 
+        private static bool MatchRunning()
+        {
+            try { return Main.IsGameLoaded && Peer.Info != null && Peer.ServerGame != null && Peer.ClientGame != null; }
+            catch { return false; }
+        }
+
         private static bool LocalAlive()
         {
-            try { return Peer.ClientGame != null && Peer.ClientGame.LocalPlayer != null && Peer.ClientGame.LocalPlayer.IsAlive; }
+            // playerInfo, never IsAlive: the game reacts when code outside it reads IsAlive.
+            try { var me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null; return me != null && me.playerInfo != null && !me.playerInfo.dead; }
             catch { return false; }
         }
 
@@ -525,7 +587,7 @@ namespace CW.Kex.SelfTest
             {
                 if (p == null) continue;
                 total++;
-                if (p.IsAlive) alive++;
+                if (p.playerInfo != null && !p.playerInfo.dead) alive++;
             }
             Line("extra: players " + total + ", alive " + alive);
         }
