@@ -8,18 +8,22 @@ namespace CW.Bots.Patches
 {
     /// <summary>
     /// Bots are the only players whose third-person (LOD) gun copy fires through input, and some LOD
-    /// prefabs have no "muzzleflash" point, so ClientWeapon.SpawnMuzzleFlash threw on every bot shot and
-    /// cut the rest of that player's update short. The flash now finds the barrel's hole holder instead,
-    /// and a copy with neither just shows no flash. Neither method reads a tamper-checked getter, and no
-    /// plugin calls them.
+    /// prefabs have no "muzzleflash" point, so the copy's BulletHolder stays null. The muzzle flash and
+    /// then the tracer (ClientAmmunitions.SingleAttack) threw on every bot shot and cut the rest of that
+    /// player's update short. The first flash of a copy now gives it a BulletHolder: a muzzle or hole
+    /// holder point when the model has one under another name, else the gun's root, a few centimetres off
+    /// the barrel on a third-person model. The flash runs before the tracer on every shot (BaseAmmunitions.Fire),
+    /// so the tracer finds it too. Neither method reads a tamper-checked getter, and no plugin calls them.
     /// </summary>
     [HarmonyPatch]
     internal static class Patch_MuzzleFlash
     {
         private static readonly string[] HolderNames = { "muzzleflash", "Weapons_holeHolder" };
+        private static readonly string[] HolderHints = { "muzzle", "holeholder" };
         private static FieldInfo _fBulletHolder, _fRoot;
         private static int _skipped;
-        private static bool _stackLogged, _fallbackSaid;
+        private static bool _stackLogged;
+        private static readonly HashSet<string> _fallbackSaid = new HashSet<string>();
 
         private static IEnumerable<MethodBase> TargetMethods()
         {
@@ -36,17 +40,18 @@ namespace CW.Bots.Patches
             if (_fBulletHolder.GetValue(__instance) as Transform != null) return true;
 
             var root = _fRoot.GetValue(__instance) as GameObject;
-            Transform holder = null;
-            for (int i = 0; root != null && holder == null && i < HolderNames.Length; i++) holder = Find(root.transform, HolderNames[i]);
-            if (holder != null)
+            if (root == null)
             {
-                _fBulletHolder.SetValue(__instance, holder);
-                if (!_fallbackSaid) { _fallbackSaid = true; Plugin.Log.LogInfo("a third-person gun had no muzzle point; its flash now comes from " + holder.name); }
-                return true;
+                if (_skipped++ == 0) Plugin.Log.LogInfo("a third-person gun has no model yet; its flash is skipped");
+                return false;
             }
-
-            if (_skipped++ == 0) Plugin.Log.LogInfo("a third-person gun has no muzzle point; its flash is skipped");
-            return false;
+            Transform holder = null;
+            for (int i = 0; holder == null && i < HolderNames.Length; i++) holder = Find(root.transform, HolderNames[i], false);
+            for (int i = 0; holder == null && i < HolderHints.Length; i++) holder = Find(root.transform, HolderHints[i], true);
+            if (holder == null) holder = root.transform;
+            _fBulletHolder.SetValue(__instance, holder);
+            if (_fallbackSaid.Add(root.name)) Plugin.Log.LogInfo("third-person " + root.name + " has no muzzle point; its flash and tracer start at " + holder.name);
+            return true;
         }
 
         /// <summary>A flash is only for looks: whatever else is missing, the shot itself goes on.</summary>
@@ -57,12 +62,13 @@ namespace CW.Bots.Patches
             return null;
         }
 
-        private static Transform Find(Transform t, string name)
+        /// <summary>The first transform under t named name, or whose name contains it (any case) when partial.</summary>
+        private static Transform Find(Transform t, string name, bool partial)
         {
-            if (t.name == name) return t;
+            if (partial ? t.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0 : t.name == name) return t;
             for (int i = 0; i < t.childCount; i++)
             {
-                var hit = Find(t.GetChild(i), name);
+                var hit = Find(t.GetChild(i), name, partial);
                 if (hit != null) return hit;
             }
             return null;
