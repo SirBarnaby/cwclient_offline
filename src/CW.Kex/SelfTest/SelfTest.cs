@@ -38,6 +38,8 @@ namespace CW.Kex.SelfTest
                 catch (IOException e) { Plugin.Log.LogWarning("selftest: old file kept: " + e.Message); }
             }
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
+            Application.runInBackground = true;
             host.StartCoroutine(Run());
         }
 
