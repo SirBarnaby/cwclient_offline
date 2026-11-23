@@ -26,6 +26,8 @@ namespace CW.Kex.ServerCreator
         private static bool _realism, _mixed, _chat, _antics;
         private static readonly List<int> ModeIds = new List<int>();
         private static string[] _modeNames = new string[0];
+        private static int[] _playable = { 0 };          // Globals.I.maps indexes that load offline
+        private static string[] _playableNames = new string[0];
 
         /// <summary>Open the window with the last choices.</summary>
         internal static void Open()
@@ -76,8 +78,8 @@ namespace CW.Kex.ServerCreator
 
         private static void Load()
         {
-            int maps = Globals.I.maps.Length;
-            _map = Mathf.Clamp(KexConfig.Map.Value, 0, Math.Max(0, maps - 1));
+            BuildPlayable();
+            _map = Array.IndexOf(_playable, KexConfig.Map.Value) >= 0 ? KexConfig.Map.Value : _playable[0];
             RebuildModes();
             _modeIndex = Math.Max(0, ModeIds.IndexOf(KexConfig.Mode.Value));
             _pathIndex = GunPaths.IndexOf(KexConfig.GunPreset.Value);
@@ -106,6 +108,29 @@ namespace CW.Kex.ServerCreator
             KexConfig.BotChat.Value = _chat;
             KexConfig.BotAntics.Value = _antics;
             KexConfig.File.Save();
+        }
+
+        /// <summary>
+        /// Maps whose files are complete in the local cache; the rest would hang on the loading
+        /// screen. If the check finds none, every map is offered as before.
+        /// </summary>
+        private static void BuildPlayable()
+        {
+            OfflineMaps.Refresh();
+            var maps = Globals.I.maps;
+            var keep = new List<int>();
+            for (int i = 0; i < maps.Length; i++)
+                if (OfflineMaps.Playable(maps[i].Name)) keep.Add(i);
+            if (keep.Count == 0)
+                for (int i = 0; i < maps.Length; i++) keep.Add(i);
+            if (keep.Count == 0) keep.Add(0);
+            _playable = keep.ToArray();
+            _playableNames = new string[_playable.Length];
+            for (int i = 0; i < _playable.Length; i++)
+            {
+                int m = _playable[i];
+                _playableNames[i] = m < Globals.I.mapNames.Length ? Globals.I.mapNames[m] : maps[m].Name;
+            }
         }
 
         /// <summary>The map's own modes, plus gun game wherever deathmatch is played.</summary>
@@ -267,9 +292,10 @@ namespace CW.Kex.ServerCreator
             form.DropDown(DropPos, ref _modeScroll, ref _modeDrop, _modeNames, ref _modeIndex);
             gui.EndGroup();
             gui.BeginGroup(DropRect(inner, 150f, 128f), unfocused || _modeDrop || _pathDrop || _diffDrop);
-            int map = _map;
-            form.DropDown(DropPos, ref _mapScroll, ref _mapDrop, Globals.I.mapNames, ref map);
+            int pick = Math.Max(0, Array.IndexOf(_playable, _map));
+            form.DropDown(DropPos, ref _mapScroll, ref _mapDrop, _playableNames, ref pick);
             gui.EndGroup();
+            int map = _playable[Mathf.Clamp(pick, 0, _playable.Length - 1)];
             if (map != _map)
             {
                 _map = map;

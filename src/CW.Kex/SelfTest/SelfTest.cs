@@ -463,9 +463,14 @@ namespace CW.Kex.SelfTest
         private static int DeathmatchMap()
         {
             var maps = Globals.I.maps;
+            var playable = new List<string>();
             for (int i = 0; i < maps.Length; i++)
-                foreach (var m in maps[i].Modes)
-                    if (m == GameMode.Deathmatch) return i;
+                if (OfflineMaps.Playable(maps[i].Name)) playable.Add(maps[i].Name);
+            Line("maps that load offline: " + (playable.Count == 0 ? "none" : string.Join(", ", playable.ToArray())));
+            for (int i = 0; i < maps.Length; i++)
+                if (OfflineMaps.Playable(maps[i].Name))
+                    foreach (var m in maps[i].Modes)
+                        if (m == GameMode.Deathmatch) return i;
             return 0;
         }
 
