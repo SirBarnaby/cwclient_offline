@@ -23,16 +23,18 @@ namespace CW.Bots
         internal int HumanKills;
         internal int KilledByHuman;
         internal float MaxTurn;
+        internal string MaxTurnState;
         internal readonly List<float> FirstShot = new List<float>();
         internal readonly Dictionary<string, float> StateTime = new Dictionary<string, float>();
 
+        private const float TurnWindow = 0.05f;
         private static readonly char[] KeyBreaks = { ' ', '(' };
         private string _lastState;
         private string _lastKey;
         private Vector3 _lastPos;
         private bool _hasPos;
         private bool _firing;
-        private float _lastYaw;
+        private float _windowYaw, _windowTime;
         private object _seen;
         private float _seenAt = -1f;
 
@@ -44,17 +46,29 @@ namespace CW.Bots
             StateTime.TryGetValue(key, out t);
             StateTime[key] = t + dt;
 
-            if (!a.Alive) { _hasPos = false; _seen = null; _firing = false; return; }
+            // Not until the body is placed: the spawn snap of the view is a teleport, not a turn.
+            if (!a.Alive || !a.Spawned) { _hasPos = false; _seen = null; _firing = false; return; }
 
             if (_hasPos)
             {
                 float step = (a.Position - _lastPos).magnitude;
                 if (step < 3f) Distance += step;
-                float turn = Mathf.Abs(Mathf.DeltaAngle(_lastYaw, a.Yaw)) / Mathf.Max(dt, 0.005f);
-                if (turn > MaxTurn) MaxTurn = turn;
+                // Turn speed over 50 ms windows: one uncapped frame of a few ms says nothing about the hand.
+                _windowTime += dt;
+                if (_windowTime >= TurnWindow)
+                {
+                    float turn = Mathf.Abs(Mathf.DeltaAngle(_windowYaw, a.Yaw)) / _windowTime;
+                    if (turn > MaxTurn) { MaxTurn = turn; MaxTurnState = key; }
+                    _windowYaw = a.Yaw;
+                    _windowTime = 0f;
+                }
+            }
+            else
+            {
+                _windowYaw = a.Yaw;
+                _windowTime = 0f;
             }
             _lastPos = a.Position;
-            _lastYaw = a.Yaw;
             _hasPos = true;
 
             bool fire = (buttons & Btn.Fire) != 0;
@@ -116,6 +130,7 @@ namespace CW.Bots
     {
         internal int Bots, Named, Moved, Shooters, Kills, HumanKills, Chat, Radio, Following;
         internal float MaxTurn;
+        internal string MaxTurnState;
         internal readonly List<float> FirstShots = new List<float>();
         internal readonly Dictionary<string, float> States = new Dictionary<string, float>();
 
@@ -137,7 +152,7 @@ namespace CW.Bots
                 t.HumanKills += s.HumanKills;
                 t.Chat += s.Chat;
                 t.Radio += s.Radio;
-                t.MaxTurn = Mathf.Max(t.MaxTurn, s.MaxTurn);
+                if (s.MaxTurn > t.MaxTurn) { t.MaxTurn = s.MaxTurn; t.MaxTurnState = s.MaxTurnState; }
                 t.FirstShots.AddRange(s.FirstShot);
                 foreach (var kv in s.StateTime)
                 {
@@ -194,7 +209,7 @@ namespace CW.Bots
                 lines.Add("  " + b.Name + " [" + b.P.Tag + " " + b.Skill.TierName + " " + b.P.Skill.ToString("F2") + "] team " + a.Team
                           + " k/d " + b.Mood.Kills + "/" + b.Mood.Deaths + " (human " + s.HumanKills + "/" + s.KilledByHuman + ")"
                           + " moved " + s.Distance.ToString("F0") + "m shots " + s.Shots
-                          + " firstshot " + (med < 0f ? "-" : med.ToString("F2") + "s") + " maxturn " + s.MaxTurn.ToString("F0") + "/s"
+                          + " firstshot " + (med < 0f ? "-" : med.ToString("F2") + "s") + " maxturn " + s.MaxTurn.ToString("F0") + "/s (" + (s.MaxTurnState ?? "-") + ")"
                           + " chat " + s.Chat + " radio " + s.Radio + " stuck " + s.Stucks + " camps " + s.Camps
                           + (b.Mood.Current != Episode.None ? " mood " + b.Mood.Current.ToString().ToLowerInvariant() : string.Empty)
                           + " | " + BotStats.FormatStates(s.StateTime, 4, true) + " | now: " + a.StateDetail());

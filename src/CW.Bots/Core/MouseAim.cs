@@ -217,9 +217,7 @@ namespace CW.Bots.Core
             }
 
             float w = Math.Max(0.6f, width);
-            float dur = (_s.FittsA + _s.FittsB * MathX.Log2(amp / w + 1f)) * _rng.Range(0.85f, 1.2f);
-            float minDur = amp / Math.Max(60f, _s.MaxTurnSpeed * SpeedScale) * 1.875f;
-            dur = Math.Max(dur, minDur) / Math.Max(0.4f, SpeedScale);
+            float dur = (_s.FittsA + _s.FittsB * MathX.Log2(amp / w + 1f)) * _rng.Range(0.85f, 1.2f) / Math.Max(0.4f, SpeedScale);
 
             float sd = _s.EndpointError * ErrorScale * (primary ? 1f : 0.7f);
             float along = _s.EndpointBias + _rng.Gauss(0f, sd);
@@ -231,7 +229,7 @@ namespace CW.Bots.Core
             _toYaw = _handYaw + dy + (ux * along - uy * across) * amp;
             _toPitch = ClampPitch(_handPitch + dp + (uy * along + ux * across) * amp);
             _segT = 0f;
-            _segDur = Math.Max(0.03f, dur);
+            _segDur = Math.Max(0.03f, Math.Max(dur, StrokeFloor()));
             _phase = primary ? Phase.Primary : Phase.Correct;
         }
 
@@ -241,15 +239,25 @@ namespace CW.Bots.Core
             float dp = goalPitch - _handPitch;
             float amp = (float)Math.Sqrt(dy * dy + dp * dp);
             float dur = (_s.FittsA + _s.FittsB * MathX.Log2(amp / 4f + 1f)) * MathX.Lerp(1.7f, 0.9f, urgency) * _rng.Range(0.85f, 1.25f);
-            dur = Math.Max(dur, amp / Math.Max(60f, _s.MaxTurnSpeed) * 1.875f);
             float sd = _s.EndpointError * 0.6f;
             _fromYaw = _handYaw;
             _fromPitch = _handPitch;
-            _toYaw = goalYaw + _rng.Gauss(0f, sd) * amp * 0.5f;
+            _toYaw = _handYaw + dy + _rng.Gauss(0f, sd) * amp * 0.5f;
             _toPitch = ClampPitch(goalPitch + _rng.Gauss(0f, sd) * amp * 0.25f);
             _segT = 0f;
-            _segDur = Math.Max(0.05f, dur);
+            _segDur = Math.Max(0.05f, Math.Max(dur, StrokeFloor()));
             _phase = Phase.Primary;
+        }
+
+        /// <summary>
+        /// Shortest time the planned stroke may take: a minimum-jerk stroke peaks at 1.875 times its
+        /// average speed, and that peak must stay under the hand's top speed whatever the mood or the
+        /// landing error added to the distance.
+        /// </summary>
+        private float StrokeFloor()
+        {
+            float dy = _toYaw - _fromYaw, dp = _toPitch - _fromPitch;
+            return (float)Math.Sqrt(dy * dy + dp * dp) / Math.Max(60f, _s.MaxTurnSpeed) * 1.875f;
         }
 
         /// <summary>Advance a minimum-jerk segment. Returns false when it has finished.</summary>

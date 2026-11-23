@@ -305,7 +305,8 @@ namespace CW.Bots
             Check("bot code threw no errors (" + errors + ")", errors == 0);
             Check("first shot after sighting looks human (median " + (median < 0f ? "-" : median.ToString("F2") + " s") + " over " + t.FirstShots.Count + ")",
                   median >= 0.12f && median <= 1.6f);
-            Check("no instant flicks (fastest turn " + t.MaxTurn.ToString("F0") + " deg/s)", t.MaxTurn < 4000f);
+            // The fastest hand (pro) tops out at 1500 deg/s; a 50 ms window over that is a snap or a spin.
+            Check("no instant flicks (fastest turn " + t.MaxTurn.ToString("F0") + " deg/s, while " + (t.MaxTurnState ?? "-") + ")", t.MaxTurn < 2000f);
             if (spec.Mode == Modes.TargetDesignation)
             {
                 Check("target designation: a planter was picked (" + plantersSeen + " times)", plantersSeen > 0);
@@ -618,8 +619,8 @@ namespace CW.Bots
                 {
                     if (f.Length < 64) return false;
                     var head = new byte[12];
-                    f.Read(head, 0, head.Length);
-                    string text = Encoding.ASCII.GetString(head);
+                    int got = f.Read(head, 0, head.Length);
+                    string text = Encoding.ASCII.GetString(head, 0, got);
                     return text.IndexOf("Unity", StringComparison.Ordinal) >= 0; // UnityWeb/UnityRaw, after the 4-byte version
                 }
             }
@@ -747,10 +748,12 @@ namespace CW.Bots
         private static void RetireLeftoverRuns()
         {
             if (!File.Exists(_flag)) return;
-            string parked = Path.Combine(Path.GetDirectoryName(_flag), "cw-bots-selftest.stopped.txt");
+            string dir = Path.GetDirectoryName(_flag);
+            string parked = Path.Combine(dir, "cw-bots-selftest.stopped.txt");
+            // An older parked file is the player's to keep: take a new name instead of replacing it.
+            if (File.Exists(parked)) parked = Path.Combine(dir, "cw-bots-selftest.stopped-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
             try
             {
-                if (File.Exists(parked)) File.Delete(parked);
                 File.Move(_flag, parked);
                 Line("unplayed runs moved to " + Path.GetFileName(parked));
             }

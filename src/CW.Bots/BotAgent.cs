@@ -77,6 +77,9 @@ namespace CW.Bots
 
         internal float Yaw { get { return Brain != null && Brain.Aim != null ? Brain.Aim.Yaw : 0f; } }
 
+        /// <summary>Alive and the body is placed (the view has been snapped to the spawn).</summary>
+        internal bool Spawned { get { return _wasAlive; } }
+
         /// <summary>Busy with something other than looking: typing, reloading, away from keyboard.</summary>
         internal bool Distracted
         {

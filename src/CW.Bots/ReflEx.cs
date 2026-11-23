@@ -11,15 +11,16 @@ namespace CW.Bots
     {
         internal static Type TChatInfo, TRadioEnum, TLanguage, TServerNetPlayer, TTacticalPoint, TPlacement;
 
-        private static MethodInfo _serverChat, _serverRadio, _nickGet, _idGet, _isAliveGet;
+        private static MethodInfo _serverChat, _serverRadio, _piNickGet, _idGet;
         private static MethodInfo _matchStateGet, _placementGet, _playerDisconnected, _quitFromServer, _beaconGet;
         private static FieldInfo _fUiNick, _fUiClanTag, _fUiNickColor, _fPiLevel, _fPiClanTag, _fPiUserId, _fPiNickColor;
         private static FieldInfo _fTacticalPoints, _fTpState, _fPlacementState;
         private static MethodInfo _obscuredToInt;
         private static FieldInfo _fWpName, _fWpShortName, _fPiBuffs, _fBearPlacement, _fBearWins, _fUsecWins;
         private static MethodInfo _gameModeInfo, _pointInAction;
-        private static FieldInfo _fIsWalk, _fBotMove;
-        private static MethodInfo _netPlayerGet;
+        private static FieldInfo _fIsWalk, _fBotMove, _fTeamChosen;
+        private static MethodInfo _netPlayerGet, _isRoundedGet, _serverUtcGet;
+        private static FieldInfo _fCanSpawn, _fRespawnTime;
 
         private static void InitEx()
         {
@@ -36,9 +37,10 @@ namespace CW.Bots
             if (serverGame != null && TRadioEnum != null)
                 _serverRadio = AccessTools.Method(serverGame, "Radio", new[] { TRadioEnum, typeof(bool) });
 
-            _nickGet = AccessTools.PropertyGetter(TBaseNetPlayer, "Nick");
+            // Never BaseNetPlayer.Nick/IsAlive/Health, PlayerInfo.Health or EntityNetPlayer.IsClientPlayer: the game
+            // treats any caller outside its own assembly as tampering and disconnects (see TamperSafeTests).
+            _piNickGet = AccessTools.PropertyGetter(TPlayerInfo, "Nick");
             _idGet = AccessTools.PropertyGetter(TBaseNetPlayer, "ID");
-            _isAliveGet = AccessTools.PropertyGetter(TBaseNetPlayer, "IsAlive");
             _matchStateGet = AccessTools.PropertyGetter(TBaseGame, "MatchState");
             _placementGet = AccessTools.PropertyGetter(TBaseGame, "Placement");
             if (TServerNetPlayer != null)
@@ -46,6 +48,14 @@ namespace CW.Bots
             _quitFromServer = AccessTools.Method(TBotNetPlayer, "QuitFromServer");
             _netPlayerGet = AccessTools.PropertyGetter(TBaseRpcNetPlayer, "NetworkPlayer");
             _fBotMove = AccessTools.Field(TCVars, "g_botmove");
+            _fTeamChosen = AccessTools.Field(TBotNetPlayer, "_isTeamChoosen");
+            _isRoundedGet = AccessTools.PropertyGetter(TBaseGame, "IsRounedGame");
+            _serverUtcGet = AccessTools.PropertyGetter(AccessTools.TypeByName("HtmlLayer"), "serverUtc");
+            if (TServerNetPlayer != null)
+            {
+                _fCanSpawn = AccessTools.Field(TServerNetPlayer, "canSpawn");
+                _fRespawnTime = AccessTools.Field(TServerNetPlayer, "_respawnTime");
+            }
             if (TPlacement != null) _beaconGet = AccessTools.PropertyGetter(TPlacement, "Beacon");
             _fPlacementState = TPlacement == null ? null : AccessTools.Field(TPlacement, "state");
 
@@ -96,10 +106,16 @@ namespace CW.Bots
 
         // ---- identity ----
 
+        /// <summary>What BaseNetPlayer.Nick returns ("unknown" reads as empty), read from its PlayerInfo.</summary>
         internal static string Nick(object netPlayer)
         {
-            if (netPlayer == null || _nickGet == null) return string.Empty;
-            try { return (string)_nickGet.Invoke(netPlayer, null) ?? string.Empty; }
+            if (netPlayer == null || _piNickGet == null) return string.Empty;
+            try
+            {
+                var info = PlayerInfo(netPlayer);
+                string nick = info == null ? null : (string)_piNickGet.Invoke(info, null);
+                return nick == null || nick == "unknown" ? string.Empty : nick;
+            }
             catch (TargetInvocationException) { return string.Empty; }
         }
 
@@ -108,9 +124,11 @@ namespace CW.Bots
             return netPlayer == null || _idGet == null ? -1 : ToInt(_idGet.Invoke(netPlayer, null));
         }
 
+        /// <summary>What BaseNetPlayer.IsAlive returns (!playerInfo.dead), without calling it.</summary>
         internal static bool IsAlive(object netPlayer)
         {
-            return netPlayer != null && _isAliveGet != null && (bool)_isAliveGet.Invoke(netPlayer, null);
+            var info = netPlayer == null ? null : PlayerInfo(netPlayer);
+            return info != null && !Dead(info);
         }
 
         internal static int UserIdOf(object playerInfo)
@@ -212,6 +230,46 @@ namespace CW.Bots
             foreach (var o in UnityEngine.Object.FindObjectsOfType(TBotNetPlayer))
                 if (o != null && Group(o) == group) return o;
             return null;
+        }
+
+        /// <summary>
+        /// Lets a bot client pick a team again (BotNetPlayer._isTeamChoosen = false); its next LateUpdate asks the
+        /// server. True when the flag was set. The game pools bot clients and never clears this flag.
+        /// </summary>
+        internal static bool ResetTeamChoice(object botClient)
+        {
+            if (botClient == null || _fTeamChosen == null || !(bool)_fTeamChosen.GetValue(botClient)) return false;
+            _fTeamChosen.SetValue(botClient, false);
+            return true;
+        }
+
+        /// <summary>Round modes spawn everyone at round start; the others answer each spawn request (BaseGame.IsRounedGame).</summary>
+        internal static bool IsRoundedGame(object game)
+        {
+            return game != null && _isRoundedGet != null && (bool)_isRoundedGet.Invoke(game, null);
+        }
+
+        /// <summary>
+        /// Why the server might not respawn a dead bot, from the fields its spawn check reads
+        /// (ServerNetPlayer.BaseServerSpawn: match state, canSpawn, _respawnTime against HtmlLayer.serverUtc)
+        /// and from the bot's own client, which asks for a spawn every frame while it sees itself dead.
+        /// </summary>
+        internal static string SpawnFacts(object game, object serverPlayer, object botClient)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("match state ").Append(MatchState(game));
+            if (_fCanSpawn != null) sb.Append(", canSpawn ").Append(_fCanSpawn.GetValue(serverPlayer));
+            if (_fRespawnTime != null && _serverUtcGet != null)
+                sb.Append(", respawn wait ").Append((int)_fRespawnTime.GetValue(serverPlayer) - (int)_serverUtcGet.Invoke(null, null)).Append(" s");
+            var info = PlayerInfo(serverPlayer);
+            if (info != null) sb.Append(", type ").Append(PlayerType(info));
+            if (botClient == null) return sb.Append(", no bot client").ToString();
+            var behaviour = botClient as Behaviour;
+            if (behaviour != null && !(behaviour.enabled && behaviour.gameObject.activeInHierarchy)) sb.Append(", bot client switched off");
+            var clientInfo = PlayerInfo(botClient);
+            sb.Append(", client sees ").Append(clientInfo == null ? "no info" : Dead(clientInfo) ? "dead" : "alive");
+            if (_fTeamChosen != null) sb.Append(", team picked ").Append(_fTeamChosen.GetValue(botClient));
+            return sb.ToString();
         }
 
         /// <summary>The game's own bot switch: 'botstop' clears it (bots hold still), 'botstart' sets it. On by default.</summary>

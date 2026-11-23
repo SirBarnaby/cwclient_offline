@@ -119,6 +119,8 @@ namespace CW.Bots
         {
             ProcessLeaving(now);
             ForgetLostBodies(now);
+            UnstickSpectators(now);
+            ProbeRespawns(now);
 
             int active = _bodies.Count - _leaving.Count;
             if (active < Wanted && now >= _nextTopUp)
@@ -214,6 +216,45 @@ namespace CW.Bots
             string key = reason ?? string.Empty;
             if (_refusalsSaid.Add(key)) Plugin.Log.LogInfo("the server turned a bot away" + (key.Length > 0 ? ": " + key : string.Empty));
             _nextTopUp = Mathf.Max(_nextTopUp, Time.time + 15f);
+        }
+
+        // ------------------------------------------------------------------ bots stuck watching
+
+        private readonly Dictionary<int, float> _watchingSince = new Dictionary<int, float>();
+        private float _nextWatchCheck;
+        private bool _unstickSaid;
+
+        /// <summary>
+        /// The game reuses bot clients from a pool and never clears BotNetPlayer._isTeamChoosen, so from the
+        /// second match on a bot believes it already picked a team, never asks, and spectates the whole match
+        /// (round modes and gun game never spawn a spectator). A bot that has been a spectator for 3 s picks again.
+        /// </summary>
+        private void UnstickSpectators(float now)
+        {
+            if (now < _nextWatchCheck) return;
+            _nextWatchCheck = now + 1f;
+            foreach (var a in _agents.Values)
+            {
+                if (a.Server == null || a.Bot == null || a.QuitScheduled) continue;
+                object info;
+                try { info = Refl.PlayerInfo(a.Server); }
+                catch (System.Exception) { continue; }
+                if (info == null || Refl.PlayerType(info) != 2) { _watchingSince.Remove(a.Group); continue; }
+
+                float since;
+                if (!_watchingSince.TryGetValue(a.Group, out since)) { _watchingSince[a.Group] = now; continue; }
+                if (now - since < 3f) continue;
+                _watchingSince[a.Group] = now;
+                try
+                {
+                    if (Refl.ResetTeamChoice(a.Bot) && !_unstickSaid)
+                    {
+                        _unstickSaid = true;
+                        Plugin.Log.LogInfo("bots left over from the last match pick a team again");
+                    }
+                }
+                catch (System.Exception e) { Telemetry.Error("team re-pick", e); }
+            }
         }
 
         private bool RecentlyDeparted(int group)

@@ -273,6 +273,54 @@ namespace CW.Bots.Tests
             Assert.True(aim.ErrorTo(100f, 10f) < 4f);
             Assert.True(maxStep < 30f, "teleport-like turn: " + maxStep);
         }
+
+        [Theory]
+        [InlineData(10f)]
+        [InlineData(370f)]
+        [InlineData(-350f)]
+        public void GlanceAcrossNorthTurnsTheShortWay(float goal)
+        {
+            var aim = new MouseAim(new Rng(5), SkillProfile.For(0.5f), false, 350f, 0f);
+            float dt = 1f / 120f, travel = 0f, prev = aim.Yaw;
+            for (int f = 0; f < 240; f++)
+            {
+                aim.Look(goal, 0f, dt, 0.8f);
+                travel += Math.Abs(MathX.DeltaAngle(prev, aim.Yaw));
+                prev = aim.Yaw;
+            }
+            Assert.True(aim.ErrorTo(10f, 0f) < 4f, "ended at " + aim.Yaw);
+            Assert.True(travel < 60f, "spun the long way round: " + travel + " deg for a 20 deg glance");
+        }
+
+        [Fact]
+        public void NoStrokeBeatsTheHandsTopSpeed()
+        {
+            const float window = 0.05f;
+            foreach (float skill in new[] { 0.05f, 0.5f, 0.95f })
+            foreach (float speedScale in new[] { 1f, 1.15f })
+            foreach (float amp in new[] { 30f, 90f, 170f })
+            for (int seed = 0; seed < 20; seed++)
+            {
+                var s = SkillProfile.For(skill);
+                var aim = new MouseAim(new Rng((ulong)(seed + 77)), s, false, 0f, 0f) { SpeedScale = speedScale };
+                float dt = 1f / 240f, winYaw = aim.Yaw, winT = 0f, max = 0f;
+                bool look = seed % 2 == 1;
+                for (int f = 0; f < 480; f++)
+                {
+                    if (look) aim.Look(amp, 0f, dt, 1f);
+                    else aim.Engage(amp, 0f, 2f, dt);
+                    winT += dt;
+                    if (winT >= window)
+                    {
+                        max = Math.Max(max, Math.Abs(MathX.DeltaAngle(winYaw, aim.Yaw)) / winT);
+                        winYaw = aim.Yaw;
+                        winT = 0f;
+                    }
+                }
+                Assert.True(max <= s.MaxTurnSpeed * 1.05f + 60f,
+                    "skill " + skill + " x" + speedScale + " " + amp + " deg " + (look ? "look" : "flick") + ": " + max + " deg/s over a hand cap of " + s.MaxTurnSpeed);
+            }
+        }
     }
 
     public class ReactionTests

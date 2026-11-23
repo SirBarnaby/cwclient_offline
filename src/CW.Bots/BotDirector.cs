@@ -178,6 +178,9 @@ namespace CW.Bots
             Roster.SaveIfDirty();
             HostGuard.Clear();
             _refusalsSaid.Clear();
+            _watchingSince.Clear();
+            _unstickSaid = false;
+            ForgetRespawnProbe();
             CachedGame = null;
             _lastMap = string.Empty;
             _lastMatchState = -1;
