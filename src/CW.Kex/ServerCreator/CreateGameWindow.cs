@@ -1,0 +1,320 @@
+using System;
+using System.Collections.Generic;
+using CW.Kex.GunGame;
+using CW.Kex.UI;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CW.Kex.ServerCreator
+{
+    /// <summary>
+    /// The game's own create-server form (ServerGUI), which shipped unreachable, redrawn as a full
+    /// window in the style of Settings and Search Games: server, mode and bots, then CREATE.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class CreateGameWindow
+    {
+        private const string Blue = "#62aeea";
+        private const string Label = "#dfdfdf";
+        private const string Grey = "#9d9d9d";
+
+        private static int _map, _modeIndex, _pathIndex, _difficulty;
+        private static bool _mapDrop, _modeDrop, _pathDrop, _diffDrop;
+        private static Vector2 _mapScroll, _modeScroll, _pathScroll, _diffScroll;
+        private static string _name;
+        private static int _players, _bots;
+        private static bool _realism, _mixed, _chat, _antics;
+        private static readonly List<int> ModeIds = new List<int>();
+        private static string[] _modeNames = new string[0];
+
+        /// <summary>Open the window with the last choices.</summary>
+        internal static void Open()
+        {
+            var form = Find();
+            if (form == null)
+            {
+                Plugin.Log.LogError("create game: the game's ServerGUI form is missing");
+                return;
+            }
+            Load();
+            EventFactory.Call("HideSearchGames", null);
+            EventFactory.Call("HideSettings", null);
+            Peer.Info = NewHostInfo();
+            form.Show(0.5f, 0f);
+        }
+
+        /// <summary>Self-test hook: press CREATE with the saved choices.</summary>
+        internal static void PressCreate()
+        {
+            var form = Find();
+            if (form == null) return;
+            Load();
+            Create(form);
+        }
+
+        private static ServerGUI Find()
+        {
+            var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
+            if (form != null) return form;
+            // The form ships in the menu scene; if a build lacks it, add one beside Search Games.
+            var search = Forms.Get(typeof(SearchGamesGUI)) as SearchGamesGUI;
+            if (search == null) return null;
+            form = search.gameObject.AddComponent<ServerGUI>();
+            form.MainInitialize();
+            Forms.UpdateForms();
+            Plugin.Log.LogWarning("create game: ServerGUI was not in the scene, added one");
+            return form;
+        }
+
+        private static HostInfo NewHostInfo()
+        {
+            var info = new HostInfo();
+            info.MinLevel = 0;
+            info.MaxLevel = 70;
+            return info;
+        }
+
+        private static void Load()
+        {
+            int maps = Globals.I.maps.Length;
+            _map = Mathf.Clamp(KexConfig.Map.Value, 0, Math.Max(0, maps - 1));
+            RebuildModes();
+            _modeIndex = Math.Max(0, ModeIds.IndexOf(KexConfig.Mode.Value));
+            _pathIndex = GunPaths.IndexOf(KexConfig.GunPreset.Value);
+            _name = KexConfig.ServerName.Value;
+            _players = Mathf.Clamp(KexConfig.MaxPlayers.Value, 2, 30);
+            _bots = Mathf.Clamp(KexConfig.BotCount.Value, 0, _players - 1);
+            _difficulty = Mathf.Clamp(KexConfig.BotDifficulty.Value, 0, 3);
+            _realism = KexConfig.Realism.Value;
+            _mixed = KexConfig.BotMixed.Value;
+            _chat = KexConfig.BotChat.Value;
+            _antics = KexConfig.BotAntics.Value;
+            _mapDrop = _modeDrop = _pathDrop = _diffDrop = false;
+        }
+
+        private static void Save()
+        {
+            KexConfig.Map.Value = _map;
+            KexConfig.Mode.Value = CurrentMode;
+            KexConfig.GunPreset.Value = GunPaths.All[_pathIndex].Id;
+            KexConfig.ServerName.Value = _name ?? string.Empty;
+            KexConfig.MaxPlayers.Value = _players;
+            KexConfig.BotCount.Value = _bots;
+            KexConfig.BotDifficulty.Value = _difficulty;
+            KexConfig.Realism.Value = _realism;
+            KexConfig.BotMixed.Value = _mixed;
+            KexConfig.BotChat.Value = _chat;
+            KexConfig.BotAntics.Value = _antics;
+            KexConfig.File.Save();
+        }
+
+        /// <summary>The map's own modes, plus gun game wherever deathmatch is played.</summary>
+        private static void RebuildModes()
+        {
+            int keep = ModeIds.Count > 0 && _modeIndex < ModeIds.Count ? ModeIds[_modeIndex] : -1;
+            ModeIds.Clear();
+            var map = Globals.I.maps[_map];
+            foreach (var m in map.Modes)
+            {
+                int id = (int)m;
+                if (id >= 0 && id <= 3 && !ModeIds.Contains(id)) ModeIds.Add(id);
+            }
+            if (ModeIds.Contains((int)GameMode.Deathmatch)) ModeIds.Add(KexMatch.GunGameMode);
+            if (ModeIds.Count == 0) ModeIds.Add((int)GameMode.Deathmatch);
+            _modeNames = new string[ModeIds.Count];
+            for (int i = 0; i < ModeIds.Count; i++) _modeNames[i] = Text.ModeName(ModeIds[i]);
+            int again = ModeIds.IndexOf(keep);
+            _modeIndex = again >= 0 ? again : 0;
+        }
+
+        /// <summary>
+        /// A drop-down's own clip group: its list (227 px) starts 5 px left of the 193 px button
+        /// and hangs 146 px below, so the group leaves room on both sides.
+        /// </summary>
+        private static Rect DropRect(Rect inner, float x, float y)
+        {
+            return new Rect(inner.x + x - DropPos.x, inner.y + y, 240f, 160f);
+        }
+
+        private static readonly Vector2 DropPos = new Vector2(8f, 0f);
+
+        private static int CurrentMode => ModeIds.Count == 0 ? 0 : ModeIds[Mathf.Clamp(_modeIndex, 0, ModeIds.Count - 1)];
+
+        private static string DefaultName()
+        {
+            try { return Text.DefaultServerName(Main.UserInfo.nick); }
+            catch { return "Contract Wars"; }
+        }
+
+
+        // ---------------------------------------------------------------- patches
+
+        [HarmonyPatch(typeof(ServerGUI), "ShowCreateServer")]
+        [HarmonyPrefix]
+        private static bool ShowCreateServerPrefix()
+        {
+            Open();
+            return false;
+        }
+
+        [HarmonyPatch(typeof(ServerGUI), "Rect", MethodType.Getter)]
+        [HarmonyPrefix]
+        private static bool RectPrefix(ServerGUI __instance, ref Rect __result)
+        {
+            var gui = __instance.gui;
+            int w = gui != null ? gui.Width : 800, h = gui != null ? gui.Height : 600;
+            __result = new Rect(Screen.width / 2 - w / 2, Screen.height / 2 - h / 2, w, h);
+            return false;
+        }
+
+        [HarmonyPatch(typeof(ServerGUI), "InterfaceGUI")]
+        [HarmonyPrefix]
+        private static bool InterfaceGUIPrefix(ServerGUI __instance)
+        {
+            if (__instance.gui != null && !KexWidgets.DrawSafely(__instance.gui, "create game window", () => Draw(__instance)))
+                __instance.Hide(0.35f);
+            return false;
+        }
+
+        // ---------------------------------------------------------------- drawing
+
+        private static void Draw(ServerGUI form)
+        {
+            var gui = form.gui;
+            if (Peer.Info == null) Peer.Info = NewHostInfo();
+            if (_modeNames.Length == 0) Load();
+
+            bool unfocused = form.windowID != gui.FocusedWindow;
+            bool anyDrop = _mapDrop || _modeDrop || _pathDrop || _diffDrop;
+            bool gunGame = CurrentMode == KexMatch.GunGameMode;
+
+            gui.color = new Color(1f, 1f, 1f, form.visibility);
+            gui.BeginGroup(new Rect(Screen.width / 2 - gui.Width / 2, Screen.height / 2 - gui.Height / 2, gui.Width, gui.Height), unfocused);
+            gui.Picture(new Vector2(50f, 40f), gui.games_bg);
+            var inner = new Rect(50f, 40f, gui.games_bg.width, gui.games_bg.height);
+
+            // Everything except the drop-down lists; frozen while a list is open, as the game does.
+            gui.BeginGroup(inner, unfocused || anyDrop);
+            gui.ButtonSelected(new ButtonState(h: false, c: false, s: true), new Vector2(23f, 23f), gui.server_window[14], gui.server_window[15], gui.server_window[16], Text.CreateGameTitle, 15, "#FFFFFF");
+
+            // SERVER
+            gui.Picture(new Vector2(22f, 60f), gui.server_window[11]);
+            gui.TextField(new Rect(30f, 60f, 600f, 50f), Text.Server, 16, Blue);
+            gui.TextField(new Rect(30f, 95f, 120f, 30f), Text.Name, 16, Label);
+            if (form.servername_field != null) gui.Picture(new Vector2(130f, 95f), form.servername_field);
+            gui.textMaxSize = 24;
+            string shown = string.IsNullOrEmpty(_name) ? DefaultName() : _name;
+            string typed = gui.TextField(new Rect(150f, 95f, 170f, 25f), shown, 16, "#FFFFFF", TextAnchor.UpperLeft, editable: !anyDrop && !unfocused, selectable: true);
+            gui.textMaxSize = 16;
+            if (typed != shown) _name = typed;
+            gui.TextField(new Rect(30f, 130f, 120f, 30f), Text.Map, 16, Label);
+            gui.TextField(new Rect(30f, 165f, 120f, 30f), Text.Mode, 16, Label);
+            if (gunGame) gui.TextField(new Rect(30f, 200f, 120f, 30f), Text.Path, 16, Label);
+
+            gui.TextField(new Rect(370f, 95f, 100f, 30f), Text.Players, 16, Label);
+            // The slider (188 px) draws its value 60 px to its left, as in Settings.
+            _players = Mathf.RoundToInt(gui.FloatSlider(new Vector2(480f, 103f), _players, 2f, 30f, showText: true));
+            _realism = gui.HardcoreToggle(new Vector2(370f, 130f), _realism);
+            gui.TextField(new Rect(410f, 132f, 280f, 30f), Text.Realism, 16, _realism ? "#FFFFFF" : Label);
+
+            string about = gunGame ? GunPaths.All[_pathIndex].Description : Text.ModeDescription(CurrentMode);
+            if (gunGame) about = Text.ModeDescription(CurrentMode) + "\n" + about;
+            if (_realism) about += "\n" + Text.RealismDescription;
+            gui.TextLabel(new Rect(30f, 236f, 640f, 90f), about, 14, Grey, TextAnchor.UpperLeft);
+
+            // BOTS
+            gui.Picture(new Vector2(22f, 330f), gui.server_window[11]);
+            gui.TextField(new Rect(30f, 330f, 600f, 50f), Text.Bots, 16, Blue);
+            gui.TextField(new Rect(30f, 365f, 120f, 30f), Text.BotCount, 16, Label);
+            _bots = Mathf.Clamp(_bots, 0, _players - 1);
+            _bots = Mathf.RoundToInt(gui.FloatSlider(new Vector2(150f, 373f), _bots, 0f, _players - 1, showText: true));
+            gui.TextField(new Rect(370f, 365f, 100f, 30f), Text.Difficulty, 16, _bots > 0 ? Label : Grey);
+            var box = new Rect(40f, 0f, 220f, 30f);
+            _mixed = gui.CheckBox(new Vector2(30f, 405f), _mixed, box, Text.Mixed, 16, Label);
+            _chat = gui.CheckBox(new Vector2(250f, 405f), _chat, box, Text.BotChat, 16, Label);
+            _antics = gui.CheckBox(new Vector2(470f, 405f), _antics, box, Text.BotAntics, 16, Label);
+            if (_bots == 0) gui.TextLabel(new Rect(30f, 440f, 620f, 30f), Text.NoBots, 14, Grey, TextAnchor.UpperLeft);
+
+            if (gui.Button(new Vector2(492f, 500f), gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1], Text.Create, 15, "#adb0af").Clicked)
+            {
+                gui.EndGroup();
+                gui.EndGroup();
+                Create(form);
+                return;
+            }
+            bool close = GUI.Button(new Rect(656f, 25f, CWGUI.p.closeButtonSmall.normal.background.width, CWGUI.p.closeButtonSmall.normal.background.height), string.Empty, CWGUI.p.closeButtonSmall)
+                         || (!anyDrop && !unfocused && Event.current.type == EventType.KeyUp && Event.current.keyCode == KeyCode.Escape);
+            gui.EndGroup();
+
+            // Lists last, lowest first, so an open list covers what is under it; each is frozen
+            // while another is open so one click never reaches two controls.
+            if (_bots > 0)
+            {
+                gui.BeginGroup(DropRect(inner, 465f, 363f), unfocused || _mapDrop || _modeDrop || _pathDrop);
+                string[] diffs = { Text.DifficultyName(0), Text.DifficultyName(1), Text.DifficultyName(2), Text.DifficultyName(3) };
+                form.DropDown(DropPos, ref _diffScroll, ref _diffDrop, diffs, ref _difficulty);
+                gui.EndGroup();
+            }
+            else _diffDrop = false;
+            if (gunGame)
+            {
+                gui.BeginGroup(DropRect(inner, 150f, 198f), unfocused || _mapDrop || _modeDrop || _diffDrop);
+                form.DropDown(DropPos, ref _pathScroll, ref _pathDrop, GunPaths.All, ref _pathIndex);
+                gui.EndGroup();
+            }
+            else _pathDrop = false;
+            gui.BeginGroup(DropRect(inner, 150f, 163f), unfocused || _mapDrop || _pathDrop || _diffDrop);
+            form.DropDown(DropPos, ref _modeScroll, ref _modeDrop, _modeNames, ref _modeIndex);
+            gui.EndGroup();
+            gui.BeginGroup(DropRect(inner, 150f, 128f), unfocused || _modeDrop || _pathDrop || _diffDrop);
+            int map = _map;
+            form.DropDown(DropPos, ref _mapScroll, ref _mapDrop, Globals.I.mapNames, ref map);
+            gui.EndGroup();
+            if (map != _map)
+            {
+                _map = map;
+                RebuildModes();
+            }
+            gui.EndGroup();
+
+            if (close)
+            {
+                Save();
+                form.Hide(0.35f);
+                Peer.Info = null;
+            }
+        }
+
+        // ---------------------------------------------------------------- hosting
+
+        private static void Create(ServerGUI form)
+        {
+            Save();
+            int mode = CurrentMode;
+            bool gunGame = mode == KexMatch.GunGameMode;
+            var map = Globals.I.maps[_map];
+
+            var info = NewHostInfo();
+            Peer.Info = info;
+            info.MapIndex = _map;
+            info.MapName = map.Name;
+            info.Name = string.IsNullOrEmpty(_name) ? DefaultName() : _name;
+            info.MaxPlayers = _players;
+            info.GameMode = gunGame ? GameMode.Deathmatch : (GameMode)mode;
+            info.Hardcore = _realism;
+            info.ForceNAT = false;
+
+            GunGameServer.Arm(gunGame, GunPaths.All[_pathIndex]);
+            BotsLink.Queue(_bots, _difficulty, _mixed, _chat, _antics);
+            Plugin.Log.LogInfo("create game: " + map.Name + ", " + Text.ModeName(mode) + (gunGame ? " (" + GunPaths.All[_pathIndex].Id + ")" : string.Empty)
+                               + (_realism ? ", realism" : string.Empty) + ", " + _players + " slots, " + _bots + " bots");
+
+            EventFactory.Call("HideSearchGames", null);
+            form.Hide(0.35f);
+            Peer.IsHidden = false;
+            Peer.IsHost = true;
+            GunGameServer.CreatingFromWindow = true;
+            Peer.CreateServer();
+        }
+    }
+}

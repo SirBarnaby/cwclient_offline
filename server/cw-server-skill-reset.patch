@@ -1,0 +1,187 @@
+diff --git a/CW.Server.csproj b/CW.Server.csproj
+index 5f56ef3..f5ae1ca 100644
+--- a/CW.Server.csproj
++++ b/CW.Server.csproj
+@@ -1,7 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web">
+ 
+   <PropertyGroup>
+-    <TargetFramework>net9.0</TargetFramework>
++    <TargetFramework>net8.0</TargetFramework>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <RootNamespace>CW.Server</RootNamespace>
+diff --git a/Data/GameCatalog.cs b/Data/GameCatalog.cs
+index 14ad54d..41019e7 100644
+--- a/Data/GameCatalog.cs
++++ b/Data/GameCatalog.cs
+@@ -26,6 +26,8 @@ public sealed class GameCatalog
+         ContractsTimerHours = Math.Max(1, Json.ToInt(globals["contractsTimer"], 24));
+         MasteringExpPerPoint = Json.ToInt(globals["expForMp"], 5000);
+         SkillResetCr = Json.ToInt(globals["skillsResetPriceCr"], 5000);
++        SkillResetPriceGp = Json.ToInt(globals["skillResetPrice"], 15);
++        SkillResetPriceCr = Json.ToInt(globals["skillResetPriceCR"], 8000);
+ 
+         ClanPrice = new Dictionary<int, int>
+         {
+@@ -166,6 +168,12 @@ public sealed class GameCatalog
+ 
+     public int SkillResetCr { get; }
+ 
++    /// <summary>GP per spent SP for a skill reset (getGlobals skillResetPrice), as the client shows it.</summary>
++    public int SkillResetPriceGp { get; }
++
++    /// <summary>Credits per spent SP for a skill reset (getGlobals skillResetPriceCR).</summary>
++    public int SkillResetPriceCr { get; }
++
+     public IReadOnlyDictionary<int, int> ClanPrice { get; }
+ 
+     public IReadOnlyDictionary<int, string> ClanCurrency { get; }
+diff --git a/Endpoints/PlayerServiceEndpoints.cs b/Endpoints/PlayerServiceEndpoints.cs
+index 8bb6da5..57fbab3 100644
+--- a/Endpoints/PlayerServiceEndpoints.cs
++++ b/Endpoints/PlayerServiceEndpoints.cs
+@@ -103,39 +103,96 @@ public sealed class PlayerServiceEndpoints
+         return Reply.Fail("Promo code is not valid");
+     }
+ 
++    /// <summary>
++    /// Skills the game client keeps through a reset (CarrierGUI.ResetAllSkills): the four
++    /// starter skills and the careerist class skills. Everything else goes back to locked.
++    /// </summary>
++    private static readonly HashSet<int> KeptOnReset = new()
++    {
++        12, 26, 72, 124,
++        52, 130, 131, 132, 133, 135, 136, 137, 139, 140, 141, 142, 143, 144, 145, 147, 148, 149, 150, 151, 153, 154,
++    };
++
++    /// <summary>Skill types the client leaves out of the GP refund (UserInfo.skillResetGPRefund).</summary>
++    private static readonly HashSet<string> NoGpRefund = new(StringComparer.Ordinal)
++    {
++        "efd2", "efd_radius", "dam3", "ammo_p", "arm_limbs",
++    };
++
++    /// <summary>Marks a profile whose skills the player picks; unlock-all leaves its skills alone.</summary>
++    public const string CustomSkillsFlag = "kexSkillsCustom";
++
+     public JsonNode ResetSkills(LegacyRequest request)
+     {
+         var userId = _players.Caller(request);
+-        var payWithCredits = request.Action.Contains("cr", StringComparison.Ordinal);
+-
+         if (userId is null)
+         {
+-            return Reply.Ok();
++            return Reply.Fail("no session");
+         }
+ 
++        // reset_skills pays in GP, reset_skillscr in credits; both cost per spent SP, as the popup shows.
++        var payWithCredits = request.Action.Contains("cr", StringComparison.Ordinal);
+         var data = _players.Data(userId.Value);
+-        var spent = data.Arr("skills").OfType<JsonObject>().Sum(s => Json.ToInt(s["level"]));
+-        var price = payWithCredits ? _catalog.SkillResetCr : 0;
+-        var field = payWithCredits ? PlayerService.Credits : PlayerService.GamePoints;
++        var skills = data.Arr("skills");
++        var catalog = _catalog.Skills;
++
++        var spentSp = 0;
++        var refundSp = 0;
++        var refundGp = 0;
++        for (var i = 0; i < skills.Count; i++)
++        {
++            if (skills[i] is not JsonObject skill || !Json.ToBool(skill["unlocked"]))
++            {
++                continue;
++            }
++
++            var sp = _catalog.SkillSp.GetValueOrDefault(i, 1);
++            spentSp += sp;
++            if (KeptOnReset.Contains(i))
++            {
++                continue;
++            }
+ 
+-        if (payWithCredits && Json.ToInt(data["cr"]) < price)
++            refundSp += sp;
++            var info = i < catalog.Count ? catalog[i] as JsonObject : null;
++            var rented = Json.ToInt(skill["rentEnd"]) != 0;
++            if (info is not null && !rented && !NoGpRefund.Contains(Json.ToText(info["type"])))
++            {
++                refundGp += Json.ToInt(info["GP"]);
++            }
++        }
++        refundGp /= 2;
++
++        var price = spentSp * (payWithCredits ? _catalog.SkillResetPriceCr : _catalog.SkillResetPriceGp);
++        var field = payWithCredits ? PlayerService.Credits : PlayerService.GamePoints;
++        if (Json.ToInt(data[field]) < price)
+         {
+             return Reply.Fail("failed");
+         }
+ 
++        var newSp = 0;
++        var newGp = 0;
++        var newCr = 0;
+         _players.MutateData(userId.Value, profile =>
+         {
+-            foreach (var skill in profile.Arr("skills").OfType<JsonObject>())
++            var list = profile.Arr("skills");
++            for (var i = 0; i < list.Count; i++)
+             {
+-                skill["level"] = 0;
++                if (list[i] is JsonObject skill && !KeptOnReset.Contains(i))
++                {
++                    skill["unlocked"] = false;
++                    skill.Remove("rentEnd");
++                }
+             }
+ 
+-            profile["sp"] = Json.ToInt(profile["sp"]) + spent;
++            profile["sp"] = Json.ToInt(profile["sp"]) + refundSp;
++            profile[field] = Json.ToInt(profile[field]) - price;
++            profile[PlayerService.GamePoints] = Json.ToInt(profile[PlayerService.GamePoints]) + refundGp;
++            profile[CustomSkillsFlag] = true;
+ 
+-            if (price != 0)
+-            {
+-                profile[field] = Json.ToInt(profile[field]) - price;
+-            }
++            newSp = Json.ToInt(profile["sp"]);
++            newGp = Json.ToInt(profile[PlayerService.GamePoints]);
++            newCr = Json.ToInt(profile[PlayerService.Credits]);
+         });
+ 
+         if (price != 0)
+@@ -143,7 +200,11 @@ public sealed class PlayerServiceEndpoints
+             _ledger.Record(userId, payWithCredits ? CurrencyCredits : CurrencyGamePoints, -price, "SKILLS RESET");
+         }
+ 
+-        return Reply.Ok();
++        return Reply.Ok(
++            ("user_id", userId.Value.ToString()),
++            ("new_sp", newSp),
++            ("new_gp", newGp),
++            ("new_cr", newCr));
+     }
+ 
+     public JsonNode SkillRent(LegacyRequest request)
+diff --git a/Services/ProfileFactory.cs b/Services/ProfileFactory.cs
+index 98a984f..6add268 100644
+--- a/Services/ProfileFactory.cs
++++ b/Services/ProfileFactory.cs
+@@ -140,9 +140,13 @@ public sealed class ProfileFactory
+             }
+         }
+ 
+-        foreach (var skill in data.Arr("skills").OfType<JsonObject>())
++        // After a skill reset the player picks their own skills; keep them as stored.
++        if (!Json.ToBool(data[Endpoints.PlayerServiceEndpoints.CustomSkillsFlag]))
+         {
+-            skill["unlocked"] = true;
++            foreach (var skill in data.Arr("skills").OfType<JsonObject>())
++            {
++                skill["unlocked"] = true;
++            }
+         }
+ 
+         data["unlockedSets"] = data["unlockedSets"] is JsonArray sets

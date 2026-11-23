@@ -1,0 +1,53 @@
+using System;
+using BepInEx;
+using BepInEx.Logging;
+using HarmonyLib;
+
+namespace CW.Kex
+{
+    /// <summary>
+    /// Contract Wars extras: an in-client server creator, gun game, Source-style movement
+    /// with view roll, and a second speaker. Every feature has its own switch.
+    /// </summary>
+    [BepInPlugin(Guid, "CW Kex", Version)]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string Guid = "com.cw.kex";
+        public const string Version = "1.0.0";
+
+        internal static ManualLogSource Log;
+        internal static Plugin Instance;
+
+        private void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            KexConfig.Bind(Config);
+
+            var harmony = new Harmony(Guid);
+            int ok = 0, failed = 0;
+            foreach (var type in typeof(Plugin).Assembly.GetTypes())
+            {
+                if (type.GetCustomAttributes(typeof(HarmonyPatch), false).Length == 0) continue;
+                try
+                {
+                    harmony.CreateClassProcessor(type).Patch();
+                    ok++;
+                }
+                catch (Exception e)
+                {
+                    failed++;
+                    Log.LogError("patch " + type.Name + " failed: " + e);
+                }
+            }
+            Log.LogInfo("CW Kex " + Version + " ready: " + ok + " patch groups" + (failed > 0 ? ", " + failed + " FAILED" : string.Empty));
+
+            gameObject.AddComponent<KexRunner>();
+        }
+
+        private void OnDestroy()
+        {
+            Audio.SecondSpeaker.Shutdown();
+        }
+    }
+}

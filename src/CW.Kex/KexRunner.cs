@@ -1,0 +1,22 @@
+using CW.Kex.ServerCreator;
+using UnityEngine;
+
+namespace CW.Kex
+{
+    /// <summary>Per-frame chores that are not tied to a game method.</summary>
+    internal class KexRunner : MonoBehaviour
+    {
+        private void Start()
+        {
+            SelfTest.SelfTest.StartIfRequested(this);
+        }
+
+        private void Update()
+        {
+            BotsLink.Tick();
+            GunGame.GunGameServer.Tick();
+            Audio.SecondSpeaker.Tick();
+            Audio.SecondSpeakerPreview.Tick();
+        }
+    }
+}
