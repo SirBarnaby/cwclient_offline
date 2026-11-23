@@ -22,8 +22,8 @@ namespace CW.Kex.SelfTest
     /// Writes <c>BepInEx\kex-selftest\report.txt</c> plus screenshots, then quits the game.
     ///
     /// Nobody watches these runs, so the test guards itself: every step has a time limit, an
-    /// exception in a step fails it instead of silently ending the run, a watcher thread notes a
-    /// frozen game loop, and the game's own output_log.txt is copied next to the report.
+    /// exception in a step fails it instead of silently ending the run, and a watcher thread
+    /// notes a frozen game loop. Game errors reach LogOutput.log through GameLogMirror.
     /// </summary>
     internal static class SelfTest
     {
@@ -133,7 +133,13 @@ namespace CW.Kex.SelfTest
             Check("create game window opens", form != null && form.Visible);
             yield return Shot("04-create-game");
 
-            // 4. Host it.
+            // 4. Host it, once the weapon setups the loader needs are in.
+            Step("weapon setups");
+            until = Time.realtimeSinceStartup + 90f;
+            while (!CreateGameWindow.WeaponDataReady() && Time.realtimeSinceStartup < until) yield return Wait(1f);
+            Line("weapon setups: " + SuitState());
+            Check("weapon setups loaded", CreateGameWindow.WeaponDataReady());
+
             Step("hosting");
             Line("hosting gun game on " + Globals.I.maps[map].Name);
             CreateGameWindow.PressCreate();
@@ -337,7 +343,6 @@ namespace CW.Kex.SelfTest
                 if (frozenFor >= FrozenKillSeconds)
                 {
                     Line("FAIL game loop frozen for " + frozenFor + " s at step \"" + _step + "\"; ending the game process");
-                    CopyGameLog();
                     try { Process.GetCurrentProcess().Kill(); }
                     catch (Exception e) { Line("watcher: could not end the process: " + e.Message); }
                     return;
@@ -366,6 +371,17 @@ namespace CW.Kex.SelfTest
                        + ", server game " + (Peer.ServerGame != null ? "up" : "none")
                        + ", client game " + (Peer.ClientGame != null ? "up" : "none")
                        + ", frame " + Time.frameCount;
+            }
+            catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
+        }
+
+        private static string SuitState()
+        {
+            try
+            {
+                var suits = MasteringSuitsInfo.Instance.Suits;
+                int index = MainGUI.Instance != null ? MainGUI.Instance.CurrentSuitIndex : -1;
+                return (suits == null ? "not loaded" : suits.Count + " loaded") + ", current suit " + index;
             }
             catch (Exception e) { return "unknown (" + e.GetType().Name + ")"; }
         }
@@ -454,30 +470,11 @@ namespace CW.Kex.SelfTest
             }
         }
 
-        /// <summary>The game's own log holds exceptions its console swallowed.</summary>
-        private static void CopyGameLog()
-        {
-            try
-            {
-                string log = Path.Combine(Application.dataPath, "output_log.txt");
-                if (!File.Exists(log)) return;
-                using (var src = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var dst = new FileStream(Path.Combine(_dir, "output_log.txt"), FileMode.Create, FileAccess.Write))
-                {
-                    var buffer = new byte[65536];
-                    int n;
-                    while ((n = src.Read(buffer, 0, buffer.Length)) > 0) dst.Write(buffer, 0, n);
-                }
-            }
-            catch (Exception e) { Line("game log not copied: " + e.Message); }
-        }
-
         private static void Finish()
         {
             if (_finished) return;
             _finished = true;
             Line("done: " + _pass + " passed, " + _fail + " failed");
-            CopyGameLog();
             Plugin.Instance.StartCoroutine(Quit());
         }
 

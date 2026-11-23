@@ -287,8 +287,54 @@ namespace CW.Kex.ServerCreator
 
         // ---------------------------------------------------------------- hosting
 
+        /// <summary>
+        /// The game loads your weapon setups (suits) a moment after the menu appears, and its
+        /// loader dereferences them while hosting. Until they are in, CREATE waits for them.
+        /// </summary>
+        internal static bool WeaponDataReady()
+        {
+            try
+            {
+                var suits = MasteringSuitsInfo.Instance.Suits;
+                return suits != null && MainGUI.Instance != null && suits.ContainsKey(MainGUI.Instance.CurrentSuitIndex);
+            }
+            catch { return false; }
+        }
+
+        private const float WeaponDataWait = 20f;
+        private static ServerGUI _pendingForm;
+        private static float _pendingUntil;
+
+        /// <summary>Called every frame: finishes a CREATE that waited for the weapon setups.</summary>
+        internal static void Tick()
+        {
+            if (_pendingForm == null) return;
+            if (WeaponDataReady())
+            {
+                ServerGUI form = _pendingForm;
+                _pendingForm = null;
+                Create(form);
+            }
+            else if (Time.realtimeSinceStartup > _pendingUntil)
+            {
+                _pendingForm = null;
+                Plugin.Log.LogWarning("create game: weapon setups never loaded, not hosting");
+                Utility.ShowDisconnectReason(Language.ServerCreation, Language.ServerCreationFailed);
+            }
+        }
+
         private static void Create(ServerGUI form)
         {
+            if (!WeaponDataReady())
+            {
+                if (_pendingForm == null)
+                {
+                    _pendingForm = form;
+                    _pendingUntil = Time.realtimeSinceStartup + WeaponDataWait;
+                    Plugin.Log.LogInfo("create game: waiting for the weapon setups to load");
+                }
+                return;
+            }
             Save();
             int mode = CurrentMode;
             bool gunGame = mode == KexMatch.GunGameMode;

@@ -14,6 +14,7 @@ namespace CW.Kex
         private void Update()
         {
             BotsLink.Tick();
+            CreateGameWindow.Tick();
             GunGame.GunGameServer.Tick();
             Audio.SecondSpeaker.Tick();
             Audio.SecondSpeakerPreview.Tick();
