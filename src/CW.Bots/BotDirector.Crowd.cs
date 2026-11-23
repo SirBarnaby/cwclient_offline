@@ -1,0 +1,339 @@
+using System.Collections;
+using System.Collections.Generic;
+using CW.Bots.Ai;
+using CW.Bots.Brain;
+using CW.Bots.Core;
+using UnityEngine;
+
+namespace CW.Bots
+{
+    /// <summary>
+    /// The crowd: who the bots are, joining and leaving like real people (staggered joins, a
+    /// greeting, a farewell, rage quits followed by someone new joining a bit later), and the
+    /// per-team facts every bot needs.
+    /// </summary>
+    internal sealed partial class BotDirector
+    {
+        private static readonly string[] NickColours = { "#FFD24A", "#6FD3FF", "#FF8A3D", "#C77DFF", "#7CFC9A", "#FF6B8A" };
+
+        internal readonly Roster Roster = new Roster((ulong)System.DateTime.Now.Ticks);
+
+        internal int Wanted;
+        internal int SkillTier = 1;
+        internal bool Mixed;
+        internal int KitSeed = 1337;
+
+        private struct Leaving
+        {
+            internal BotAgent Agent;
+            internal float At;
+        }
+
+        private readonly Dictionary<int, BotBrain> _brains = new Dictionary<int, BotBrain>();
+        private readonly Dictionary<int, float> _departed = new Dictionary<int, float>();
+        private readonly Dictionary<int, float> _bodies = new Dictionary<int, float>();
+        private readonly Dictionary<int, Kit> _kits = new Dictionary<int, Kit>();
+        private readonly List<Leaving> _leaving = new List<Leaving>();
+        private readonly List<int> _scratch = new List<int>();
+        private float _nextTopUp;
+        private float _nextTrim;
+        private float _nextIdleChat = 30f;
+        private int _humanTeam = -1;
+        private readonly int[] _aliveCount = new int[2];
+        private readonly bool[] _lastSaid = new bool[2];
+
+        internal int BodyCount { get { return _bodies.Count; } }
+
+        // ------------------------------------------------------------------ identity
+
+        internal void RegisterBotBody(int group)
+        {
+            if (!_bodies.ContainsKey(group)) Telemetry.Joins++;
+            _bodies[group] = Time.time;
+        }
+
+        internal bool IsBotBody(int group) { return _bodies.ContainsKey(group); }
+
+        private BotBrain BrainFor(int group)
+        {
+            BotBrain b;
+            return _brains.TryGetValue(group, out b) ? b : null;
+        }
+
+        /// <summary>
+        /// Called as a bot's profile loads, before the game copies the nick into the scoreboard:
+        /// picks the person (a regular from the roster or a new face) and dresses the profile.
+        /// </summary>
+        internal BotBrain BindIdentity(int group, object userInfo)
+        {
+            BotBrain b;
+            if (!_brains.TryGetValue(group, out b))
+            {
+                var taken = new List<string>();
+                foreach (var other in _brains.Values) taken.Add(other.Name);
+                var p = Roster.Draft(SkillTier, Mixed, taken) ?? Persona.Roll(new Rng((ulong)System.DateTime.Now.Ticks ^ (ulong)group), SkillProfile.CentreOf(SkillTier));
+                b = new BotBrain(p, Time.time);
+                _brains[group] = b;
+                Roster.SaveIfDirty();
+                var a = AgentByGroup(group);
+                if (a != null) a.Brain = b;
+                Plugin.Log.LogInfo("bot g" + group + " is " + p.Name + " (" + p.Tag + ", " + SkillProfile.NameOf(p.Tier) + " " + p.Skill.ToString("F2") + ", lvl " + p.Level + ")");
+            }
+            Refl.SetProfileIdentity(userInfo, b.P.Name, b.P.ClanTag, NickColour(b.P));
+            return b;
+        }
+
+        internal static string NickColour(Persona p)
+        {
+            if (p.Skill < 0.55f || p.Seed % 100 >= 7) return null;
+            return NickColours[(int)((p.Seed >> 8) % (ulong)NickColours.Length)];
+        }
+
+        internal Kit KitFor(int group, object userInfo)
+        {
+            Kit kit;
+            if (_kits.TryGetValue(group, out kit)) return kit;
+            var b = BrainFor(group);
+            ulong basis = b != null ? b.P.Seed : (ulong)group * 7919UL;
+            int seed = (int)(Rng.Mix(basis ^ (ulong)(uint)KitSeed) & 0x7fffffff);
+            kit = Loadout.Roll(userInfo, seed, Plugin.SkillCount.Value, Plugin.Grenades.Value, b == null ? null : b.P);
+            _kits[group] = kit;
+            return kit;
+        }
+
+        internal Kit PeekKit(int group)
+        {
+            Kit kit;
+            return _kits.TryGetValue(group, out kit) ? kit : null;
+        }
+
+        internal void RerollKits()
+        {
+            KitSeed = _rng.Next(int.MaxValue);
+            _kits.Clear();
+        }
+
+        // ------------------------------------------------------------------ joining and leaving
+
+        private void UpdateCrowd(float now)
+        {
+            ProcessLeaving(now);
+            ForgetLostBodies(now);
+
+            int active = _bodies.Count - _leaving.Count;
+            if (active < Wanted && now >= _nextTopUp)
+            {
+                int add = Mathf.Min(Wanted - active, 4);
+                Refl.AddBot(add);
+                // People trickle in: a burst at the start, then one at a time.
+                _nextTopUp = now + (active == 0 ? 2f : (float)(1.5 + _rng.NextDouble() * 4.0));
+            }
+            else if (active > Wanted && now >= _nextTrim)
+            {
+                var a = PickLeaver();
+                if (a != null) Leave(a, Wanted == 0 ? null : "leave", Wanted == 0 ? 0.3f : (float)(1.5 + _rng.NextDouble() * 2.5));
+                _nextTrim = now + (Wanted == 0 ? 0.25f : (float)(1.2 + _rng.NextDouble() * 2.0));
+            }
+
+            Greetings(now);
+            IdleChat(now);
+        }
+
+        private BotAgent PickLeaver()
+        {
+            BotAgent pick = null;
+            float best = float.MinValue;
+            foreach (var a in _agents.Values)
+            {
+                if (a.QuitScheduled) continue;
+                float score = (float)_rng.NextDouble() - (a.Eyes.Noticed ? 2f : 0f);
+                if (score > best) { best = score; pick = a; }
+            }
+            return pick;
+        }
+
+        /// <summary>Leave the server like a person: maybe a line in chat, then the native disconnect.</summary>
+        internal void Leave(BotAgent a, string category, float delay)
+        {
+            if (a == null || a.QuitScheduled) return;
+            // The goodbye goes in before the bot counts as leaving (a leaving bot starts no new lines).
+            if (category != null) Talk.Say(a, category, 10f, false, true, null);
+            a.QuitScheduled = true;
+            Telemetry.Leaves++;
+            _leaving.Add(new Leaving { Agent = a, At = Time.time + delay });
+        }
+
+        internal void RageQuit(BotAgent a)
+        {
+            if (a == null || a.QuitScheduled || !Plugin.Antics.Value) return;
+            Plugin.Log.LogInfo(a.Brain.Name + " rage quits");
+            Telemetry.RageQuits++;
+            Leave(a, "rage_quit", 2.5f + (float)_rng.NextDouble() * 3f);
+            // Somebody new turns up a little later.
+            _nextTopUp = Mathf.Max(_nextTopUp, Time.time + 15f + (float)_rng.NextDouble() * 30f);
+        }
+
+        private void ProcessLeaving(float now)
+        {
+            for (int i = 0; i < _leaving.Count; i++)
+            {
+                var l = _leaving[i];
+                if (l.At > now) continue;
+                _leaving.RemoveAt(i--);
+                try { Refl.DisconnectBot(l.Agent.Server, l.Agent.Bot); }
+                catch (System.Exception e) { Plugin.Log.LogWarning("bot disconnect failed: " + e.Message); }
+                _departed[l.Agent.Group] = now;
+                Forget(l.Agent.Group);
+            }
+        }
+
+        private void Forget(int group)
+        {
+            var b = BrainFor(group);
+            if (b != null) Roster.Leave(b.Name);
+            var a = AgentByGroup(group);
+            if (a != null) _heading.Remove(a);
+            _agents.Remove(group);
+            _brains.Remove(group);
+            _bodies.Remove(group);
+            _kits.Remove(group);
+        }
+
+        /// <summary>Bodies registered but never seen thinking (failed to load) stop counting after a while.</summary>
+        private void ForgetLostBodies(float now)
+        {
+            _scratch.Clear();
+            foreach (var kv in _bodies)
+                if (!_agents.ContainsKey(kv.Key) && now - kv.Value > 25f) _scratch.Add(kv.Key);
+            for (int i = 0; i < _scratch.Count; i++) Forget(_scratch[i]);
+        }
+
+        private void Greetings(float now)
+        {
+            foreach (var a in _agents.Values)
+            {
+                var b = a.Brain;
+                if (b == null || b.Greeted || a.Server == null) continue;
+                if (now - b.JoinedAt < 3f + (b.P.Seed % 7)) continue;
+                b.Greeted = true;
+                Talk.Say(a, "hello", 0.35f, false, false, null);
+            }
+        }
+
+        private void IdleChat(float now)
+        {
+            if (now < _nextIdleChat || _agents.Count == 0) return;
+            _nextIdleChat = now + 25f + (float)_rng.NextDouble() * 50f;
+            var list = new List<BotAgent>(_agents.Values);
+            var a = list[_rng.Next(list.Count)];
+            if (a.Brain != null && !a.Eyes.HasMemory(10f)) Talk.Say(a, "idle", 0.5f, false, false, null);
+        }
+
+        // ------------------------------------------------------------------ teams and humans
+
+        private void RefreshTeams(object game)
+        {
+            var list = Refl.ServerPlayers(game);
+            if (list == null) return;
+            _aliveCount[0] = _aliveCount[1] = 0;
+            int aliveAll = 0;
+            _humanTeam = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var sp = list[i];
+                var info = sp == null ? null : Refl.PlayerInfo(sp);
+                if (info == null) continue;
+                int t = Refl.PlayerType(info);
+                if (!Refl.IsBotPlayer(sp) && t != 2 && _humanTeam < 0) _humanTeam = t;
+                if (Refl.Dead(info) || t == 2) continue;
+                aliveAll++;
+                if (t == 0 || t == 1) _aliveCount[t]++;
+            }
+
+            bool gunGame = Objectives.Mode == Modes.GunGame;
+            foreach (var a in _agents.Values)
+            {
+                a.SameTeamAsHuman = IsTeamGame && a.Team == _humanTeam;
+                a.EnemiesAlive = IsTeamGame && a.Team >= 0 && a.Team <= 1 ? _aliveCount[1 - a.Team] : Mathf.Max(0, aliveAll - 1);
+                int level = gunGame ? Modes.GunLevel(a.PlayerId) : -1;
+                a.GunLevelText = level >= 0 ? (level + 1).ToString() : null;
+            }
+
+            // Last one standing in a round mode says so.
+            if (Objectives.Mode == Modes.TeamElimination || Objectives.Mode == Modes.TargetDesignation)
+            {
+                for (int t = 0; t < 2; t++)
+                {
+                    if (_aliveCount[t] != 1 || _aliveCount[1 - t] < 2 || _lastSaid[t]) continue;
+                    foreach (var a in _agents.Values)
+                        if (a.Alive && a.Team == t) { _lastSaid[t] = true; Talk.Say(a, "team_last", 0.6f, false, false, null); break; }
+                }
+            }
+        }
+
+        internal object NearestHuman(Vector3 from)
+        {
+            var list = Refl.ServerPlayers(CachedGame);
+            if (list == null) return null;
+            object best = null;
+            float bestD = float.MaxValue;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var sp = list[i];
+                if (sp == null || Refl.IsBotPlayer(sp) || !Refl.IsAlive(sp)) continue;
+                Vector3 at;
+                if (!Refl.TryPosition(sp, out at)) continue;
+                float d = (at - from).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = sp; }
+            }
+            return best;
+        }
+
+        internal bool FindPlayer(string nick, out Vector3 at)
+        {
+            at = Vector3.zero;
+            if (string.IsNullOrEmpty(nick)) return false;
+            var list = Refl.ServerPlayers(CachedGame);
+            if (list == null) return false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var sp = list[i];
+                if (sp != null && Refl.IsAlive(sp) && Refl.Nick(sp) == nick) return Refl.TryPosition(sp, out at);
+            }
+            return false;
+        }
+
+        /// <summary>One random bot of a team (or anyone, team -1) maybe says a line.</summary>
+        internal void SayRandom(int team, string category, float chance, string otherName)
+        {
+            var pool = new List<BotAgent>();
+            foreach (var a in _agents.Values)
+                if (a.Brain != null && a.Server != null && (team < 0 || a.Team == team)) pool.Add(a);
+            if (pool.Count > 0) Talk.Say(pool[_rng.Next(pool.Count)], category, chance, false, false, otherName);
+        }
+
+        /// <summary>Apply the requested size and difficulty now (console and the sibling's server menu both land here).</summary>
+        /// <summary>Lobby size and difficulty; also saves Skill and Mixed to the config.</summary>
+        internal void ApplySettings(int count, int tier, bool mixed)
+        {
+            Wanted = Mathf.Clamp(count, 0, 30);
+            bool changed = tier != SkillTier || mixed != Mixed;
+            SkillTier = Mathf.Clamp(tier, 0, SkillProfile.TierCount - 1);
+            Mixed = mixed;
+            // The one place settings change: the saved config always matches what the lobby does.
+            Plugin.Skill.Value = SkillTier;
+            Plugin.Mixed.Value = Mixed;
+            if (!changed) return;
+
+            // A new difficulty swaps people over gradually rather than rewriting who is on the server.
+            int swaps = 0;
+            foreach (var a in new List<BotAgent>(_agents.Values))
+            {
+                if (a.Brain == null || a.QuitScheduled) continue;
+                bool fits = Mixed || a.Brain.P.Tier == SkillTier;
+                if (!fits) { Leave(a, "leave", 1f + swaps * 2.5f); swaps++; }
+            }
+            if (swaps > 0) _nextTopUp = Time.time + 3f;
+        }
+    }
+}

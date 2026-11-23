@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using CW.Bots.Brain;
+using CW.Bots.Core;
+using UnityEngine;
+
+namespace CW.Bots
+{
+    /// <summary>
+    /// Cheap per-bot counters for the 'botreport' command: how far each bot moved, how it spent its
+    /// time, how fast it answered a sighting with a shot, how hard it turned, what it said.
+    /// </summary>
+    internal sealed class BotStats
+    {
+        internal float Distance;
+        internal int Shots;
+        internal int Chat;
+        internal int Radio;
+        internal int Stucks;
+        internal int Camps;
+        internal int HumanKills;
+        internal int KilledByHuman;
+        internal float MaxTurn;
+        internal readonly List<float> FirstShot = new List<float>();
+        internal readonly Dictionary<string, float> StateTime = new Dictionary<string, float>();
+
+        private static readonly char[] KeyBreaks = { ' ', '(' };
+        private string _lastState;
+        private string _lastKey;
+        private Vector3 _lastPos;
+        private bool _hasPos;
+        private bool _firing;
+        private float _lastYaw;
+        private object _seen;
+        private float _seenAt = -1f;
+
+        internal void Frame(BotAgent a, int buttons, float dt)
+        {
+            if (!ReferenceEquals(a.State, _lastState)) { _lastState = a.State; _lastKey = StateKey(a.State); }
+            string key = _lastKey;
+            float t;
+            StateTime.TryGetValue(key, out t);
+            StateTime[key] = t + dt;
+
+            if (!a.Alive) { _hasPos = false; _seen = null; _firing = false; return; }
+
+            if (_hasPos)
+            {
+                float step = (a.Position - _lastPos).magnitude;
+                if (step < 3f) Distance += step;
+                float turn = Mathf.Abs(Mathf.DeltaAngle(_lastYaw, a.Yaw)) / Mathf.Max(dt, 0.005f);
+                if (turn > MaxTurn) MaxTurn = turn;
+            }
+            _lastPos = a.Position;
+            _lastYaw = a.Yaw;
+            _hasPos = true;
+
+            bool fire = (buttons & Btn.Fire) != 0;
+            var eyes = a.Eyes;
+            if (eyes.Visible && !ReferenceEquals(eyes.Target, _seen)) { _seen = eyes.Target; _seenAt = eyes.VisibleSince; }
+            else if (!eyes.Visible) _seen = null;
+            if (fire && !_firing)
+            {
+                Shots++;
+                if (_seen != null && _seenAt >= 0f)
+                {
+                    float d = Time.time - _seenAt;
+                    if (d < 4f && FirstShot.Count < 400) FirstShot.Add(d);
+                    _seenAt = -1f;
+                }
+            }
+            _firing = fire;
+        }
+
+        /// <summary>The verb of a state line ("camp corner", "grenade (frag)" both bucket by their first word).</summary>
+        private static string StateKey(string state)
+        {
+            if (string.IsNullOrEmpty(state)) return "?";
+            int cut = state.IndexOfAny(KeyBreaks);
+            return cut > 0 ? state.Substring(0, cut) : state;
+        }
+
+        /// <summary>Median of a list of seconds, or -1 when empty.</summary>
+        internal static float Median(List<float> values)
+        {
+            if (values.Count == 0) return -1f;
+            var copy = new List<float>(values);
+            copy.Sort();
+            return copy[copy.Count / 2];
+        }
+
+        /// <summary>The biggest time buckets, largest first: as percentages, or as seconds.</summary>
+        internal static string FormatStates(Dictionary<string, float> states, int max, bool percent)
+        {
+            float total = 0f;
+            foreach (var kv in states) total += kv.Value;
+            if (total <= 0f) return "-";
+            var list = new List<KeyValuePair<string, float>>(states);
+            list.Sort((x, y) => y.Value.CompareTo(x.Value));
+            var sb = new StringBuilder();
+            for (int i = 0; i < list.Count && i < max; i++)
+            {
+                if (i > 0) sb.Append(' ');
+                sb.Append(list[i].Key).Append(' ');
+                if (percent) sb.Append(Mathf.RoundToInt(list[i].Value * 100f / total)).Append('%');
+                else sb.Append(list[i].Value.ToString("F0")).Append('s');
+            }
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>The lobby added up, shared by 'botreport' and the self-test verdicts.</summary>
+    internal sealed class LobbyTotals
+    {
+        internal int Bots, Named, Moved, Shooters, Kills, HumanKills, Chat, Radio, Following;
+        internal float MaxTurn;
+        internal readonly List<float> FirstShots = new List<float>();
+        internal readonly Dictionary<string, float> States = new Dictionary<string, float>();
+
+        internal float MedianFirstShot { get { return BotStats.Median(FirstShots); } }
+
+        internal static LobbyTotals Of(BotDirector dir)
+        {
+            var t = new LobbyTotals();
+            var names = new HashSet<string>();
+            foreach (var a in dir.Agents)
+            {
+                var s = a.Stats;
+                t.Bots++;
+                if (a.Brain != null && names.Add(a.Brain.Name)) t.Named++;
+                if (a.Brain != null) t.Kills += a.Brain.Mood.Kills;
+                if (s.Distance > 25f) t.Moved++;
+                if (s.Shots > 0) t.Shooters++;
+                if (s.StateTime.ContainsKey("following")) t.Following++;
+                t.HumanKills += s.HumanKills;
+                t.Chat += s.Chat;
+                t.Radio += s.Radio;
+                t.MaxTurn = Mathf.Max(t.MaxTurn, s.MaxTurn);
+                t.FirstShots.AddRange(s.FirstShot);
+                foreach (var kv in s.StateTime)
+                {
+                    float sum;
+                    t.States.TryGetValue(kv.Key, out sum);
+                    t.States[kv.Key] = sum + kv.Value;
+                }
+            }
+            return t;
+        }
+    }
+
+    /// <summary>Session-wide counters and the 'botreport' writer.</summary>
+    internal static class Telemetry
+    {
+        internal static int Joins;
+        internal static int Leaves;
+        internal static int RageQuits;
+        internal static int Errors;
+        private static readonly Dictionary<string, int> ErrorCounts = new Dictionary<string, int>();
+        private static bool _reportStarted;
+
+        /// <summary>Log an exception from the per-frame paths without flooding the log: first 3 of a kind, then every 500th.</summary>
+        internal static void Error(string where, Exception e)
+        {
+            Errors++;
+            string key = where + ":" + e.GetType().Name + ":" + e.Message;
+            int n;
+            ErrorCounts.TryGetValue(key, out n);
+            ErrorCounts[key] = ++n;
+            if (n <= 3 || n % 500 == 0) Plugin.Log.LogError(where + " failed (x" + n + "): " + e);
+        }
+
+        internal static void Report(BotDirector dir)
+        {
+            var lines = new List<string>();
+            lines.Add("botreport " + DateTime.Now.ToString("HH:mm:ss") + " t=" + Time.time.ToString("F0") + "s map=" + (Refl.MapName ?? "?")
+                      + " mode=" + Modes.Current + (dir.IsGunGame ? " (gun game)" : string.Empty));
+            lines.Add("  lobby: " + dir.BodyCount + " bodies, " + dir.Wanted + " wanted, " + SkillProfile.NameOf(dir.SkillTier) + (dir.Mixed ? " mixed" : string.Empty)
+                      + ", chat " + (Plugin.ChatEnabled.Value ? "on" : "off") + ", antics " + (Plugin.Antics.Value ? "on" : "off")
+                      + "; joins " + Joins + ", leaves " + Leaves + ", rage quits " + RageQuits + ", errors " + Errors);
+            lines.Add("  nav: " + (dir.Grid == null ? "none" : dir.Grid.Count + " nodes") + ", bake " + dir.BakeStatus
+                      + ", spots " + (dir.Spots == null ? "none" : dir.Spots.Status));
+
+            foreach (var a in dir.Agents)
+            {
+                var b = a.Brain;
+                var s = a.Stats;
+                if (b == null) { lines.Add("  g" + a.Group + " (no brain) " + a.State); continue; }
+                float med = BotStats.Median(s.FirstShot);
+                lines.Add("  " + b.Name + " [" + b.P.Tag + " " + b.Skill.TierName + " " + b.P.Skill.ToString("F2") + "] team " + a.Team
+                          + " k/d " + b.Mood.Kills + "/" + b.Mood.Deaths + " (human " + s.HumanKills + "/" + s.KilledByHuman + ")"
+                          + " moved " + s.Distance.ToString("F0") + "m shots " + s.Shots
+                          + " firstshot " + (med < 0f ? "-" : med.ToString("F2") + "s") + " maxturn " + s.MaxTurn.ToString("F0") + "/s"
+                          + " chat " + s.Chat + " radio " + s.Radio + " stuck " + s.Stucks + " camps " + s.Camps
+                          + (b.Mood.Current != Episode.None ? " mood " + b.Mood.Current.ToString().ToLowerInvariant() : string.Empty)
+                          + " | " + BotStats.FormatStates(s.StateTime, 4, true) + " | now: " + a.StateDetail());
+            }
+            var t = LobbyTotals.Of(dir);
+            float median = t.MedianFirstShot;
+            lines.Add("  totals: " + t.Bots + " bots, " + t.Moved + " moved >25m, " + t.Shooters + " fired, " + t.Kills + " kills (" + t.HumanKills + " on humans), "
+                      + t.Chat + " chat lines, " + t.Radio + " radio calls, first shot median "
+                      + (median < 0f ? "-" : median.ToString("F2") + "s over " + t.FirstShots.Count));
+
+            // Console gets the summary (Print also logs it); the log and the file get every line.
+            var sb = new StringBuilder();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                sb.AppendLine(lines[i]);
+                if (i <= 1 || i == lines.Count - 1) Refl.Print(lines[i]);
+                else Plugin.Log.LogInfo(lines[i]);
+            }
+            WriteFile(sb.ToString());
+        }
+
+        private static void WriteFile(string text)
+        {
+            try
+            {
+                string path = Path.Combine(BepInEx.Paths.BepInExRootPath, "cw_bots_report.txt");
+                if (_reportStarted) File.AppendAllText(path, text + Environment.NewLine);
+                else File.WriteAllText(path, text + Environment.NewLine);
+                _reportStarted = true;
+            }
+            catch (IOException e) { Plugin.Log.LogWarning("botreport file: " + e.Message); }
+            catch (UnauthorizedAccessException e) { Plugin.Log.LogWarning("botreport file: " + e.Message); }
+        }
+    }
+}

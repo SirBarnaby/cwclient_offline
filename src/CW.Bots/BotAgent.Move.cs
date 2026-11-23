@@ -1,0 +1,685 @@
+using System.Collections.Generic;
+using CW.Bots.Brain;
+using CW.Bots.Core;
+using CW.Bots.Nav;
+using UnityEngine;
+
+namespace CW.Bots
+{
+    internal sealed partial class BotAgent
+    {
+        internal const int MoveMask = Btn.Up | Btn.Down | Btn.Left | Btn.Right;
+
+        private enum Goal { None, Roam, Camp, Investigate, Objective, Follow, Hunt, Hold, Teabag }
+
+        internal readonly List<int> Path = new List<int>();
+        internal int PathIndex;
+        internal int Destination = -1;
+
+        private Goal _goal;
+        private float _goalUntil;
+        private Vector3 _goalPos;
+        private float _goalRadius = 1f;
+        private string _goalWhy = string.Empty;
+        private int _goalStamp;
+        private Spot _campSpot;
+        private float _arrivedAt = -1f;
+        private float _campFor;
+        private bool _campCrouch;
+        private bool _planting;
+        /// <summary>Set for goals finished by holding Interaction in the zone (plant, defuse): the state shown while doing it.</summary>
+        private string _interactState;
+        private int _steerFrame = -10;
+        private int _pulledAtIndex = -1;
+        private float _pullAt;
+
+        private float _glanceAt;
+        private float _glanceUntil;
+        private Vector3 _glancePoint;
+        private int _glanceSalt;
+        private float _hopAt;
+        private float _lookPitchBias;
+        private float _repathAt;
+        private int _repathFails;
+        private Vector3 _lastSample;
+        private float _sampleAt;
+        private float _stuckSince = -1f;
+        private int _sidestep = 1;
+        private float _jumpUntil;
+        private Vector3 _lastRoam;
+
+        // Orders from the human's radio and from events.
+        internal object FollowTarget;
+        internal float FollowUntil;
+        internal float HoldUntil;
+        internal Vector3 HoldAt;
+        internal float PushUntil;
+        internal Vector3 TeabagAt;
+        internal float TeabagUntil;
+
+        internal bool WantsWalk { get; private set; }
+        internal bool Camping { get { return _goal == Goal.Camp && _arrivedAt > 0f; } }
+        internal Spot CampSpot { get { return _campSpot; } }
+
+        private void ResetMovement()
+        {
+            ClearPath();
+            Destination = -1;
+            _goal = Goal.None;
+            _campSpot = null;
+            _arrivedAt = -1f;
+            _stuckSince = -1f;
+            _planting = false;
+            _engaged = null;
+            FollowTarget = null;
+            FollowUntil = 0f;
+            HoldUntil = 0f;
+            TeabagUntil = 0f;
+            _lookPitchBias = Brain == null ? 0f : Brain.Rng.Gauss(0f, 2.5f);
+        }
+
+        /// <summary>Drop the current plan so the next frame picks a fresh one.</summary>
+        internal void Replan() { _goal = Goal.None; }
+
+        private int Navigate(BotDirector dir, float now)
+        {
+            if (_engaged != null) EndEngagement();
+            Brain.Aim.ErrorScale = Brain.Mood.AimScale;
+            Brain.Aim.SpeedScale = 1f;
+
+            UpdateGoal(dir, now);
+
+            Vector3 moveDir, lookAhead;
+            bool moving = Steer(dir, now, out moveDir, out lookAhead);
+            int buttons = moving ? MoveButtons(Yaw, moveDir) : 0;
+            buttons |= AtGoal(dir, now, moving);
+            LookAround(dir, now, moving, lookAhead);
+            buttons |= Habits(now, moving);
+            buttons |= RageSpray(now);
+            WantsWalk = moving && Sneaking(dir);
+            return buttons;
+        }
+
+        // ------------------------------------------------------------------ goals
+
+        private void UpdateGoal(BotDirector dir, float now)
+        {
+            if (now < TeabagUntil && _goal != Goal.Teabag) SetGoal(Goal.Teabag, TeabagAt, TeabagUntil, 1.2f, "teabag");
+
+            // Shot by someone unseen: the bold go looking, the careful hold and turn.
+            if (Hearing.RecentlyHurt(1.5f) && !Eyes.Visible && _goal != Goal.Investigate && _goal != Goal.Objective)
+            {
+                if (Brain.Mood.AggressionNow > 0.45f || !Camping) SetGoal(Goal.Investigate, Hearing.AttackerAt, now + 7f, 2f, "shot at");
+                else return;
+            }
+
+            if (_goal != Goal.None && now < _goalUntil && GoalValid(dir)) return;
+            ChooseGoal(dir, now);
+        }
+
+        private bool GoalValid(BotDirector dir)
+        {
+            switch (_goal)
+            {
+                case Goal.Follow: return FollowTarget != null && Refl.IsAlive(FollowTarget);
+                case Goal.Objective: return _goalStamp == dir.ObjectiveStamp;
+                case Goal.Camp: return _campSpot != null && Time.time >= _campSpot.BurnedUntil;
+                default: return true;
+            }
+        }
+
+        private void SetGoal(Goal g, Vector3 pos, float until, float radius, string why)
+        {
+            bool same = g == _goal && (pos - _goalPos).sqrMagnitude < 4f;
+            _goal = g;
+            _goalPos = pos;
+            _goalUntil = until;
+            _goalRadius = radius;
+            _goalWhy = why;
+            _interactState = null;
+            if (!same) { _arrivedAt = -1f; _planting = false; }
+            var grid = BotDirector.Instance == null ? null : BotDirector.Instance.Grid;
+            if (grid != null) FocusOn(grid, pos);
+        }
+
+        private void ChooseGoal(BotDirector dir, float now)
+        {
+            var b = Brain;
+            var mood = b.Mood;
+            _goalStamp = dir.ObjectiveStamp;
+            _campSpot = null;
+
+            if (mood.Current == Episode.CrashOut)
+            {
+                Vector3 at;
+                if (dir.FindPlayer(b.LastKillerName, out at)) { SetGoal(Goal.Hunt, at, now + 6f, 2f, "revenge"); return; }
+            }
+
+            if (mood.Current == Episode.Troll)
+            {
+                var human = dir.NearestHuman(Position);
+                Vector3 hp;
+                if (human != null && Refl.TryPosition(human, out hp))
+                {
+                    FollowTarget = human;
+                    FollowUntil = mood.EpisodeUntil;
+                    SetGoal(Goal.Follow, hp, now + 2f, 2.5f, "trolling");
+                    return;
+                }
+            }
+
+            if (now < HoldUntil) { SetGoal(Goal.Hold, HoldAt, HoldUntil, 1.5f, "holding (radio)"); return; }
+
+            if (now < FollowUntil && FollowTarget != null && Refl.IsAlive(FollowTarget))
+            {
+                Vector3 fp;
+                if (Refl.TryPosition(FollowTarget, out fp)) { SetGoal(Goal.Follow, fp, now + 1.5f, 4f, "following"); return; }
+            }
+
+            if (ObjectiveGoal(dir, now)) return;
+
+            Vector3 heard;
+            float memory = b.Skill.SpotMemory;
+            if (Eyes.HasMemory(memory)) { SetGoal(Goal.Investigate, Eyes.LastKnown, now + memory, 2.5f, "last seen"); return; }
+            if (Hearing.HeardSomething(6f, out heard) && (mood.AggressionNow > 0.35f || (heard - Position).sqrMagnitude < 400f))
+            {
+                SetGoal(Goal.Investigate, heard, now + 8f, 3f, "heard");
+                return;
+            }
+            Vector3 contact;
+            if (dir.Blackboard.Contact(Team, 8f, out contact) && b.Rng.Chance(0.25f + 0.6f * b.P.Teamwork))
+            {
+                SetGoal(Goal.Investigate, contact, now + 10f, 4f, "callout");
+                return;
+            }
+
+            if (TryCamp(dir, now)) return;
+
+            Vector3 roam = PickRoam(dir);
+            SetGoal(Goal.Roam, roam, now + 25f, 2f, "roam");
+        }
+
+        private bool TryCamp(BotDirector dir, float now)
+        {
+            var spots = dir.Spots;
+            if (spots == null || spots.Spots.Count == 0 || !Brain.Rng.Chance(CampWish(dir))) return false;
+
+            var spot = spots.Pick(SpotKindsFor(), SpotSeed, Position, 90f);
+            if (spot == null) return false;
+
+            var p = Brain.P;
+            float campFor = Mathf.Lerp(12f, 75f, p.Patience) * Brain.Rng.Range(0.7f, 1.3f) * (p.Is(Archetype.Rat) ? 1.5f : 1f);
+            bool crouch = spot.Kind == SpotKind.Corner && (p.Is(Archetype.Rat) || p.Caution > 0.6f) || p.Is(Archetype.Marksman) && spot.Kind == SpotKind.Sniper;
+            CampAt(spot, campFor, crouch, 40f, "camp " + spot.Kind.ToString().ToLowerInvariant(), now);
+            return true;
+        }
+
+        /// <summary>Same favourite spots per person and map, until a spot keeps getting them killed (rerolls).</summary>
+        private ulong SpotSeed { get { return Brain.P.Seed + (ulong)Brain.SpotRerolls; } }
+
+        private void CampAt(Spot spot, float campFor, bool crouch, float travelTime, string why, float now)
+        {
+            _campFor = campFor;
+            _campCrouch = crouch;
+            SetGoal(Goal.Camp, spot.Pos, now + travelTime + campFor, 0.8f, why);
+            _campSpot = spot;
+        }
+
+        private float CampWish(BotDirector dir)
+        {
+            var p = Brain.P;
+            float wish = p.Patience * 0.5f + p.Caution * 0.35f - Brain.Mood.AggressionNow * 0.45f;
+            switch (p.Type)
+            {
+                case Archetype.Rat: wish += 0.45f; break;
+                case Archetype.Marksman: wish += 0.35f; break;
+                case Archetype.Coward: wish += 0.3f; break;
+                case Archetype.Lurker: wish += 0.15f; break;
+                case Archetype.Tactician: wish += 0.1f; break;
+                case Archetype.Rusher: wish -= 0.5f; break;
+                case Archetype.Sweat:
+                case Archetype.Clown: wish -= 0.2f; break;
+            }
+            if (_weapon.IsSniper) wish += 0.3f;
+            int mode = dir.Objectives.Mode;
+            if (mode == Modes.GunGame) wish *= 0.35f;
+            else if (mode == Modes.TeamElimination && dir.RoundAge < 25f) wish += 0.15f;
+            return Mathf.Clamp(wish, 0.02f, 0.85f);
+        }
+
+        private SpotKind[] SpotKindsFor()
+        {
+            var p = Brain.P;
+            if (_weapon.IsSniper || p.Is(Archetype.Marksman)) return new[] { SpotKind.Sniper, SpotKind.Overwatch };
+            switch (p.Type)
+            {
+                case Archetype.Rat: return new[] { SpotKind.Corner, SpotKind.Overwatch };
+                case Archetype.Lurker: return new[] { SpotKind.Flank, SpotKind.Corner };
+                case Archetype.Coward: return new[] { SpotKind.Corner, SpotKind.Flank };
+                default: return new[] { SpotKind.Overwatch, SpotKind.Corner };
+            }
+        }
+
+        private Vector3 PickRoam(BotDirector dir)
+        {
+            var spots = dir.Spots;
+            var b = Brain;
+
+            // Hunters head for the latest fight or, in round modes, away from their own spawn.
+            Vector3 contact;
+            if (b.Mood.AggressionNow > 0.55f && dir.Blackboard.Contact(Team, 15f, out contact)) return contact;
+
+            if (spots != null && spots.Lanes.Count > 0)
+            {
+                Vector3 best = spots.Lanes[b.Rng.Next(spots.Lanes.Count)];
+                float bestScore = float.MinValue;
+                Vector3 home = dir.SpawnCentre(Team);
+                bool round = dir.Objectives.Mode == Modes.TeamElimination;
+                for (int i = 0; i < 10; i++)
+                {
+                    Vector3 lane = spots.Lanes[b.Rng.Next(spots.Lanes.Count)];
+                    float d = Vector3.Distance(lane, Position);
+                    if (d < 12f) continue;
+                    float score = -Mathf.Abs(d - 45f) * 0.5f + b.Rng.Range(0f, 10f);
+                    if ((lane - _lastRoam).sqrMagnitude < 100f) score -= 20f;
+                    if (round && home != Vector3.zero) score += Vector3.Distance(lane, home) * 0.3f;
+                    if (score > bestScore) { bestScore = score; best = lane; }
+                }
+                _lastRoam = best;
+                return best;
+            }
+
+            if (dir.Grid != null)
+            {
+                int n = dir.PickRoamTarget(dir.Grid, Position);
+                if (n >= 0) return dir.Grid.Pos[n];
+            }
+            return Position + new Vector3(b.Rng.Range(-20f, 20f), 0f, b.Rng.Range(-20f, 20f));
+        }
+
+        // ------------------------------------------------------------------ objectives
+
+        private bool ObjectiveGoal(BotDirector dir, float now)
+        {
+            var o = dir.Objectives;
+            if (o.Mode == Modes.TargetDesignation && o.HasSite) return SiteGoal(dir, o, now);
+            if (o.Mode == Modes.TacticalConquest && o.Points.Count > 0) return PointGoal(dir, o, now);
+            return false;
+        }
+
+        private bool SiteGoal(BotDirector dir, Objectives o, float now)
+        {
+            bool attack = o.Attacking(Team);
+            bool planted = o.SiteState == Refl.PlacementPlanted || o.SiteState == Refl.PlacementDefusing;
+            bool open = o.SiteState == Refl.PlacementReady || o.SiteState == Refl.PlacementPlacing;
+            var b = Brain;
+
+            if (attack && open)
+            {
+                if (dir.Planter == this) { SetGoal(Goal.Objective, o.SitePos, now + 30f, 1.5f, "plant"); _interactState = "planting"; return true; }
+                if (TryGuard(dir, o.SitePos, 28f, now, "escort site")) return true;
+                SetGoal(Goal.Objective, o.SitePos + Jitter(6f), now + 20f, 3f, "push site");
+                return true;
+            }
+            if (!attack && planted && o.BeaconUp)
+            {
+                if (dir.Defuser == this) { SetGoal(Goal.Objective, o.BeaconPos, now + 30f, 0.9f, "defuse"); _interactState = "defusing"; return true; }
+                SetGoal(Goal.Objective, o.BeaconPos + Jitter(7f), now + 12f, 3f, "retake");
+                return true;
+            }
+            if (attack && planted && o.BeaconUp)
+            {
+                if (TryGuard(dir, o.BeaconPos, 25f, now, "post-plant")) return true;
+                SetGoal(Goal.Objective, o.BeaconPos + Jitter(8f), now + 15f, 3f, "guard beacon");
+                return true;
+            }
+            if (!attack && open)
+            {
+                if (b.Rng.Chance(0.45f + 0.4f * b.P.Caution) && TryGuard(dir, o.SitePos, 32f, now, "hold site")) return true;
+                return false; // roam toward the attackers
+            }
+            return false;
+        }
+
+        private static readonly SpotKind[] AnySpot = { SpotKind.Overwatch, SpotKind.Corner, SpotKind.Sniper, SpotKind.Flank };
+
+        private bool TryGuard(BotDirector dir, Vector3 around, float radius, float now, string why)
+        {
+            var spots = dir.Spots;
+            if (spots == null) return false;
+            var spot = spots.Pick(SpotKindsFor(), SpotSeed, around, radius)
+                       ?? spots.Pick(AnySpot, Brain.P.Seed, around, radius);
+            if (spot == null) return false;
+            CampAt(spot, Mathf.Lerp(15f, 45f, Brain.P.Patience), spot.Kind == SpotKind.Corner && Brain.P.Caution > 0.5f, 30f, why, now);
+            return true;
+        }
+
+        private bool PointGoal(BotDirector dir, Objectives o, float now)
+        {
+            int best = -1;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < o.Points.Count; i++)
+            {
+                var pt = o.Points[i];
+                if (pt.IsBase) continue;
+                float d = Vector3.Distance(pt.Pos, Position);
+                float score;
+                if (pt.Owner != Team) score = d;
+                else if (pt.UnderAttack) score = d * 0.6f - 25f;
+                else continue;
+                score += dir.HeadingTo(i, this) * 18f + Brain.Rng.Range(0f, 12f);
+                if (score < bestScore) { bestScore = score; best = i; }
+            }
+
+            if (best < 0)
+            {
+                // Everything taken: hold one of ours near a busy lane.
+                for (int i = 0; i < o.Points.Count; i++)
+                    if (!o.Points[i].IsBase && Brain.Rng.Chance(0.5f) && TryGuard(dir, o.Points[i].Pos, 25f, now, "defend point")) return true;
+                return false;
+            }
+
+            var target = o.Points[best];
+            dir.SetHeading(this, best);
+            SetGoal(Goal.Objective, target.Pos, now + 45f, target.Radius, target.Owner == Team ? "defend point" : "capture");
+            return true;
+        }
+
+        private Vector3 Jitter(float r)
+        {
+            return new Vector3(Brain.Rng.Range(-r, r), 0f, Brain.Rng.Range(-r, r));
+        }
+
+        // ------------------------------------------------------------------ steering
+
+        private bool Steer(BotDirector dir, float now, out Vector3 moveDir, out Vector3 lookAhead)
+        {
+            moveDir = Vector3.zero;
+            lookAhead = Vector3.zero;
+            if (_goal == Goal.None) return false;
+
+            if (_goal == Goal.Follow && FollowTarget != null)
+            {
+                Vector3 fp;
+                if (Refl.TryPosition(FollowTarget, out fp) && (fp - _goalPos).sqrMagnitude > 9f) SetGoal(Goal.Follow, fp, _goalUntil, _goalRadius, _goalWhy);
+            }
+
+            Vector3 toGoal = _goalPos - Position;
+            toGoal.y = 0f;
+            if (toGoal.magnitude <= _goalRadius && Mathf.Abs(_goalPos.y - Position.y) < 2.2f)
+            {
+                if (_arrivedAt < 0f) OnArrived(now);
+                State = _goalWhy;
+                return false;
+            }
+
+            var grid = dir.Grid;
+            if (grid == null)
+            {
+                State = "no nav";
+                moveDir = toGoal.normalized;
+                lookAhead = _goalPos;
+                return true;
+            }
+
+            if (Destination < 0) FocusOn(grid, _goalPos);
+            if (Destination < 0) { State = "no route"; _goal = Goal.None; return false; }
+
+            if (Path.Count == 0 || PathIndex >= Path.Count)
+            {
+                if (!Repath(dir, grid)) { State = "repathing"; return false; }
+            }
+            AdvanceWaypoint(dir, grid);
+            if (PathIndex >= Path.Count)
+            {
+                // End of the node path: walk the last bit straight.
+                ClearPath();
+                moveDir = toGoal.normalized;
+                lookAhead = _goalPos;
+                return true;
+            }
+
+            Vector3 wp = grid.Pos[Path[PathIndex]];
+            Vector3 flat = new Vector3(wp.x - Position.x, 0f, wp.z - Position.z);
+            float d = flat.magnitude;
+            if (d < 0.01f) return false;
+            moveDir = flat / d;
+            int ahead = Mathf.Min(Path.Count - 1, PathIndex + 3);
+            lookAhead = grid.Pos[Path[ahead]];
+            State = _goalWhy;
+            _steerFrame = Time.frameCount;
+            return true;
+        }
+
+        private void OnArrived(float now)
+        {
+            _arrivedAt = now;
+            switch (_goal)
+            {
+                case Goal.Camp: _goalUntil = now + _campFor; Stats.Camps++; break;
+                case Goal.Investigate:
+                case Goal.Hunt: _goalUntil = now + Brain.Rng.Range(1f, 3.5f); break;
+                case Goal.Roam: _goalUntil = now + Brain.Rng.Range(0.2f, 1.5f); break;
+                case Goal.Follow: _goalUntil = now + 1f; break;
+            }
+        }
+
+        /// <summary>What to do once there: plant, defuse, hold a capture zone, crouch in a camp spot, teabag.</summary>
+        private int AtGoal(BotDirector dir, float now, bool moving)
+        {
+            _planting = false;
+            if (moving || _arrivedAt < 0f) return 0;
+
+            switch (_goal)
+            {
+                case Goal.Objective:
+                    if (_interactState != null && Refl.InPlacementZone(Server))
+                    {
+                        _planting = true;
+                        if (now - _arrivedAt < 0.2f && dir.IsTeamGame) dir.Talk.Radio(this, RadioCall.CoverMe);
+                        State = _interactState;
+                        return Btn.Interaction | (Brain.P.Caution > 0.5f ? Btn.Sit : 0);
+                    }
+                    return 0;
+                case Goal.Camp:
+                    return _campCrouch ? Btn.Sit : 0;
+                case Goal.Teabag:
+                    return Mathf.Repeat(now * 6f, 2f) < 1f ? Btn.Sit : 0;
+                default:
+                    return 0;
+            }
+        }
+
+        // ------------------------------------------------------------------ looking
+
+        /// <summary>
+        /// Where the crosshair goes when nobody is in sight: good players keep it at head height on
+        /// the angles an enemy could appear from, newcomers look where they walk, often at the floor.
+        /// </summary>
+        private void LookAround(BotDirector dir, float now, bool moving, Vector3 lookAhead)
+        {
+            var aim = Brain.Aim;
+            var s = Brain.Skill;
+            float urgency = 0.35f;
+            Vector3 heard;
+            Vector3 point;
+            bool havePoint = true;
+
+            if (Hearing.RecentlyHurt(2.5f)) { point = Hearing.AttackerAt + Vector3.up * 1.4f; urgency = 1f; }
+            else if (Hearing.HeardSomething(3.5f, out heard) && (heard - Position).sqrMagnitude < 2500f) { point = heard + Vector3.up * 1.3f; urgency = 0.75f; }
+            else if (Eyes.HasMemory(2.5f)) { point = Eyes.LastKnown; urgency = 0.7f; }
+            else if (_planting && Brain.Rng.Chance(0.02f)) { point = Muzzle + Quaternion.Euler(0f, Brain.Rng.Range(0f, 360f), 0f) * Vector3.forward * 10f; }
+            else if (now < _glanceUntil) point = _glancePoint;
+            else havePoint = PickGlance(dir, now, moving, lookAhead, out point);
+
+            float yaw, pitch;
+            if (havePoint)
+            {
+                yaw = YawTo(Muzzle, point);
+                pitch = PitchTo(Muzzle, point);
+            }
+            else
+            {
+                if (Camping && _campSpot != null) yaw = _campSpot.WatchYaw;
+                else if (moving && lookAhead != Vector3.zero) yaw = YawTo(Position, lookAhead);
+                else yaw = aim.Yaw;
+                pitch = Mathf.Lerp(16f, 1f, s.CrosshairPlacement) + _lookPitchBias;
+            }
+            aim.Look(yaw, pitch, _dt, urgency);
+        }
+
+        private bool PickGlance(BotDirector dir, float now, bool moving, Vector3 lookAhead, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (now < _glanceAt) return false;
+            var s = Brain.Skill;
+            _glanceAt = now + Brain.Rng.Range(0.7f, 1.8f) * Mathf.Lerp(1.6f, 0.8f, s.CornerChecking);
+            if (!Brain.Rng.Chance(s.CornerChecking * 0.85f + 0.1f)) return false;
+
+            Vector3 facing;
+            if (Camping && _campSpot != null) facing = Quaternion.Euler(0f, _campSpot.WatchYaw + Brain.Rng.Range(-50f, 50f), 0f) * Vector3.forward;
+            else if (moving && lookAhead != Vector3.zero) facing = (lookAhead - Position).normalized;
+            else facing = Quaternion.Euler(0f, Yaw + Brain.Rng.Range(-120f, 120f), 0f) * Vector3.forward;
+            facing.y = 0f;
+
+            float sight = s.SightRange * 0.6f;
+            bool found = dir.Blackboard.HotAngle(Muzzle, facing, sight, 20f, out point);
+            if (found) point += Vector3.up * 0.3f;
+            else if (dir.Spots != null) found = dir.Spots.LaneAhead(Muzzle, facing, sight, dir.Mask, _glanceSalt++, out point);
+            if (!found) return false;
+
+            _glancePoint = point;
+            _glanceUntil = now + Brain.Rng.Range(0.4f, 1.3f);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ habits
+
+        private int Habits(float now, bool moving)
+        {
+            var p = Brain.P;
+            int buttons = 0;
+            if (moving && p.JumpHabit > 0.05f && now >= _hopAt)
+            {
+                _hopAt = now + Brain.Rng.Range(1.5f, 6f) / Mathf.Max(0.15f, p.JumpHabit);
+                if (Brain.Rng.Chance(p.JumpHabit * 0.6f)) buttons |= Btn.Jump;
+            }
+            if (Brain.Mood.Current == Episode.Troll) buttons |= TrollHabits(now);
+            return buttons;
+        }
+
+        private bool Sneaking(BotDirector dir)
+        {
+            var p = Brain.P;
+            if (dir.Objectives.Mode == Modes.GunGame || Brain.Mood.Current == Episode.CrashOut) return false;
+            if (_goal == Goal.Follow || _interactState != null) return false;
+            if (p.WalkHabit < 0.35f && !p.Is(Archetype.Lurker)) return false;
+            Vector3 c, heard;
+            bool near = (dir.Blackboard.Contact(Team, 8f, out c) && (c - Position).sqrMagnitude < 900f)
+                        || (Hearing.HeardSomething(8f, out heard) && (heard - Position).sqrMagnitude < 900f)
+                        || (_goal == Goal.Camp && (_goalPos - Position).sqrMagnitude < 100f);
+            return near;
+        }
+
+        // ------------------------------------------------------------------ path plumbing
+
+        private void FocusOn(NavGrid grid, Vector3 focus)
+        {
+            if (Destination >= 0 && Destination < grid.Count && (grid.Pos[Destination] - focus).sqrMagnitude < 9f) return;
+            int node = grid.Nearest(focus);
+            if (node < 0 || node == Destination) return;
+            Destination = node;
+            _repathFails = 0;
+            ClearPath();
+        }
+
+        private bool Repath(BotDirector dir, NavGrid grid)
+        {
+            if (Time.time < _repathAt) return false;
+
+            int start = grid.Nearest(Position);
+            if (start < 0) { State = "off mesh"; _repathAt = Time.time + 0.35f; return false; }
+            if (Destination < 0) return false;
+
+            if (!dir.Query.FindPath(start, Destination, Path))
+            {
+                _repathAt = Time.time + 0.35f;
+                RouteFailed();
+                return false;
+            }
+
+            _repathFails = 0;
+            PathIndex = Mathf.Min(1, Path.Count - 1);
+            return true;
+        }
+
+        private void AdvanceWaypoint(BotDirector dir, NavGrid grid)
+        {
+            while (PathIndex < Path.Count)
+            {
+                Vector3 wp = grid.Pos[Path[PathIndex]];
+                Vector3 d = new Vector3(wp.x - Position.x, 0f, wp.z - Position.z);
+                if (d.sqrMagnitude > 0.55f * 0.55f && Mathf.Abs(wp.y - Position.y) < 2.5f) break;
+                PathIndex++;
+            }
+
+            // String-pulling sweeps capsules; do it when the bot reaches a waypoint or every quarter second.
+            if (PathIndex < Path.Count && (PathIndex != _pulledAtIndex || Time.time >= _pullAt))
+            {
+                _pullAt = Time.time + 0.25f;
+                int pulled = dir.Query.StringPull(Path, PathIndex, Position, dir.Radius, dir.Height, dir.Mask);
+                if (pulled > PathIndex) PathIndex = pulled;
+                _pulledAtIndex = PathIndex;
+            }
+        }
+
+        private int StuckLogic(int moveButtons)
+        {
+            int extra = 0;
+            bool wantsMove = (moveButtons & MoveMask) != 0;
+            float now = Time.time;
+
+            if (now - _sampleAt >= 0.25f)
+            {
+                float moved = (Position - _lastSample).magnitude;
+                _lastSample = Position;
+                _sampleAt = now;
+                if (wantsMove && moved < 0.08f) { if (_stuckSince < 0f) _stuckSince = now; }
+                else _stuckSince = -1f;
+            }
+            if (_stuckSince < 0f) return 0;
+
+            float stuckFor = now - _stuckSince;
+            if (stuckFor > 0.3f && now > _jumpUntil)
+            {
+                extra |= Btn.Jump;
+                _jumpUntil = now + 0.6f;
+            }
+            if (stuckFor > 0.8f) extra |= _sidestep > 0 ? Btn.Right : Btn.Left;
+            if (stuckFor > 1.8f)
+            {
+                Stats.Stucks++;
+                _sidestep = -_sidestep;
+                _strafeDir = -_strafeDir;
+                _stuckSince = -1f;
+                _repathAt = 0f;
+                RouteFailed();
+            }
+            return extra;
+        }
+
+        /// <summary>Three failed routes in a row: this goal is unreachable, so drop it and choose again.</summary>
+        private void RouteFailed()
+        {
+            ClearPath();
+            if (++_repathFails >= 3) { Destination = -1; _repathFails = 0; _goal = Goal.None; }
+        }
+
+        internal void ClearPath()
+        {
+            Path.Clear();
+            PathIndex = 0;
+            _pulledAtIndex = -1;
+        }
+    }
+}
