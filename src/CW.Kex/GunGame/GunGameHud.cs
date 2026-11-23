@@ -44,6 +44,8 @@ namespace CW.Kex.GunGame
             if (!GunGameServer.Active) { Pending.Clear(); return; }
             try
             {
+                // Not over the loading card: it stays up until the player presses READY.
+                if (!SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked) return;
                 var banner = Banner();
                 if (banner != null && banner.isRendering) Draw(banner);
             }

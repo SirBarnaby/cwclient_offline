@@ -224,6 +224,7 @@ namespace CW.Kex.SelfTest
                 Finish();
                 yield break;
             }
+            Check("loading card closed after READY", LoadingCardGone());
             if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
             yield return Shot("05-in-match");
@@ -529,12 +530,29 @@ namespace CW.Kex.SelfTest
         }
 
         /// <summary>What a click on the loading screen's READY does.</summary>
+        /// <summary>Does what a click on the loading card's READY does (LoadingGUI.GameGUI).</summary>
         private static void ContinueFromLoading()
         {
             var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
-            if (loading != null && loading.Visible) loading.Hide();
+            if (loading != null)
+            {
+                loading.Hide();
+                loading.backgroundAlpha.Hide(0.5f, 0f);
+                loading.CancelInvoke("LoadNewHint");
+            }
             SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked = true;
+            if (Peer.ClientGame != null && Peer.ClientGame.IsTeamGame)
+            {
+                EventFactory.Call("ShowTeamChoose", 1f);
+                SpectactorGUI.I.teamChoosing = true;
+            }
             SpectactorGUI.I.timeFirstSpawn = Time.realtimeSinceStartup + 0.3f;
+        }
+
+        private static bool LoadingCardGone()
+        {
+            var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
+            return loading == null || !loading.Visible && !loading.backgroundAlpha.Visible;
         }
 
         private static void TrySpawn()

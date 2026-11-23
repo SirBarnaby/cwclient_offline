@@ -15,7 +15,10 @@ namespace CW.Kex.Diagnostics
         private static float _lastAt;
         private static int _repeats;
 
-        /// <summary>Game errors and exceptions so far, repeats included.</summary>
+        /// <summary>
+        /// Game errors and exceptions so far, repeats included. Unity's "Failed to capture screen
+        /// shot" doesn't count: it only means a self-test screenshot found the screen off.
+        /// </summary>
         internal static int Count { get; private set; }
 
         /// <summary>The newest one, without its stack.</summary>
@@ -24,8 +27,11 @@ namespace CW.Kex.Diagnostics
         private static void Prefix(string text, string stackTrace, LogType type)
         {
             if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
-            Count++;
-            LastText = text;
+            if (text == null || !text.StartsWith("Failed to capture screen shot"))
+            {
+                Count++;
+                LastText = text;
+            }
             float now = Time.realtimeSinceStartup;
             if (text == _last && now - _lastAt < 5f)
             {
