@@ -628,8 +628,27 @@ namespace CW.Bots
         private static void Finish()
         {
             RestoreSettings();
+            RetireLeftoverRuns();
             Line("done: " + (_totalPass + _pass) + " passed, " + (_totalFail + _fail) + " failed");
             _host.StartCoroutine(Quit());
+        }
+
+        /// <summary>
+        /// A suite that stopped early leaves its remaining lines behind; park them so the
+        /// player's next normal launch is not taken over by a self-test.
+        /// </summary>
+        private static void RetireLeftoverRuns()
+        {
+            if (!File.Exists(_flag)) return;
+            string parked = Path.Combine(Path.GetDirectoryName(_flag), "cw-bots-selftest.stopped.txt");
+            try
+            {
+                if (File.Exists(parked)) File.Delete(parked);
+                File.Move(_flag, parked);
+                Line("unplayed runs moved to " + Path.GetFileName(parked));
+            }
+            catch (IOException e) { Line("FAIL could not park the unplayed runs: " + e.Message); }
+            catch (UnauthorizedAccessException e) { Line("FAIL could not park the unplayed runs: " + e.Message); }
         }
 
         private static IEnumerator Quit()
