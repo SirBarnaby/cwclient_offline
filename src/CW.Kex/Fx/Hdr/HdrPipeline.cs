@@ -14,6 +14,7 @@ namespace CW.Kex.Fx.Hdr
     internal static class HdrPipeline
     {
         private static HdrCamera _on;
+        private static readonly HdrCamera[] Extra = new HdrCamera[3];
         private static Camera _camera;
         private static bool _wasHdr;
         private static bool _saidUnsupported;
@@ -58,14 +59,39 @@ namespace CW.Kex.Fx.Hdr
             SetHdr(view, HdrCamera.FloatBuffers);
             SceneLights.HdrScale = HdrCamera.FloatBuffers ? Mathf.Clamp(KexConfig.HdrSun.Value, 1f, 2.5f) : 1f;
 
-            MuzzleGlow.Draw(view);
-            SunGlow.Draw(view);
+            // Split-screen: the other players' views get the same tone curve, or the brighter sun would burn them out.
+            bool shared = false;
+            for (int i = 0; i < Extra.Length; i++)
+            {
+                Camera other = FxHost.ExtraViews[i];
+                if (other == null) { Extra[i] = null; continue; }
+                shared = true;
+                if (Extra[i] == null || Extra[i].gameObject != other.gameObject)
+                {
+                    var lens = other.GetComponent<Weather.ScreenDrops>();
+                    if (lens != null) Object.Destroy(lens);
+                    Extra[i] = other.GetComponent<HdrCamera>() ?? other.gameObject.AddComponent<HdrCamera>();
+                }
+                SetHdr(other, HdrCamera.FloatBuffers);
+            }
+
+            MuzzleGlow.Draw(view, shared);
+            SunGlow.Draw(view, shared);
         }
 
         private static void Detach()
         {
             if (_on != null) Object.Destroy(_on);
             _on = null;
+            for (int i = 0; i < Extra.Length; i++)
+            {
+                if (Extra[i] != null)
+                {
+                    SetHdr(Extra[i].GetComponent<Camera>(), false);
+                    Object.Destroy(Extra[i]);
+                }
+                Extra[i] = null;
+            }
             if (_camera != null) SetHdr(_camera, _wasHdr);
             _camera = null;
         }

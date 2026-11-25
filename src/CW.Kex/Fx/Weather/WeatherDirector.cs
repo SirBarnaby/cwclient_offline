@@ -28,6 +28,10 @@ namespace CW.Kex.Fx.Weather
         private static int _rainDrops;
         private static Wetness _wet;
         private static ScreenDrops _lens;
+        // Split-screen: rain and lens drops of their own for the views of players two to four.
+        private static readonly RoofMap[] ExtraRoof = new RoofMap[3];
+        private static readonly RainField[] ExtraRain = new RainField[3];
+        private static readonly ScreenDrops[] ExtraLens = new ScreenDrops[3];
         private static GameObject _rig;
         private static AudioSource _loop, _thunder;
         private static AudioLowPassFilter _muffle;
@@ -83,8 +87,32 @@ namespace CW.Kex.Fx.Weather
             if (_wet == null) _wet = new Wetness();
             _wet.Apply(Mathf.Max(Amount, _wetness), _storm, _flash, KexConfig.WetSurfaces.Value);
 
-            Lens(cam);
+            _lens = Lens(_lens, cam);
+            ExtraViews(dt);
             Sound(eye);
+        }
+
+        private static void ExtraViews(float dt)
+        {
+            for (int i = 0; i < ExtraRain.Length; i++)
+            {
+                Camera cam = FxHost.ExtraViews[i];
+                if (cam == null)
+                {
+                    if (ExtraRain[i] != null) { ExtraRain[i].Destroy(); ExtraRain[i] = null; ExtraRoof[i] = null; }
+                    ExtraLens[i] = null;
+                    continue;
+                }
+                if (ExtraRain[i] == null)
+                {
+                    ExtraRoof[i] = new RoofMap();
+                    // The low count whatever the setting: three more full fields would cost more than they show in a quarter of the screen.
+                    ExtraRain[i] = new RainField(ExtraRoof[i], DropsFor(0));
+                }
+                ExtraRoof[i].Update(cam.transform.position, 10);
+                if (Amount > 0f) ExtraRain[i].Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+                ExtraLens[i] = Lens(ExtraLens[i], cam);
+            }
         }
 
         /// <summary>A bullet hit: in the rain every surface holds water, so it throws a splash too.</summary>
@@ -168,18 +196,20 @@ namespace CW.Kex.Fx.Weather
             }
         }
 
-        private static void Lens(Camera cam)
+        /// <summary>Keeps the drops-on-the-lens effect on <paramref name="cam"/> as the setting asks; returns it (null when off).</summary>
+        private static ScreenDrops Lens(ScreenDrops lens, Camera cam)
         {
             bool want = KexConfig.ScreenDrops.Value && SystemInfo.supportsImageEffects;
-            if (_lens != null && (_lens.gameObject != cam.gameObject || !want))
+            if (lens != null && (lens.gameObject != cam.gameObject || !want))
             {
-                Object.Destroy(_lens);
-                _lens = null;
+                Object.Destroy(lens);
+                lens = null;
             }
-            if (!want) return;
-            if (_lens == null) _lens = cam.gameObject.AddComponent<ScreenDrops>();
-            _lens.Raining = Amount > 0.05f;
-            _lens.Wet = Amount * OpenSky * Mathf.Lerp(0.6f, 1f, _storm);
+            if (!want) return null;
+            if (lens == null) lens = cam.gameObject.AddComponent<ScreenDrops>();
+            lens.Raining = Amount > 0.05f;
+            lens.Wet = Amount * OpenSky * Mathf.Lerp(0.6f, 1f, _storm);
+            return lens;
         }
 
         private static void Sound(Vector3 eye)
@@ -245,6 +275,14 @@ namespace CW.Kex.Fx.Weather
             _rain = null;
             if (_lens != null) Object.Destroy(_lens);
             _lens = null;
+            for (int i = 0; i < ExtraRain.Length; i++)
+            {
+                if (ExtraRain[i] != null) ExtraRain[i].Destroy();
+                ExtraRain[i] = null;
+                ExtraRoof[i] = null;
+                if (ExtraLens[i] != null) Object.Destroy(ExtraLens[i]);
+                ExtraLens[i] = null;
+            }
             if (_rig != null) Object.Destroy(_rig);
             _rig = null;
             _loop = _thunder = null;

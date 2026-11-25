@@ -73,6 +73,11 @@ namespace CW.Kex
         internal static ConfigEntry<int> PhysXEffects;
         internal static ConfigEntry<bool> PhysXCasings;
 
+        // Split-screen: an output of their own for players two to four (the rest of split-screen is CW.Bots').
+        internal static ConfigEntry<string> SplitSpeaker2;
+        internal static ConfigEntry<string> SplitSpeaker3;
+        internal static ConfigEntry<string> SplitSpeaker4;
+
         // Unattended test runs.
         internal static ConfigEntry<bool> SelfTestHideWindow;
 
@@ -144,6 +149,11 @@ namespace CW.Kex
             HdrSunGlow = cfg.Bind(gr, "HdrSunGlow", true, "The sun glows in the sky and hides behind buildings.");
             PhysXEffects = cfg.Bind(gr, "PhysXEffects", 0, "PhysX effects: 0 off, 1 low, 2 high. Chips from bullet hits, bouncing brass, rubble from explosions.");
             PhysXCasings = cfg.Bind(gr, "PhysXCasings", true, "Empty cases drop from the gun and ring on the floor.");
+
+            const string ss = "Split-screen";
+            SplitSpeaker2 = cfg.Bind(ss, "Player2Speaker", string.Empty, "Output device player two hears the match on; empty shares player one's.");
+            SplitSpeaker3 = cfg.Bind(ss, "Player3Speaker", string.Empty, "Output device player three hears the match on; empty shares player one's.");
+            SplitSpeaker4 = cfg.Bind(ss, "Player4Speaker", string.Empty, "Output device player four hears the match on; empty shares player one's.");
 
             SelfTestHideWindow = cfg.Bind("Self-test", "HideWindow", true,
                 "Keep the game window off screen while the self-test plays (it still renders and takes screenshots).");

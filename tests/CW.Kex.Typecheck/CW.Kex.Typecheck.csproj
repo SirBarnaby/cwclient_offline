@@ -14,5 +14,6 @@
   <ItemGroup>
     <Compile Include="../../src/CW.Kex/Fx/**/*.cs" Link="Fx/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/CW.Kex/KexConfig.cs" Link="KexConfig.cs" />
+    <Compile Include="../../src/CW.Kex/Audio/WaveOut.cs" Link="WaveOut.cs" />
   </ItemGroup>
 </Project>

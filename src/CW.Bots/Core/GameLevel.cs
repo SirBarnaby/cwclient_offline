@@ -95,7 +95,6 @@ namespace CW.Bots.Core
             // Armour: the line unlocks with level; some accounts lag one step behind, never ahead.
             int armour = lv < 5 ? 0 : lv < 15 ? 1 : lv < 30 ? 2 : lv < 45 ? 3 : lv < 60 ? 4 : 5;
             if (armour > 0 && armour < 4 && rng.Chance(0.25f)) armour--;
-            if (lv >= 55 && armour < 4) armour = 4;
             o.ArmourTier = armour;
 
             if (lv < 15) o.Weapon = WeaponTier.Stock;

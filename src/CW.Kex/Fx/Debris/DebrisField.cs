@@ -22,13 +22,13 @@ namespace CW.Kex.Fx.Debris
         private static float _nextTink;
 
         /// <summary>0 off, 1 low, 2 high (the "PhysX effects" setting).</summary>
-        private static int Level { get { return FxHost.InMatch ? Mathf.Clamp(KexConfig.PhysXEffects.Value, 0, 2) : 0; } }
+        private static int Wanted { get { return FxHost.InMatch ? Mathf.Clamp(KexConfig.PhysXEffects.Value, 0, 2) : 0; } }
 
         internal static int Alive { get { return _alive; } }
 
         internal static void Tick()
         {
-            int level = Level;
+            int level = Wanted;
             if (level != _level)
             {
                 _level = level;
@@ -199,7 +199,7 @@ namespace CW.Kex.Fx.Debris
             }
             if (_pool != null && _pool.Length == size) return;
             Shutdown();
-            _level = Level;
+            _level = Wanted;
             _pool = new Piece[size];
             for (int i = 0; i < size; i++) _pool[i] = Piece.Make(_layer, _chipMesh, _palette[0], _bounce);
             _next = 0;

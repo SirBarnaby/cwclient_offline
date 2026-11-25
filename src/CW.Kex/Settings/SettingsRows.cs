@@ -8,9 +8,10 @@ using UnityEngine;
 namespace CW.Kex.Settings
 {
     /// <summary>
-    /// Our switches inside the game's own Settings window, drawn with its widgets:
-    /// GAME tab - Source-style movement and view roll, under the existing check boxes;
-    /// VIDEO &amp; AUDIO tab - the second speaker, beside the volume sliders.
+    /// The way into the CW Kex settings page from the game's own Settings window: a CW KEX button
+    /// on the GAME tab (under its check boxes) and on the VIDEO &amp; AUDIO tab (beside the volume
+    /// sliders). Before the page existed, a few switches sat in those two spots; they are still
+    /// here and come back if the page cannot be drawn.
     /// </summary>
     [HarmonyPatch(typeof(SettingsGUI), "InterfaceGUI")]
     internal static class SettingsRows
@@ -26,7 +27,7 @@ namespace CW.Kex.Settings
         [HarmonyPostfix]
         private static void Postfix(SettingsGUI __instance)
         {
-            if (__instance.settingsState != SettingsState.GAME && __instance.settingsState != SettingsState.VIDEO_AUDIO)
+            if (KexSettingsPage.Open || (__instance.settingsState != SettingsState.GAME && __instance.settingsState != SettingsState.VIDEO_AUDIO))
             {
                 _speakerDrop = false;
                 return;
@@ -42,7 +43,14 @@ namespace CW.Kex.Settings
                 gui.color = new Color(1f, 1f, 1f, __instance.visibility);
                 gui.BeginGroup(new Rect(Screen.width / 2 - gui.Width / 2, Screen.height / 2 - gui.Height / 2, gui.Width, gui.Height), unfocused);
                 gui.BeginGroup(new Rect(50f, 40f, gui.games_bg.width, gui.games_bg.height), unfocused || nativeListOpen);
-                if (__instance.settingsState == SettingsState.GAME) DrawGameTab(gui);
+                bool game = __instance.settingsState == SettingsState.GAME;
+                if (!KexSettingsPage.Broken)
+                {
+                    Vector2 at = game ? new Vector2(110f, 418f) : new Vector2(485f, 440f);
+                    if (gui.Button(at, gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1], Text.KexSettingsButton, 15, "#adb0af").Clicked)
+                        KexSettingsPage.Open = true;
+                }
+                else if (game) DrawGameTab(gui);
                 else DrawAudioRows(gui);
                 gui.EndGroup();
                 gui.EndGroup();
@@ -62,7 +70,7 @@ namespace CW.Kex.Settings
         /// <summary>Right of the volume sliders: name, device list (opens upwards), menu sounds.</summary>
         private static void DrawAudioRows(MainGUI gui)
         {
-            RefreshDevices(gui);
+            RefreshDevices(gui, _speakerDrop, KexConfig.SecondSpeakerDevice.Value);
             gui.TextField(new Rect(480f, 410f, 200f, 50f), Text.SecondSpeaker, 16, LabelColor);
 
             bool menu = KexConfig.SecondSpeakerPlays.Value >= 1;
@@ -81,11 +89,17 @@ namespace CW.Kex.Settings
             }
         }
 
-        /// <summary>"Off", every output Windows lists, and the saved one if it is unplugged.</summary>
-        private static void RefreshDevices(MainGUI gui)
+        /// <summary>Device names as saved in the settings, in list order; the first, empty, is "off".</summary>
+        internal static string[] DeviceNames { get { return _speakerNames; } }
+
+        /// <summary>The same list as shown: shortened to fit the list's width.</summary>
+        internal static string[] DeviceItems { get { return _speakerItems; } }
+
+        /// <summary>"Off", every output Windows lists, and each saved one that is unplugged.</summary>
+        internal static void RefreshDevices(MainGUI gui, bool listOpen, params string[] saved)
         {
-            if (Time.realtimeSinceStartup < _nextDeviceList && !_speakerDrop) return;
-            if (_speakerDrop && _speakerItems.Length > 0) return; // keep the list still while it is open
+            if (Time.realtimeSinceStartup < _nextDeviceList && !listOpen) return;
+            if (listOpen && _speakerItems.Length > 0) return; // keep the list still while it is open
             _nextDeviceList = Time.realtimeSinceStartup + 2f;
 
             var names = new List<string> { string.Empty };
@@ -96,11 +110,11 @@ namespace CW.Kex.Settings
                 names.Add(n);
                 items.Add(KexWidgets.Fit(gui, n));
             }
-            string saved = KexConfig.SecondSpeakerDevice.Value;
-            if (!string.IsNullOrEmpty(saved) && !names.Contains(saved))
+            foreach (string one in saved)
             {
-                names.Add(saved);
-                items.Add(KexWidgets.Fit(gui, saved + " " + Text.SpeakerUnplugged));
+                if (string.IsNullOrEmpty(one) || names.Contains(one)) continue;
+                names.Add(one);
+                items.Add(KexWidgets.Fit(gui, one + " " + Text.SpeakerUnplugged));
             }
             _speakerNames = names.ToArray();
             _speakerItems = items.ToArray();

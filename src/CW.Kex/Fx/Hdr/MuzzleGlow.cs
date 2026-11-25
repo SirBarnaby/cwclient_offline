@@ -66,8 +66,11 @@ namespace CW.Kex.Fx.Hdr
             Sprite[pick] = sprite > 0f;
         }
 
-        /// <summary>Every frame while HDR runs: fades the lights and draws the glows.</summary>
-        internal static void Draw(Camera cam)
+        /// <summary>
+        /// Every frame while HDR runs: fades the lights and draws the glows, for <paramref name="cam"/>
+        /// alone or, with <paramref name="everyView"/>, for every camera on screen (split-screen).
+        /// </summary>
+        internal static void Draw(Camera cam, bool everyView)
         {
             if (_root == null) return;
             float now = Time.time;
@@ -107,7 +110,7 @@ namespace CW.Kex.Fx.Hdr
             _mesh.vertices = Vertices;
             _mesh.colors32 = Colors;
             _mesh.bounds = new Bounds(cam.transform.position, new Vector3(400f, 400f, 400f));
-            Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, cam);
+            Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, everyView ? null : cam);
         }
 
         private static void Ensure()
@@ -150,7 +153,7 @@ namespace CW.Kex.Fx.Hdr
         private static readonly Vector3[] Vertices = new Vector3[12];
         private static readonly Color32[] Colors = new Color32[12];
 
-        internal static void Draw(Camera cam)
+        internal static void Draw(Camera cam, bool everyView)
         {
             if (!KexConfig.HdrSunGlow.Value) return;
             Light sun = SceneLights.Main;
@@ -184,7 +187,7 @@ namespace CW.Kex.Fx.Hdr
             _mesh.vertices = Vertices;
             _mesh.colors32 = Colors;
             _mesh.bounds = new Bounds(cam.transform.position, Vector3.one * far * 3f);
-            Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, cam);
+            Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, everyView ? null : cam);
         }
     }
 

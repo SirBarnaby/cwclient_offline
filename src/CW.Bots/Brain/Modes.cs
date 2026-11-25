@@ -17,7 +17,7 @@ namespace CW.Bots.Brain
 
         private static bool _bound;
         private static MemberInfo _isGunGame, _mode, _levels, _sourceMovement, _weather;
-        private static MethodInfo _gunLevel;
+        private static MethodInfo _gunLevel, _splitListener;
 
         /// <summary>Fired with (playerId, oldLevel, newLevel) when CW.Kex reports a gun game level change.</summary>
         internal static event Action<int, int, int> GunLevelChanged;
@@ -81,6 +81,15 @@ namespace CW.Bots.Brain
             catch (TargetInvocationException) { return -1; }
         }
 
+        /// <summary>Tells CW Kex where a split-screen player listens from (for a speaker of their own); null when they leave.</summary>
+        internal static void SplitListener(int player, Transform ear)
+        {
+            Bind();
+            if (_splitListener == null) return;
+            try { _splitListener.Invoke(null, new object[] { player, ear }); }
+            catch (TargetInvocationException) { }
+        }
+
         /// <summary>Reads a static property or field (the sibling may expose either).</summary>
         private static T Read<T>(MemberInfo m)
         {
@@ -121,6 +130,7 @@ namespace CW.Bots.Brain
             _sourceMovement = Member(t, "SourceMovement");
             _weather = Member(t, "Weather");
             _gunLevel = t.GetMethod("GunLevel", F, null, new[] { typeof(int) }, null);
+            _splitListener = t.GetMethod("SplitListener", F, null, new[] { typeof(int), typeof(Transform) }, null);
 
             var ev = t.GetEvent("GunLevelChanged", F);
             if (ev != null && ev.EventHandlerType == typeof(Action<int, int, int>))

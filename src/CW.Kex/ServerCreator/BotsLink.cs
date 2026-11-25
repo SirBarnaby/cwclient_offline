@@ -97,6 +97,37 @@ namespace CW.Kex.ServerCreator
             if (field != null) field.SetValue(null, value);
         }
 
+        /// <summary>CW.Bots is installed.</summary>
+        internal static bool HasBots { get { return Api != null; } }
+
+        /// <summary>A CW.Bots setting read by name; <paramref name="fallback"/> without CW.Bots or the setting.</summary>
+        internal static T Get<T>(string name, T fallback)
+        {
+            try
+            {
+                Type api = Api;
+                if (api == null) return fallback;
+                var prop = AccessTools.Property(api, name);
+                object v = prop != null && prop.CanRead ? prop.GetValue(null, null) : null;
+                return v is T ? (T)v : fallback;
+            }
+            catch (Exception) { return fallback; }
+        }
+
+        /// <summary>Sets a CW.Bots setting that applies at once (split-screen and the like).</summary>
+        internal static void SetNow(string name, object value)
+        {
+            try
+            {
+                Type api = Api;
+                if (api != null) Set(api, name, value);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("CW.Bots setting " + name + ": " + e.Message);
+            }
+        }
+
         internal static void Console(string line)
         {
             try

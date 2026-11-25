@@ -108,5 +108,75 @@ namespace CW.Kex
         internal static string PlaysEvents => T("Streaks and XP", "Серии и опыт");
         internal static string PlaysEventsAndUi => T("Streaks, XP and menus", "Серии, опыт и меню");
         internal static string SpeakerUnplugged => T("(not connected)", "(не подключён)");
+
+        // The CW Kex settings page.
+        internal static string KexSettingsButton => "CW KEX";
+        internal static string KexSettingsTitle => T("CW KEX SETTINGS", "НАСТРОЙКИ CW KEX");
+        internal static string Back => T("BACK", "НАЗАД");
+        internal static string[] KexGroups => Ru
+            ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "РАЗДЕЛЁННЫЙ ЭКРАН" }
+            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR & PHYSX", "SPLIT-SCREEN" };
+        internal static string Seconds => T(" s", " с");
+        internal static string Minutes => T(" min", " мин");
+        internal static string Volume => T("Volume", "Громкость");
+        internal static string[] LowMediumHigh => Ru ? new[] { "Низко", "Средне", "Высоко" } : new[] { "Low", "Medium", "High" };
+        internal static string[] OffLowHigh => Ru ? new[] { "Выкл.", "Низко", "Высоко" } : new[] { "Off", "Low", "High" };
+
+        internal static string GroundStick => T("Stay on the ground going downhill", "Не отрываться от земли на спуске");
+        internal static string SmoothCrouch => T("Crouch and stand smoothly", "Плавно приседать и вставать");
+        internal static string CrouchTime => T("Crouch time", "Время приседания");
+        internal static string MovementNote => T("Movement applies to everyone in a match you host.", "Передвижение действует на всех в матче, который вы создали.");
+
+        internal static string KnifeSteals => T("A knife kill steals a level", "Убийство ножом крадёт уровень");
+        internal static string SuicideDemotes => T("Dying by your own hand costs a level", "Самоубийство отнимает уровень");
+        internal static string TimeLimit => T("Time limit", "Лимит времени");
+        internal static string GunGameNote => T("These apply to the next gun game you create. The path of guns is picked in Create game.",
+                                                "Действует со следующей созданной гонки вооружений. Путь оружия выбирается при создании игры.");
+
+        internal static string SecondSpeakerHeader => T("SECOND SPEAKER", "ВТОРОЙ ДИНАМИК");
+        internal static string SteamAudioHeader => "STEAM AUDIO";
+        internal static string SteamAudio => T("Steam Audio reverb", "Реверберация Steam Audio");
+        internal static string ReverbAmount => T("Reverb", "Реверберация");
+        internal static string GunfireRing => T("Gunfire indoors", "Выстрелы в помещении");
+        internal static string TraceMap => T("Trace the map for the reverb", "Трассировать карту для реверберации");
+        internal static string Muffle => T("Muffle sounds behind walls", "Глушить звуки за стенами");
+
+        internal static string RainDetail => T("Rain detail", "Детализация дождя");
+        internal static string RainOnLens => T("Raindrops on the screen", "Капли на экране");
+        internal static string WetSurfaces => T("Wet surfaces", "Мокрые поверхности");
+        internal static string WeatherVolume => T("Rain and thunder", "Дождь и гром");
+        internal static string WeatherNote => T("The weather itself is picked in Create game: clear, rain or storm.", "Сама погода выбирается при создании игры: ясно, дождь или гроза.");
+
+        internal static string Hdr => T("HDR rendering", "HDR-рендеринг");
+        internal static string HdrSun => T("Sun brightness", "Яркость солнца");
+        internal static string HdrEye => T("Eyes adapt to light and dark", "Глаза привыкают к свету и темноте");
+        internal static string HdrExposure => T("Exposure", "Экспозиция");
+        internal static string HdrBloom => T("Bloom", "Свечение");
+        internal static string HdrMuzzle => T("Gunfire lights the world", "Выстрелы освещают мир");
+        internal static string HdrSunGlow => T("Sun glow", "Сияние солнца");
+        internal static string PhysX => T("PhysX effects", "Эффекты PhysX");
+        internal static string PhysXCasings => T("Shell casings", "Гильзы");
+
+        internal static string SplitPlayers => T("Players on this PC", "Игроков на этом ПК");
+        internal static string[] SplitPlayerNames => Ru
+            ? new[] { "Один", "Игрок 2", "Игрок 3", "Игрок 4" }
+            : new[] { "Just me", "Player 2", "Player 3", "Player 4" };
+        internal static string SplitStacked => T("Two players: one above the other", "Два игрока: один над другим");
+        internal static string SplitStickSpeed => T("Stick turn speed", "Скорость поворота стика");
+        internal static string SplitAimAssist => T("Slow the turn on an enemy", "Замедлять поворот на враге");
+        internal static string SplitInvertY => T("Invert look up and down", "Инвертировать взгляд по вертикали");
+        internal static string SplitSpeakers => T("A SPEAKER FOR EACH PLAYER", "ДИНАМИК ДЛЯ КАЖДОГО ИГРОКА");
+        internal static string SameAsPlayerOne => T("With player one", "Как у игрока 1");
+        internal static string SplitNeedsBots => T("Split-screen needs the CW.Bots plugin: the extra players take over soldiers in the lobby.",
+                                                   "Для разделённого экрана нужен плагин CW.Bots: дополнительные игроки берут бойцов из лобби.");
+
+        /// <summary>Which gamepads are plugged in ("1100" is pads one and two), and who uses them.</summary>
+        internal static string SplitNote(string pads)
+        {
+            int count = 0;
+            foreach (char c in pads) if (c == '1') count++;
+            return T("Player one keeps keyboard and mouse; players two to four take gamepads one to three. Gamepads connected: " + count + ".",
+                     "Игрок 1 играет на клавиатуре и мыши; игроки 2-4 берут геймпады 1-3. Подключено геймпадов: " + count + ".");
+        }
     }
 }

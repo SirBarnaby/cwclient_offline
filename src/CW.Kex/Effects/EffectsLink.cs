@@ -58,13 +58,22 @@ namespace CW.Kex.Effects
         {
             private static FieldInfo _holder;
 
-            private static IEnumerable<MethodBase> TargetMethods()
+            private static MethodInfo _flash;
+
+            /// <summary>Without the method there is nothing to patch, and that is not an error for the rest of the plugin.</summary>
+            private static bool Prepare()
             {
                 Type weapon = AccessTools.TypeByName("ClientWeapon");
                 _holder = weapon != null ? AccessTools.Field(weapon, "BulletHolder") : null;
-                MethodInfo flash = weapon != null ? AccessTools.Method(weapon, "SpawnMuzzleFlash") : null;
-                if (flash != null && _holder != null) yield return flash;
-                else Plugin.Log.LogWarning("effects: the muzzle flash method was not found; gunfire effects are off");
+                _flash = weapon != null ? AccessTools.Method(weapon, "SpawnMuzzleFlash") : null;
+                if (_flash != null && _holder != null) return true;
+                Plugin.Log.LogWarning("effects: the muzzle flash method was not found; gunfire effects are off");
+                return false;
+            }
+
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return _flash;
             }
 
             private static void Postfix(object __instance)
@@ -98,6 +107,7 @@ namespace CW.Kex.Effects
             {
                 if (__result == null || pos == Vector3.zero || !FxHost.InMatch) return;
                 Fx.Audio.Occlusion.OnPlayed(__result);
+                Fx.Split.PlayerSpeakers.OnPlayed(__result);
             }
         }
     }

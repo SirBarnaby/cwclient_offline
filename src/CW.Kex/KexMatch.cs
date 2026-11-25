@@ -48,6 +48,13 @@ namespace CW.Kex
         /// <summary>Weather the host picked for this match: "clear", "rain" or "storm".</summary>
         public static string Weather => KexConfig.Weather.Value;
 
+        /// <summary>
+        /// Split-screen (CW.Bots) says where player <paramref name="player"/> (2 to 4) looks and listens from
+        /// (the transform of that player's camera), so the player's own speaker can be mixed for that spot
+        /// and rain and HDR reach that view too; null when the player leaves.
+        /// </summary>
+        public static void SplitListener(int player, UnityEngine.Transform ear) { Fx.FxHost.SetExtraView(player, ear); }
+
         /// <summary>The player's gun level, 0 to 31; -1 outside gun game.</summary>
         public static int GunLevel(int playerId) { return GunGameServer.LevelOf(playerId); }
 

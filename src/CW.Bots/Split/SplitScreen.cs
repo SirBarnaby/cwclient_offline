@@ -217,7 +217,6 @@ namespace CW.Bots.Split
         internal string Weapon, KillText, KilledBy;
         internal float HurtAt = -9f, KillAt = -9f, DiedAt = -9f;
 
-        private Pad _before;
         private bool _crouch, _snapped;
         private float _rimTime, _assist = 1f, _nextAssist, _back = 2.3f, _pivotY;
         private int _mainSeen;
@@ -236,7 +235,11 @@ namespace CW.Bots.Split
         internal void Leave()
         {
             Agent = null;
-            if (View != null) UnityEngine.Object.Destroy(View.gameObject);
+            if (View != null)
+            {
+                Brain.Modes.SplitListener(Number, null);
+                UnityEngine.Object.Destroy(View.gameObject);
+            }
             View = null;
         }
 
@@ -252,7 +255,7 @@ namespace CW.Bots.Split
         internal int Drive(BotAgent a, BotDirector dir, float dt, WeaponView weapon)
         {
             if (!_snapped) Snap(a.Yaw);
-            _before = In;
+            Pad before = In;
             In = XPad.Read(Number - 2);
             Clips = weapon.Clips;
             Bag = weapon.Bag;
@@ -278,16 +281,16 @@ namespace CW.Bots.Split
 
             int buttons = Btn.Move(In.LY, In.LX);
             WantsWalk = buttons != 0 && Mathf.Sqrt(In.LX * In.LX + In.LY * In.LY) < 0.55f;
-            if (In.Pressed(Pad.B, _before) || In.Pressed(Pad.RStick, _before)) _crouch = !_crouch;
+            if (In.Pressed(Pad.B, before) || In.Pressed(Pad.RStick, before)) _crouch = !_crouch;
             if (In.Held(Pad.A)) { buttons |= Btn.Jump; _crouch = false; }
             if (_crouch) buttons |= Btn.Sit;
             if (In.RT > 0.3f) buttons |= Btn.Fire;
             if (In.Held(Pad.X)) buttons |= Btn.Reload;
             if (In.Held(Pad.RB)) buttons |= Btn.Grenade;
-            if (In.Pressed(Pad.LB, _before)) buttons |= Btn.Knife;
-            if (In.Pressed(Pad.Y, _before)) buttons |= weapon.IsPistol || weapon.IsKnife ? Btn.Primary : Btn.Secondary;
+            if (In.Pressed(Pad.LB, before)) buttons |= Btn.Knife;
+            if (In.Pressed(Pad.Y, before)) buttons |= weapon.IsPistol || weapon.IsKnife ? Btn.Primary : Btn.Secondary;
             if (In.Held(Pad.DDown)) buttons |= Btn.Interaction;
-            if (In.Pressed(Pad.DUp, _before)) buttons |= Btn.Auto;
+            if (In.Pressed(Pad.DUp, before)) buttons |= Btn.Auto;
             return buttons;
         }
 
@@ -338,6 +341,7 @@ namespace CW.Bots.Split
                 View = go.AddComponent<Camera>();
                 go.AddComponent<SeatCamera>().Number = Number;
                 _mainSeen = 0;
+                Brain.Modes.SplitListener(Number, go.transform);
             }
             // Same picture settings as player one's camera: what it draws, how far, the sky behind it.
             if (main != null && main.GetInstanceID() != _mainSeen && !main.name.StartsWith(SplitScreen.ViewName, StringComparison.Ordinal))

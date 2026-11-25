@@ -549,7 +549,6 @@ namespace CW.Bots
         private void LookAround(BotDirector dir, float now, bool moving, Vector3 lookAhead)
         {
             var aim = Brain.Aim;
-            var s = Brain.Skill;
             float urgency = 0.35f;
             Vector3 heard;
             Vector3 point;

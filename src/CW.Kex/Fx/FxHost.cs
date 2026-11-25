@@ -26,6 +26,25 @@ namespace CW.Kex.Fx
         /// <summary>World layers a ray should stop at: everything but triggers and "ignore raycast".</summary>
         internal static int SolidMask { get; private set; }
 
+        /// <summary>
+        /// The views of split-screen players two to four (null where there is none). Rain, drops on
+        /// the lens and HDR are given to each of them as well as to the player's own view.
+        /// </summary>
+        internal static readonly Camera[] ExtraViews = new Camera[3];
+
+        internal static bool HasExtraViews
+        {
+            get { return ExtraViews[0] != null || ExtraViews[1] != null || ExtraViews[2] != null; }
+        }
+
+        /// <summary>Split-screen says where player <paramref name="player"/> (2 to 4) looks and listens from; null when they leave.</summary>
+        internal static void SetExtraView(int player, Transform at)
+        {
+            if (player < 2 || player > 4) return;
+            ExtraViews[player - 2] = at != null ? at.GetComponent<Camera>() : null;
+            Split.PlayerSpeakers.SetListener(player, at);
+        }
+
         internal static event Action<string> Problem;
 
         private static bool _maskBuilt;
@@ -47,6 +66,7 @@ namespace CW.Kex.Fx
             Run("HDR", Hdr.HdrPipeline.Tick);
             Run("debris", Debris.DebrisField.Tick);
             Run("sun", SceneLights.Tick);
+            Run("player speakers", Split.PlayerSpeakers.Tick);
         }
 
         /// <summary>
@@ -111,6 +131,7 @@ namespace CW.Kex.Fx
             Run("HDR", Hdr.HdrPipeline.Shutdown);
             Run("debris", Debris.DebrisField.Shutdown);
             Run("sun", SceneLights.Restore);
+            Run("player speakers", Split.PlayerSpeakers.Shutdown);
         }
 
         private static readonly System.Collections.Generic.Dictionary<string, int> Failures = new System.Collections.Generic.Dictionary<string, int>();
