@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles CW.Kex's effects (src/CW.Kex/Fx) without the game: against a stand-in UnityEngine.dll
+    and BepInEx only. Nothing under Fx may use a game type, and this build is what holds that line.
+    It makes no plugin; it only has to compile.
+      dotnet build tests/CW.Kex.Typecheck -p:GameDir=<folder with a stand-in Unity> -p:DefineConstants=TYPECHECK
+  -->
+  <PropertyGroup>
+    <AssemblyName>CW.Kex.Typecheck</AssemblyName>
+    <RootNamespace>CW.Kex</RootNamespace>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/CW.Kex/Fx/**/*.cs" Link="Fx/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/CW.Kex/KexConfig.cs" Link="KexConfig.cs" />
+  </ItemGroup>
+</Project>

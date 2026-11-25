@@ -44,8 +44,16 @@ namespace CW.Kex.GunGame
     {
         internal const int Levels = 32;
 
+        /// <summary>The path a new install starts on.</summary>
+        internal const string DefaultId = "easy_to_hard";
+
         internal static readonly GunPath[] All =
         {
+            // Order from tools/gun_ease.py: time for an average player to get one kill, easiest first.
+            new GunPath(DefaultId, "Easy to Hard", "От простого к сложному",
+                "Every gun is harder to get a kill with than the one before: machine guns and assault rifles, then SMGs, marksman rifles and pistols. Bolt-action rifles are last.",
+                "Каждый ствол сложнее предыдущего: пулемёты и автоматы, затем ПП, марксманские винтовки и пистолеты. В конце - болтовые винтовки.",
+                new[] { 80, 75, 76, 34, 70, 66, 68, 18, 90, 4, 49, 71, 53, 86, 63, 11, 5, 43, 61, 78, 2, 3, 42, 67, 1, 69, 50, 60, 13, 14, 99, 21 }),
             new GunPath("arms_race", "Arms Race", "Гонка вооружений",
                 "SMGs, then assault rifles, shotguns, sniper rifles and machine guns. The pistols come last: finish with the Desert Eagle.",
                 "Пистолеты-пулемёты, затем автоматы, дробовики, снайперки и пулемёты. Пистолеты в конце: финиш с Desert Eagle.",

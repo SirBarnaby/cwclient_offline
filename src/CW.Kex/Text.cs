@@ -35,6 +35,21 @@ namespace CW.Kex
         internal static string GunGame => T("Gun Game", "Гонка вооружений");
         internal static string GunGameUpper => T("GUN GAME", "ГОНКА ВООРУЖЕНИЙ");
         internal static string Level => T("Level", "Уровень");
+        internal static string Kills => T("Kills", "Убийств");
+        internal static string TwoKills => T("Two kills per gun", "Два убийства на ствол");
+        internal static string TwoKillsDescription => T("Each gun needs two kills; the last gun and a knife kill need one.",
+                                                        "На каждый ствол нужно два убийства; на последний ствол и удар ножом - одно.");
+        internal static string Weather => T("Weather", "Погода");
+        internal static string Accounts => T("Accounts", "Аккаунты");
+
+        internal static readonly string[] WeatherIds = { "clear", "rain", "storm" };
+        internal static string[] WeatherNames => Ru ? new[] { "Ясно", "Дождь", "Гроза" } : new[] { "Clear", "Rain", "Storm" };
+
+        /// <summary>Bot account levels, in the order CW.Bots lists them.</summary>
+        internal static readonly string[] AccountIds = { "mixed", "low", "mid", "high", "max" };
+        internal static string[] AccountNames => Ru
+            ? new[] { "Разные", "Новички", "Средние", "Высокие", "Максимум" }
+            : new[] { "Mixed", "New accounts", "Mid levels", "High levels", "Maxed out" };
         internal static string Next => T("Next", "Далее");
         internal static string FinalGun => T("Final gun", "Последнее оружие");
         internal static string LevelUp => T("LEVEL UP", "НОВЫЙ УРОВЕНЬ");

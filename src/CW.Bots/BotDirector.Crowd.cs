@@ -229,22 +229,24 @@ namespace CW.Bots
             UnstickSpectators(now);
             ProbeRespawns(now);
 
+            // Split-screen players each need a body on top of the bots asked for.
+            int target = Mathf.Min(30, Wanted + Split.SplitScreen.SeatsWanted);
             int active = _bodies.Count - _leaving.Count;
-            if (active < Wanted && now >= _nextTopUp)
+            if (active < target && now >= _nextTopUp)
             {
-                int add = Mathf.Min(Wanted - active, 4);
+                int add = Mathf.Min(target - active, 4);
                 Refl.AddBot(add);
                 // People trickle in: a burst at the start, then one at a time.
                 _nextTopUp = now + (active == 0 ? 2f : (float)(1.5 + _rng.NextDouble() * 4.0));
             }
-            else if (active > Wanted && now >= _nextTrim)
+            else if (active > target && now >= _nextTrim)
             {
                 var a = PickLeaver();
-                if (a != null) Leave(a, Wanted == 0 ? null : "leave", Wanted == 0 ? 0.3f : (float)(1.5 + _rng.NextDouble() * 2.5));
-                _nextTrim = now + (Wanted == 0 ? 0.25f : (float)(1.2 + _rng.NextDouble() * 2.0));
+                if (a != null) Leave(a, target == 0 ? null : "leave", target == 0 ? 0.3f : (float)(1.5 + _rng.NextDouble() * 2.5));
+                _nextTrim = now + (target == 0 ? 0.25f : (float)(1.2 + _rng.NextDouble() * 2.0));
             }
 
-            if (_bodies.Count == 0 && _brains.Count == 0 && Wanted == 0 && _lobbyPlanned) ForgetLobbyPlan();
+            if (_bodies.Count == 0 && _brains.Count == 0 && target == 0 && _lobbyPlanned) ForgetLobbyPlan();
             Greetings(now);
         }
 
@@ -254,7 +256,7 @@ namespace CW.Bots
             float best = float.MinValue;
             foreach (var a in _agents.Values)
             {
-                if (a.QuitScheduled) continue;
+                if (a.QuitScheduled || a.Seat != 0) continue;
                 float score = (float)_rng.NextDouble() - (a.Eyes.Noticed ? 2f : 0f);
                 if (score > best) { best = score; pick = a; }
             }
@@ -274,7 +276,7 @@ namespace CW.Bots
 
         internal void RageQuit(BotAgent a)
         {
-            if (a == null || a.QuitScheduled || !Plugin.Antics.Value) return;
+            if (a == null || a.QuitScheduled || a.Seat != 0 || !Plugin.Antics.Value) return;
             Plugin.Log.LogInfo(a.Brain.Name + " rage quits");
             Telemetry.RageQuits++;
             Leave(a, "rage_quit", 2.5f + (float)_rng.NextDouble() * 3f);
@@ -519,7 +521,7 @@ namespace CW.Bots
             int swaps = 0;
             foreach (var a in new List<BotAgent>(_agents.Values))
             {
-                if (a.Brain == null || a.QuitScheduled) continue;
+                if (a.Brain == null || a.QuitScheduled || a.Seat != 0) continue;
                 bool fits = Mixed || a.Brain.P.Tier == SkillTier;
                 if (!fits) { Leave(a, "leave", 1f + swaps * 2.5f); swaps++; }
             }

@@ -99,6 +99,55 @@ namespace CW.Bots
             set { Plugin.Antics.Value = value; }
         }
 
+        /// <summary>People playing on this PC, 1 to 4 (split-screen). Applies at once; each extra player takes a gamepad and a body.</summary>
+        public static int SplitPlayers
+        {
+            get { return Plugin.SplitPlayers.Value; }
+            set { Plugin.SplitPlayers.Value = UnityEngine.Mathf.Clamp(value, 1, 4); }
+        }
+
+        /// <summary>Two players: one above the other instead of side by side.</summary>
+        public static bool SplitStacked
+        {
+            get { return Plugin.SplitStacked.Value; }
+            set { Plugin.SplitStacked.Value = value; }
+        }
+
+        /// <summary>Right stick turn speed for split-screen players, 0.3 to 3.</summary>
+        public static float SplitStickSpeed
+        {
+            get { return Plugin.SplitStickSpeed.Value; }
+            set { Plugin.SplitStickSpeed.Value = UnityEngine.Mathf.Clamp(value, 0.3f, 3f); }
+        }
+
+        /// <summary>Split-screen players' view turns slower on a visible enemy.</summary>
+        public static bool SplitAimAssist
+        {
+            get { return Plugin.SplitAimAssist.Value; }
+            set { Plugin.SplitAimAssist.Value = value; }
+        }
+
+        /// <summary>Split-screen players look down when the stick goes up.</summary>
+        public static bool SplitInvertY
+        {
+            get { return Plugin.SplitInvertY.Value; }
+            set { Plugin.SplitInvertY.Value = value; }
+        }
+
+        /// <summary>Views on screen right now: 1 without split-screen.</summary>
+        public static int SplitViews { get { return Split.SplitScreen.Views; } }
+
+        /// <summary>Which gamepads are connected, as "1001" style text for pads one to four.</summary>
+        public static string Gamepads
+        {
+            get
+            {
+                var s = new char[4];
+                for (int i = 0; i < 4; i++) s[i] = Split.XPad.Read(i).Connected ? '1' : '0';
+                return new string(s);
+            }
+        }
+
         /// <summary>Apply the staged Count, Difficulty and Mixed now. Safe to call before a match is hosted.</summary>
         public static void Apply()
         {

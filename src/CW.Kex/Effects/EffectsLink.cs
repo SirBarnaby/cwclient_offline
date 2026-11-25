@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using CW.Kex.Fx;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CW.Kex.Effects
+{
+    /// <summary>
+    /// Tells the effects under Fx what the game is doing: whether a match is on screen, which arms
+    /// are the player's, when a gun fires and when a positioned sound starts. The effects themselves
+    /// never touch a game type; everything that does is here. Nothing in this file reads a
+    /// tamper-checked getter or patches a method that does.
+    /// </summary>
+    internal static class EffectsLink
+    {
+        private static Transform _arms;
+        private static int _armsFrame = -1000;
+
+        /// <summary>Every frame from the runner.</summary>
+        internal static void Tick()
+        {
+            bool inMatch = false;
+            bool hosting = false;
+            try
+            {
+                inMatch = Main.IsGameLoaded && Peer.ClientGame != null && SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked;
+                hosting = inMatch && Peer.IsHost;
+            }
+            catch (Exception) { inMatch = false; }
+
+            // Weather is the host's choice, made in the create game window.
+            Fx.Weather.WeatherDirector.Wanted = hosting ? KexConfig.Weather.Value : "clear";
+            Transform arms = Time.frameCount - _armsFrame < 30 ? _arms : null;
+            FxHost.Tick(inMatch, Camera.main, arms);
+        }
+
+        /// <summary>The local player's arms, seen every frame the first-person rig updates.</summary>
+        [HarmonyPatch(typeof(ClientMoveController), "CallLateUpdate")]
+        internal static class ArmsPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(ClientMoveController __instance)
+            {
+                if (__instance.armsRoot == null) return;
+                _arms = __instance.armsRoot;
+                _armsFrame = Time.frameCount;
+            }
+        }
+
+        /// <summary>
+        /// Every shot any gun on screen fires shows a muzzle flash, so that is the one place to hear
+        /// about gunfire: the player's own first-person gun and everyone else's third-person copy.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class GunshotPatch
+        {
+            private static FieldInfo _holder;
+
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                Type weapon = AccessTools.TypeByName("ClientWeapon");
+                _holder = weapon != null ? AccessTools.Field(weapon, "BulletHolder") : null;
+                MethodInfo flash = weapon != null ? AccessTools.Method(weapon, "SpawnMuzzleFlash") : null;
+                if (flash != null && _holder != null) yield return flash;
+                else Plugin.Log.LogWarning("effects: the muzzle flash method was not found; gunfire effects are off");
+            }
+
+            private static void Postfix(object __instance)
+            {
+                if (!FxHost.InMatch) return;
+                try
+                {
+                    var muzzle = _holder.GetValue(__instance) as Transform;
+                    if (muzzle == null) return;
+                    Camera view = FxHost.View;
+                    bool own = _arms != null && Time.frameCount - _armsFrame < 30 && muzzle.IsChildOf(_arms);
+                    // The player's own bullets leave along the line of sight; other guns along their barrel.
+                    Vector3 forward = own && view != null ? view.transform.forward : muzzle.forward;
+                    FxHost.OnGunshot(muzzle.position, forward, own);
+                }
+                catch (Exception e)
+                {
+                    if (!_said) { _said = true; Plugin.Log.LogWarning("effects: gunshot hook: " + e.Message); }
+                }
+            }
+
+            private static bool _said;
+        }
+
+        /// <summary>A sound placed in the world starts: judge at once whether a wall is in the way.</summary>
+        [HarmonyPatch(typeof(global::Audio), "Play", new[] { typeof(Vector3), typeof(AudioClip), typeof(float), typeof(float) })]
+        internal static class PlacedSoundPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(Vector3 pos, AudioSource __result)
+            {
+                if (__result == null || pos == Vector3.zero || !FxHost.InMatch) return;
+                Fx.Audio.Occlusion.OnPlayed(__result);
+            }
+        }
+    }
+}

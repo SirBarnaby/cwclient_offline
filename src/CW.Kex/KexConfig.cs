@@ -19,11 +19,15 @@ namespace CW.Kex
         internal static ConfigEntry<bool> BotMixed;
         internal static ConfigEntry<bool> BotChat;
         internal static ConfigEntry<bool> BotAntics;
+        internal static ConfigEntry<string> BotGameLevel;
+        internal static ConfigEntry<string> Weather;
+        private static ConfigEntry<int> _defaultsVersion;
 
         // Gun game rules.
         internal static ConfigEntry<bool> GunKnifeSteals;
         internal static ConfigEntry<bool> GunSuicideDemotes;
         internal static ConfigEntry<int> GunTimeLimitMinutes;
+        internal static ConfigEntry<bool> GunTwoKills;
 
         // Movement (Settings > Game).
         internal static ConfigEntry<bool> SourceMovement;
@@ -36,11 +40,38 @@ namespace CW.Kex
         internal static ConfigEntry<float> Friction;
         internal static ConfigEntry<float> StopSpeed;
         internal static ConfigEntry<float> MaxAirSpeedMultiplier;
+        internal static ConfigEntry<bool> GroundStick;
+        internal static ConfigEntry<float> StickHeight;
+        internal static ConfigEntry<bool> SmoothCrouch;
+        internal static ConfigEntry<float> CrouchTime;
 
         // Second speaker (Settings > Video & Audio).
         internal static ConfigEntry<string> SecondSpeakerDevice;
         internal static ConfigEntry<int> SecondSpeakerPlays;
         internal static ConfigEntry<float> SecondSpeakerVolume;
+
+        // Sound (Settings > CW Kex > Sound).
+        internal static ConfigEntry<bool> SteamAudio;
+        internal static ConfigEntry<float> ReverbAmount;
+        internal static ConfigEntry<float> GunfireRing;
+        internal static ConfigEntry<bool> ReverbTrace;
+        internal static ConfigEntry<int> ReverbRays;
+        internal static ConfigEntry<bool> MuffleBehindWalls;
+
+        // Weather, HDR and PhysX effects (Settings > CW Kex > Graphics).
+        internal static ConfigEntry<int> RainQuality;
+        internal static ConfigEntry<bool> ScreenDrops;
+        internal static ConfigEntry<bool> WetSurfaces;
+        internal static ConfigEntry<float> WeatherVolume;
+        internal static ConfigEntry<bool> Hdr;
+        internal static ConfigEntry<float> HdrSun;
+        internal static ConfigEntry<bool> HdrEyeAdaptation;
+        internal static ConfigEntry<float> HdrExposure;
+        internal static ConfigEntry<float> HdrBloom;
+        internal static ConfigEntry<bool> HdrMuzzleFlash;
+        internal static ConfigEntry<bool> HdrSunGlow;
+        internal static ConfigEntry<int> PhysXEffects;
+        internal static ConfigEntry<bool> PhysXCasings;
 
         // Unattended test runs.
         internal static ConfigEntry<bool> SelfTestHideWindow;
@@ -52,7 +83,7 @@ namespace CW.Kex
             ServerName = cfg.Bind(sc, "Name", string.Empty, "Server name; empty uses \"<nick>'s game\".");
             Map = cfg.Bind(sc, "Map", 0, "Map index (Globals.maps).");
             Mode = cfg.Bind(sc, "Mode", 0, "0 Deathmatch, 1 Team Elimination, 2 Target Designation, 3 Tactical Conquest, 100 Gun Game.");
-            GunPreset = cfg.Bind(sc, "GunGamePath", "arms_race", "Gun game path id.");
+            GunPreset = cfg.Bind(sc, "GunGamePath", GunGame.GunPaths.DefaultId, "Gun game path id.");
             MaxPlayers = cfg.Bind(sc, "MaxPlayers", 16, "Player slots, bots included (2-30).");
             Realism = cfg.Bind(sc, "Realism", false, "Hardcore rules: no radar or hit markers, skills off, real damage, broken legs.");
             BotCount = cfg.Bind(sc, "BotCount", 8, "Bots added when the match starts (0-29).");
@@ -60,11 +91,15 @@ namespace CW.Kex
             BotMixed = cfg.Bind(sc, "BotMixed", false, "Mix difficulties around the chosen one.");
             BotChat = cfg.Bind(sc, "BotChat", true, "Bots chat and use the radio.");
             BotAntics = cfg.Bind(sc, "BotAntics", true, "Bots sometimes rage, troll or tilt like people do.");
+            BotGameLevel = cfg.Bind(sc, "BotAccounts", "mixed", "How far along the bots' accounts are: mixed, low, mid, high or max (guns, skills, armour; not how well they play).");
+            Weather = cfg.Bind(sc, "Weather", "clear", "Weather for the hosted match: clear, rain or storm.");
+            _defaultsVersion = cfg.Bind(sc, "DefaultsVersion", 0, "Internal: which round of new defaults has been applied to this file.");
 
             const string gg = "Gun game";
             GunKnifeSteals = cfg.Bind(gg, "KnifeStealsLevel", true, "A knife kill moves you up a level and the victim down one.");
             GunSuicideDemotes = cfg.Bind(gg, "SuicideLosesLevel", true, "Dying by your own hand or a fall costs a level.");
             GunTimeLimitMinutes = cfg.Bind(gg, "TimeLimitMinutes", 20, "Match time limit; the highest level wins when it runs out.");
+            GunTwoKills = cfg.Bind(gg, "TwoKillsPerGun", false, "Two kills with each gun before the next one (the last gun still needs only one).");
 
             const string mv = "Movement";
             SourceMovement = cfg.Bind(mv, "SourceStyle", true, "Source/GoldSource-style acceleration, friction and air strafing.");
@@ -77,14 +112,48 @@ namespace CW.Kex
             Friction = cfg.Bind(mv, "Friction", 5f, "Ground friction (sv_friction).");
             StopSpeed = cfg.Bind(mv, "StopSpeed", 0.35f, "Below this fraction of run speed friction acts as if at it (sv_stopspeed).");
             MaxAirSpeedMultiplier = cfg.Bind(mv, "MaxAirSpeed", 1.35f, "Air strafing can build speed up to this multiple of run speed.");
+            GroundStick = cfg.Bind(mv, "StickToGround", true, "Walking down a slope or a step keeps your feet on it instead of floating off (Source's stay-on-ground).");
+            StickHeight = cfg.Bind(mv, "StickHeight", 0.3f, "How far down, in metres, the stick reaches (Source: 18 units, about 0.34 m).");
+            SmoothCrouch = cfg.Bind(mv, "SmoothCrouch", true, "The view glides down and up when you crouch and stand instead of jumping.");
+            CrouchTime = cfg.Bind(mv, "CrouchTime", 0.2f, "Seconds the view takes to go between standing and crouching.");
 
             const string sp = "Second speaker";
             SecondSpeakerDevice = cfg.Bind(sp, "Device", string.Empty, "Output device name; empty is off.");
             SecondSpeakerPlays = cfg.Bind(sp, "Plays", 1, "0 kill streaks and XP, 1 also menu and UI sounds.");
             SecondSpeakerVolume = cfg.Bind(sp, "Volume", 1f, "0-1, on top of the game's sound volume.");
 
+            const string au = "Sound";
+            SteamAudio = cfg.Bind(au, "SteamAudio", false, "Steam Audio reverb: rooms ring the way their size and walls say, and gunfire indoors rings hard. Needs phonon.dll beside the plugin.");
+            ReverbAmount = cfg.Bind(au, "ReverbAmount", 1f, "How loud the reverb is (0-2).");
+            GunfireRing = cfg.Bind(au, "GunfireRing", 0.8f, "Extra ring on gunfire and explosions indoors (0-1).");
+            ReverbTrace = cfg.Bind(au, "TraceMap", true, "Steam Audio traces the map's own geometry for the reverb time; off uses the quick room estimate only.");
+            ReverbRays = cfg.Bind(au, "TraceRays", 2048, "Rays per trace (512-4096). More is steadier and costs more of one background core.");
+            MuffleBehindWalls = cfg.Bind(au, "MuffleBehindWalls", true, "With Steam Audio on, sounds with a wall between you and them lose their highs.");
+
+            const string gr = "Graphics";
+            RainQuality = cfg.Bind(gr, "RainQuality", 2, "0 low, 1 medium, 2 high: how many drops and splashes rain draws.");
+            ScreenDrops = cfg.Bind(gr, "RainOnLens", true, "Raindrops land on the screen, run and bend the picture behind them.");
+            WetSurfaces = cfg.Bind(gr, "WetSurfaces", true, "Rain darkens the map and makes it shine.");
+            WeatherVolume = cfg.Bind(gr, "WeatherVolume", 0.7f, "Rain and thunder volume (0-1).");
+            Hdr = cfg.Bind(gr, "Hdr", false, "HDR rendering: brighter-than-white light, a filmic tone curve and bloom.");
+            HdrSun = cfg.Bind(gr, "HdrSun", 1.6f, "Sun brightness with HDR on (1-2.5).");
+            HdrEyeAdaptation = cfg.Bind(gr, "HdrEyeAdaptation", true, "Exposure follows what you look at, like eyes getting used to light and dark.");
+            HdrExposure = cfg.Bind(gr, "HdrExposure", 1f, "Overall exposure (0.5-2).");
+            HdrBloom = cfg.Bind(gr, "HdrBloom", 0.6f, "Glow around very bright things (0-1.5).");
+            HdrMuzzleFlash = cfg.Bind(gr, "HdrMuzzleFlash", true, "Gunfire and explosions light the world around them and glow.");
+            HdrSunGlow = cfg.Bind(gr, "HdrSunGlow", true, "The sun glows in the sky and hides behind buildings.");
+            PhysXEffects = cfg.Bind(gr, "PhysXEffects", 0, "PhysX effects: 0 off, 1 low, 2 high. Chips from bullet hits, bouncing brass, rubble from explosions.");
+            PhysXCasings = cfg.Bind(gr, "PhysXCasings", true, "Empty cases drop from the gun and ring on the floor.");
+
             SelfTestHideWindow = cfg.Bind("Self-test", "HideWindow", true,
                 "Keep the game window off screen while the self-test plays (it still renders and takes screenshots).");
+
+            // New defaults reach files saved by an older version once, then the choice is the player's again.
+            if (_defaultsVersion.Value < 2)
+            {
+                GunPreset.Value = GunGame.GunPaths.DefaultId;
+                _defaultsVersion.Value = 2;
+            }
         }
     }
 }

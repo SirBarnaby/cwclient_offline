@@ -92,7 +92,14 @@ namespace CW.Bots
             }
         }
 
-        internal float SightScale { get { return Distracted ? 0.6f : 1f; } }
+        internal float SightScale
+        {
+            get
+            {
+                var dir = BotDirector.Instance;
+                return (Distracted ? 0.6f : 1f) * (dir != null ? dir.Senses.Sight : 1f);
+            }
+        }
 
         internal void BindServer(object serverPlayer)
         {
@@ -117,6 +124,11 @@ namespace CW.Bots
 
         internal void OnDamaged(object attacker, Vector3 from, float damage)
         {
+            if (Seat != 0)
+            {
+                Split.SplitScreen.OnHurt(this);
+                return;
+            }
             bool sawItComing = Eyes.Noticed && ReferenceEquals(Eyes.Target, attacker);
             Hearing.OnDamaged(attacker, from, damage, sawItComing);
             if (!sawItComing) Eyes.PreferTarget(attacker);
@@ -136,7 +148,7 @@ namespace CW.Bots
         internal int Think(BotDirector dir, bool late)
         {
             if (_lastFrame == Time.frameCount) return _lastButtons;
-            if (late && _wasAlive && _lastFrame == Time.frameCount - 1 && !Eyes.Visible && Brain != null && Brain.Aim != null)
+            if (late && Seat == 0 && _wasAlive && _lastFrame == Time.frameCount - 1 && !Eyes.Visible && Brain != null && Brain.Aim != null)
             {
                 Perf.Skipped();
                 ApplyLook();
@@ -178,6 +190,7 @@ namespace CW.Bots
             if (!_wasAlive) OnSpawned(dir);
 
             float now = Time.time;
+            if (Seat != 0) return Piloted(dir, now);
             var b = Brain;
             if (!Plugin.Antics.Value && b.Mood.Current != Episode.None) b.Mood.ForceEnd(now);
             b.Mood.Tick(_dt, now);
@@ -240,6 +253,8 @@ namespace CW.Bots
             _wasAlive = true;
             float yaw = Refl.Euler(_moveState).y;
             Brain.AimFor(yaw, 0f).Snap(yaw, 0f);
+            Split.Seat seat = Split.SplitScreen.SeatOf(this);
+            if (seat != null) seat.Snap(yaw);
             Brain.SpawnedAt = Time.time;
             Gun.Reset();
             ResetMovement();

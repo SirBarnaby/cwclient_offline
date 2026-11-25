@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tests for the parts of CW.Kex's effects that need no Unity: the Steam Audio binding and reverb
+    run here against the real Steam Audio library. Point SteamAudioLib at the SDK's library for this
+    machine (lib/linux-x64/libphonon.so or lib/windows-x64/phonon.dll); without it the tests skip.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <NoStdLib>false</NoStdLib>
+    <DisableImplicitFrameworkReferences>false</DisableImplicitFrameworkReferences>
+    <IsPackable>false</IsPackable>
+    <Nullable>disable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Remove="@(Reference)" />
+    <Compile Include="../../src/CW.Kex/Fx/Audio/Phonon.cs" Link="Fx/Phonon.cs" />
+    <Compile Include="../../src/CW.Kex/Fx/Audio/SteamReverb.cs" Link="Fx/SteamReverb.cs" />
+    <Compile Include="../../src/CW.Kex/Fx/Audio/RoomAcoustics.cs" Link="Fx/RoomAcoustics.cs" />
+    <None Include="$(SteamAudioLib)" Condition="'$(SteamAudioLib)' != '' And Exists('$(SteamAudioLib)')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>

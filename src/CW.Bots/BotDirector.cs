@@ -412,7 +412,7 @@ namespace CW.Bots
             foreach (var a in _agents.Values)
             {
                 if (!a.Alive || ReferenceEquals(a.Server, shooter) || a.Brain == null) continue;
-                float r = radius * a.Brain.Skill.HearingRange;
+                float r = radius * a.Brain.Skill.HearingRange * Senses.Gunfire;
                 float d2 = (a.Position - at).sqrMagnitude;
                 if (d2 > r * r) continue;
                 a.Hearing.OnNoise(at, 1f - Mathf.Sqrt(d2) / r);
@@ -436,7 +436,7 @@ namespace CW.Bots
                 foreach (var a in _agents.Values)
                 {
                     if (!a.Alive || a.Brain == null || ReferenceEquals(a.Server, sp)) continue;
-                    float r = 18f * a.Brain.Skill.HearingRange;
+                    float r = 18f * a.Brain.Skill.HearingRange * Senses.Footsteps;
                     // Distance first: it is free, the hostility check goes through reflection.
                     if ((a.Position - at).sqrMagnitude < r * r && a.IsHostile(sp, IsTeamGame)) a.Hearing.OnNoise(at, 0.3f);
                 }

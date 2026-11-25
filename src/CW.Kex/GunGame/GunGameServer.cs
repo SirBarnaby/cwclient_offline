@@ -28,6 +28,8 @@ namespace CW.Kex.GunGame
         private static GunPath _armedPath;
         private static int[] _guns = new int[0];
         private static readonly Dictionary<int, int> Levels = new Dictionary<int, int>();
+        private static readonly Dictionary<int, int> KillsOnGun = new Dictionary<int, int>();
+        private static int _killsPerGun = 1;
         private static readonly Queue<int> PendingSwaps = new Queue<int>();
         private static int _winner = -1;
         private static readonly System.Random Rng = new System.Random();
@@ -37,6 +39,23 @@ namespace CW.Kex.GunGame
         internal static GunPath Path { get; private set; }
         internal static int[] Guns => _guns;
         internal static int WinnerId => _winner;
+
+        /// <summary>Kills each gun asks for in this match (1 or 2); the last gun always asks for one.</summary>
+        internal static int KillsPerGun => _killsPerGun;
+
+        /// <summary>Kills the player already has with the gun in hand.</summary>
+        internal static int KillsOnCurrentGun(int playerId)
+        {
+            int n;
+            return KillsOnGun.TryGetValue(playerId, out n) ? n : 0;
+        }
+
+        private static void ForgetProgress()
+        {
+            Levels.Clear();
+            KillsOnGun.Clear();
+            PendingSwaps.Clear();
+        }
 
         internal static void Arm(bool on, GunPath path)
         {
@@ -101,10 +120,12 @@ namespace CW.Kex.GunGame
         {
             Active = _armed && Peer.ServerGame is ServerDeathMatchGame;
             Path = _armedPath;
-            Levels.Clear();
-            PendingSwaps.Clear();
+            ForgetProgress();
             _winner = -1;
-            if (Active) Plugin.Log.LogInfo("gun game on: " + Path.Id + " (" + GunName(_guns[0]) + " ... " + GunName(_guns[_guns.Length - 1]) + ")");
+            // Fixed for the whole match: flipping the switch mid-game must not move anyone.
+            _killsPerGun = KexConfig.GunTwoKills.Value ? 2 : 1;
+            if (Active) Plugin.Log.LogInfo("gun game on: " + Path.Id + " (" + GunName(_guns[0]) + " ... " + GunName(_guns[_guns.Length - 1]) + "), "
+                                           + _killsPerGun + (_killsPerGun == 1 ? " kill" : " kills") + " per gun");
         }
 
         [HarmonyPatch(typeof(BaseServerGame), nameof(BaseServerGame.OnPoolDespawn))]
@@ -112,8 +133,7 @@ namespace CW.Kex.GunGame
         private static void ServerGameGonePostfix()
         {
             Active = false;
-            Levels.Clear();
-            PendingSwaps.Clear();
+            ForgetProgress();
         }
 
         [HarmonyPatch(typeof(BaseServerGame), nameof(BaseServerGame.MatchStart), new Type[0])]
@@ -122,8 +142,7 @@ namespace CW.Kex.GunGame
         {
             if (Active)
             {
-                Levels.Clear();
-                PendingSwaps.Clear();
+                ForgetProgress();
                 _winner = -1;
                 EquipEveryone();
             }
@@ -273,6 +292,16 @@ namespace CW.Kex.GunGame
             if (knife && KexConfig.GunKnifeSteals.Value) SetLevel(__instance, LevelOf(victim) - 1, swap: false);
 
             int next = LevelOf(k) + 1;
+            // With two kills per gun the first one only counts; a knife kill and the last gun need one.
+            if (!knife && next < GunPaths.Levels && _killsPerGun > 1)
+            {
+                int have = KillsOnCurrentGun(k) + 1;
+                if (have < _killsPerGun)
+                {
+                    KillsOnGun[k] = have;
+                    return;
+                }
+            }
             if (next >= GunPaths.Levels)
             {
                 _winner = k;
@@ -291,6 +320,7 @@ namespace CW.Kex.GunGame
             level = Mathf.Clamp(level, 0, GunPaths.Levels - 1);
             if (level == old) return;
             Levels[id] = level;
+            KillsOnGun.Remove(id);
             Equip(p); // the next spawn brings this gun
             KexMatch.RaiseGunLevelChanged(id, old, level);
             GunGameHud.OnLevelChanged(id, old, level);

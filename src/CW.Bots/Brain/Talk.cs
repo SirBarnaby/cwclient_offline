@@ -116,7 +116,7 @@ namespace CW.Bots.Brain
         /// </summary>
         internal bool Say(BotAgent who, string category, ChatEvent ev, Fact facts, bool teamOnly, string otherName, bool addressed = false)
         {
-            if (!Plugin.ChatEnabled.Value || who == null || who.Brain == null || who.QuitScheduled) return false;
+            if (!Plugin.ChatEnabled.Value || who == null || who.Brain == null || who.QuitScheduled || who.Seat != 0) return false;
             var b = who.Brain;
             float now = UnityEngine.Time.time;
             bool urgent = ev == ChatEvent.Reply || ev == ChatEvent.Status || ev == ChatEvent.Outburst;
@@ -210,7 +210,7 @@ namespace CW.Bots.Brain
         /// </summary>
         internal bool Radio(BotAgent who, RadioCall call, bool answer)
         {
-            if (!Plugin.ChatEnabled.Value || who == null || who.Brain == null || who.Server == null || who.QuitScheduled) return false;
+            if (!Plugin.ChatEnabled.Value || who == null || who.Brain == null || who.Server == null || who.QuitScheduled || who.Seat != 0) return false;
             var dir = BotDirector.Instance;
             if (dir == null || !dir.IsTeamGame) return false;
 

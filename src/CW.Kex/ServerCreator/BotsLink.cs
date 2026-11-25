@@ -14,11 +14,13 @@ namespace CW.Kex.ServerCreator
         private static bool _pending;
         private static int _count, _difficulty;
         private static bool _mixed, _chat, _antics;
+        private static string _accounts = "mixed";
         private static Type _api;
         private static bool _apiResolved;
 
-        internal static void Queue(int count, int difficulty, bool mixed, bool chat, bool antics)
+        internal static void Queue(int count, int difficulty, bool mixed, bool chat, bool antics, string accounts)
         {
+            _accounts = string.IsNullOrEmpty(accounts) ? "mixed" : accounts;
             _count = count;
             _difficulty = difficulty;
             _mixed = mixed;
@@ -67,6 +69,7 @@ namespace CW.Kex.ServerCreator
                     Set(api, "Mixed", _mixed);
                     Set(api, "Chat", _chat);
                     Set(api, "Antics", _antics);
+                    Set(api, "GameLevel", _accounts); // CW.Bots 3.0; older builds have no such setting and skip it
                     var apply = AccessTools.Method(api, "Apply");
                     if (apply != null) apply.Invoke(null, null);
                     Plugin.Log.LogInfo("bots: " + _count + " x " + Text.DifficultyName(_difficulty) + (_mixed ? " mixed" : string.Empty) + " via BotsApi");

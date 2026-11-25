@@ -18,12 +18,12 @@ namespace CW.Kex.ServerCreator
         private const string Label = "#dfdfdf";
         private const string Grey = "#9d9d9d";
 
-        private static int _map, _modeIndex, _pathIndex, _difficulty;
-        private static bool _mapDrop, _modeDrop, _pathDrop, _diffDrop;
-        private static Vector2 _mapScroll, _modeScroll, _pathScroll, _diffScroll;
+        private static int _map, _modeIndex, _pathIndex, _difficulty, _weather, _accounts;
+        private static bool _mapDrop, _modeDrop, _pathDrop, _diffDrop, _weatherDrop, _accountsDrop;
+        private static Vector2 _mapScroll, _modeScroll, _pathScroll, _diffScroll, _weatherScroll, _accountsScroll;
         private static string _name;
         private static int _players, _bots;
-        private static bool _realism, _mixed, _chat, _antics;
+        private static bool _realism, _mixed, _chat, _antics, _twoKills;
         private static readonly List<int> ModeIds = new List<int>();
         private static string[] _modeNames = new string[0];
         private static int[] _playable = { 0 };          // Globals.I.maps indexes that load offline
@@ -91,7 +91,10 @@ namespace CW.Kex.ServerCreator
             _mixed = KexConfig.BotMixed.Value;
             _chat = KexConfig.BotChat.Value;
             _antics = KexConfig.BotAntics.Value;
-            _mapDrop = _modeDrop = _pathDrop = _diffDrop = false;
+            _twoKills = KexConfig.GunTwoKills.Value;
+            _weather = Math.Max(0, Array.IndexOf(Text.WeatherIds, KexConfig.Weather.Value));
+            _accounts = Math.Max(0, Array.IndexOf(Text.AccountIds, KexConfig.BotGameLevel.Value));
+            _mapDrop = _modeDrop = _pathDrop = _diffDrop = _weatherDrop = _accountsDrop = false;
         }
 
         private static void Save()
@@ -107,6 +110,9 @@ namespace CW.Kex.ServerCreator
             KexConfig.BotMixed.Value = _mixed;
             KexConfig.BotChat.Value = _chat;
             KexConfig.BotAntics.Value = _antics;
+            KexConfig.GunTwoKills.Value = _twoKills;
+            KexConfig.Weather.Value = Text.WeatherIds[Mathf.Clamp(_weather, 0, Text.WeatherIds.Length - 1)];
+            KexConfig.BotGameLevel.Value = Text.AccountIds[Mathf.Clamp(_accounts, 0, Text.AccountIds.Length - 1)];
             KexConfig.File.Save();
         }
 
@@ -163,6 +169,16 @@ namespace CW.Kex.ServerCreator
 
         private static readonly Vector2 DropPos = new Vector2(8f, 0f);
 
+        /// <summary>The same for a list that opens upwards (rows near the bottom of the window).</summary>
+        private static Rect DropUpRect(Rect inner, float x, float y)
+        {
+            return new Rect(inner.x + x - DropUpPos.x, inner.y + y - DropUpPos.y, 240f, DropUpPos.y + 40f);
+        }
+
+        private static readonly Vector2 DropUpPos = new Vector2(8f, 160f);
+
+        private static bool AnyDrop => _mapDrop || _modeDrop || _pathDrop || _diffDrop || _weatherDrop || _accountsDrop;
+
         private static int CurrentMode => ModeIds.Count == 0 ? 0 : ModeIds[Mathf.Clamp(_modeIndex, 0, ModeIds.Count - 1)];
 
         private static string DefaultName()
@@ -210,7 +226,7 @@ namespace CW.Kex.ServerCreator
             if (_modeNames.Length == 0) Load();
 
             bool unfocused = form.windowID != gui.FocusedWindow;
-            bool anyDrop = _mapDrop || _modeDrop || _pathDrop || _diffDrop;
+            bool anyDrop = AnyDrop;
             bool gunGame = CurrentMode == KexMatch.GunGameMode;
 
             gui.color = new Color(1f, 1f, 1f, form.visibility);
@@ -241,9 +257,13 @@ namespace CW.Kex.ServerCreator
             _players = Mathf.RoundToInt(gui.FloatSlider(new Vector2(480f, 103f), _players, 2f, 30f, showText: true));
             _realism = gui.HardcoreToggle(new Vector2(370f, 130f), _realism);
             gui.TextField(new Rect(410f, 132f, 280f, 30f), Text.Realism, 16, _realism ? "#FFFFFF" : Label);
+            gui.TextField(new Rect(370f, 165f, 100f, 30f), Text.Weather, 16, Label);
+            var box = new Rect(40f, 0f, 220f, 30f);
+            if (gunGame) _twoKills = gui.CheckBox(new Vector2(370f, 200f), _twoKills, box, Text.TwoKills, 16, Label);
 
             string about = gunGame ? GunPaths.All[_pathIndex].Description : Text.ModeDescription(CurrentMode);
             if (gunGame) about = Text.ModeDescription(CurrentMode) + "\n" + about;
+            if (gunGame && _twoKills) about += " " + Text.TwoKillsDescription;
             if (_realism) about += "\n" + Text.RealismDescription;
             gui.TextLabel(new Rect(30f, 236f, 640f, 90f), about, 14, Grey, TextAnchor.UpperLeft);
 
@@ -254,11 +274,11 @@ namespace CW.Kex.ServerCreator
             _bots = Mathf.Clamp(_bots, 0, _players - 1);
             _bots = Mathf.RoundToInt(gui.FloatSlider(new Vector2(150f, 373f), _bots, 0f, _players - 1, showText: true));
             gui.TextField(new Rect(370f, 365f, 100f, 30f), Text.Difficulty, 16, _bots > 0 ? Label : Grey);
-            var box = new Rect(40f, 0f, 220f, 30f);
-            _mixed = gui.CheckBox(new Vector2(30f, 405f), _mixed, box, Text.Mixed, 16, Label);
-            _chat = gui.CheckBox(new Vector2(250f, 405f), _chat, box, Text.BotChat, 16, Label);
-            _antics = gui.CheckBox(new Vector2(470f, 405f), _antics, box, Text.BotAntics, 16, Label);
-            if (_bots == 0) gui.TextLabel(new Rect(30f, 440f, 620f, 30f), Text.NoBots, 14, Grey, TextAnchor.UpperLeft);
+            gui.TextField(new Rect(30f, 405f, 120f, 30f), Text.Accounts, 16, _bots > 0 ? Label : Grey);
+            _mixed = gui.CheckBox(new Vector2(370f, 405f), _mixed, box, Text.Mixed, 16, Label);
+            _chat = gui.CheckBox(new Vector2(30f, 445f), _chat, box, Text.BotChat, 16, Label);
+            _antics = gui.CheckBox(new Vector2(250f, 445f), _antics, box, Text.BotAntics, 16, Label);
+            if (_bots == 0) gui.TextLabel(new Rect(30f, 480f, 440f, 30f), Text.NoBots, 14, Grey, TextAnchor.UpperLeft);
 
             if (gui.Button(new Vector2(492f, 500f), gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1], Text.Create, 15, "#adb0af").Clicked)
             {
@@ -275,23 +295,30 @@ namespace CW.Kex.ServerCreator
             // while another is open so one click never reaches two controls.
             if (_bots > 0)
             {
-                gui.BeginGroup(DropRect(inner, 465f, 363f), unfocused || _mapDrop || _modeDrop || _pathDrop);
+                // Near the bottom of the window: this list opens upwards.
+                gui.BeginGroup(DropUpRect(inner, 150f, 403f), unfocused || (AnyDrop && !_accountsDrop));
+                KexWidgets.DropDown(gui, DropUpPos, ref _accountsScroll, ref _accountsDrop, Text.AccountNames, ref _accounts, openUp: true);
+                gui.EndGroup();
+                gui.BeginGroup(DropRect(inner, 465f, 363f), unfocused || (AnyDrop && !_diffDrop));
                 string[] diffs = { Text.DifficultyName(0), Text.DifficultyName(1), Text.DifficultyName(2), Text.DifficultyName(3) };
                 form.DropDown(DropPos, ref _diffScroll, ref _diffDrop, diffs, ref _difficulty);
                 gui.EndGroup();
             }
-            else _diffDrop = false;
+            else _diffDrop = _accountsDrop = false;
             if (gunGame)
             {
-                gui.BeginGroup(DropRect(inner, 150f, 198f), unfocused || _mapDrop || _modeDrop || _diffDrop);
+                gui.BeginGroup(DropRect(inner, 150f, 198f), unfocused || (AnyDrop && !_pathDrop));
                 form.DropDown(DropPos, ref _pathScroll, ref _pathDrop, GunPaths.All, ref _pathIndex);
                 gui.EndGroup();
             }
             else _pathDrop = false;
-            gui.BeginGroup(DropRect(inner, 150f, 163f), unfocused || _mapDrop || _pathDrop || _diffDrop);
+            gui.BeginGroup(DropRect(inner, 465f, 163f), unfocused || (AnyDrop && !_weatherDrop));
+            form.DropDown(DropPos, ref _weatherScroll, ref _weatherDrop, Text.WeatherNames, ref _weather);
+            gui.EndGroup();
+            gui.BeginGroup(DropRect(inner, 150f, 163f), unfocused || (AnyDrop && !_modeDrop));
             form.DropDown(DropPos, ref _modeScroll, ref _modeDrop, _modeNames, ref _modeIndex);
             gui.EndGroup();
-            gui.BeginGroup(DropRect(inner, 150f, 128f), unfocused || _modeDrop || _pathDrop || _diffDrop);
+            gui.BeginGroup(DropRect(inner, 150f, 128f), unfocused || (AnyDrop && !_mapDrop));
             int pick = Math.Max(0, Array.IndexOf(_playable, _map));
             form.DropDown(DropPos, ref _mapScroll, ref _mapDrop, _playableNames, ref pick);
             gui.EndGroup();
@@ -377,9 +404,11 @@ namespace CW.Kex.ServerCreator
             info.ForceNAT = false;
 
             GunGameServer.Arm(gunGame, GunPaths.All[_pathIndex]);
-            BotsLink.Queue(_bots, _difficulty, _mixed, _chat, _antics);
-            Plugin.Log.LogInfo("create game: " + map.Name + ", " + Text.ModeName(mode) + (gunGame ? " (" + GunPaths.All[_pathIndex].Id + ")" : string.Empty)
-                               + (_realism ? ", realism" : string.Empty) + ", " + _players + " slots, " + _bots + " bots");
+            BotsLink.Queue(_bots, _difficulty, _mixed, _chat, _antics, KexConfig.BotGameLevel.Value);
+            Plugin.Log.LogInfo("create game: " + map.Name + ", " + Text.ModeName(mode)
+                               + (gunGame ? " (" + GunPaths.All[_pathIndex].Id + (_twoKills ? ", two kills" : string.Empty) + ")" : string.Empty)
+                               + (_realism ? ", realism" : string.Empty) + ", " + KexConfig.Weather.Value + ", " + _players + " slots, " + _bots + " bots ("
+                               + KexConfig.BotGameLevel.Value + " accounts)");
 
             EventFactory.Call("HideSearchGames", null);
             form.Hide(0.35f);

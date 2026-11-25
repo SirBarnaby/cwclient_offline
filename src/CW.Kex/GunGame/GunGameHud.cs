@@ -99,7 +99,10 @@ namespace CW.Kex.GunGame
             // Level strip, centred above the XP bars.
             if (LocalAlive())
             {
-                string strip = Text.GunGameUpper + "   " + Text.Level + " " + (level + 1) + "/" + GunPaths.Levels + "   " + GunGameServer.GunName(gun)
+                string kills = GunGameServer.KillsPerGun > 1 && !last
+                    ? "   " + Text.Kills + " " + GunGameServer.KillsOnCurrentGun(me) + "/" + GunGameServer.KillsPerGun
+                    : string.Empty;
+                string strip = Text.GunGameUpper + "   " + Text.Level + " " + (level + 1) + "/" + GunPaths.Levels + "   " + GunGameServer.GunName(gun) + kills
                                + (last ? "   " + Text.FinalGun.ToUpper() : "   " + Text.Next + ": " + GunGameServer.GunName(GunGameServer.GunAt(level + 1)));
                 float w = gui.CalcWidth(strip, gui.fontDNC57, 16) + 24f;
                 gui.color = new Color(1f, 1f, 1f, 0.9f);

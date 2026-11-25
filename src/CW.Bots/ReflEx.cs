@@ -119,6 +119,38 @@ namespace CW.Bots
             catch (TargetInvocationException) { return string.Empty; }
         }
 
+        private static FieldInfo _fHealth;
+        private static MethodInfo _healthToFloat;
+        private static bool _healthBound;
+
+        /// <summary>
+        /// A player's health from the stored field, or -1 when it cannot be read. Never the Health
+        /// property: the game treats a call to that from outside its own code as tampering.
+        /// </summary>
+        internal static float HealthOf(object playerInfo)
+        {
+            if (playerInfo == null) return -1f;
+            if (!_healthBound)
+            {
+                _healthBound = true;
+                _fHealth = AccessTools.Field(TPlayerInfo, "_health");
+                if (_fHealth != null && !_fHealth.FieldType.IsPrimitive)
+                {
+                    foreach (var m in _fHealth.FieldType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                        if (m.Name == "op_Implicit" && (m.ReturnType == typeof(float) || m.ReturnType == typeof(int))) { _healthToFloat = m; break; }
+                }
+            }
+            if (_fHealth == null) return -1f;
+            try
+            {
+                object raw = _fHealth.GetValue(playerInfo);
+                if (raw == null) return -1f;
+                if (_healthToFloat != null) raw = _healthToFloat.Invoke(null, new[] { raw });
+                return Convert.ToSingle(raw);
+            }
+            catch (Exception) { return -1f; }
+        }
+
         internal static int PlayerId(object netPlayer)
         {
             return netPlayer == null || _idGet == null ? -1 : ToInt(_idGet.Invoke(netPlayer, null));

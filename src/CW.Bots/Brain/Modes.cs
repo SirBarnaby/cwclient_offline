@@ -16,7 +16,7 @@ namespace CW.Bots.Brain
         internal const int Deathmatch = 0, TeamElimination = 1, TargetDesignation = 2, TacticalConquest = 3, GunGame = 100;
 
         private static bool _bound;
-        private static MemberInfo _isGunGame, _mode, _levels, _sourceMovement;
+        private static MemberInfo _isGunGame, _mode, _levels, _sourceMovement, _weather;
         private static MethodInfo _gunLevel;
 
         /// <summary>Fired with (playerId, oldLevel, newLevel) when CW.Kex reports a gun game level change.</summary>
@@ -47,6 +47,17 @@ namespace CW.Bots.Brain
             {
                 Bind();
                 return _sourceMovement != null && Read<bool>(_sourceMovement);
+            }
+        }
+
+        /// <summary>The hosted match's weather as CW Kex names it: "clear", "rain" or "storm" ("clear" without CW Kex).</summary>
+        internal static string Weather
+        {
+            get
+            {
+                Bind();
+                string w = _weather == null ? null : Read<string>(_weather);
+                return string.IsNullOrEmpty(w) ? "clear" : w;
             }
         }
 
@@ -108,6 +119,7 @@ namespace CW.Bots.Brain
             _mode = Member(t, "Mode");
             _levels = Member(t, "GunGameLevels");
             _sourceMovement = Member(t, "SourceMovement");
+            _weather = Member(t, "Weather");
             _gunLevel = t.GetMethod("GunLevel", F, null, new[] { typeof(int) }, null);
 
             var ev = t.GetEvent("GunLevelChanged", F);

@@ -9,7 +9,7 @@ namespace CW.Bots
         internal static readonly string[] Names =
         {
             "bots", "botskill", "botmix", "botchat", "botantics", "botroster", "botspots", "botkits",
-            "navbake", "navinfo", "navdraw", "navforget", "botdebug", "botreport", "botlevel", "botpersonality", "botmoves", "botperf"
+            "navbake", "navinfo", "navdraw", "navforget", "botdebug", "botreport", "botlevel", "botpersonality", "botmoves", "botperf", "split"
         };
 
         internal static void Run(string cmd, string[] args)
@@ -34,6 +34,7 @@ namespace CW.Bots
                 case "botpersonality": BotPersonality(dir, args); break;
                 case "botmoves": BotMoves(dir); break;
                 case "botperf": Perf.Report(dir); break;
+                case "split": Split(args); break;
                 case "navforget": Refl.Print("navforget: forgot " + dir.ForgetLearned() + " stretches the bots had learned to avoid on this map"); break;
                 case "botdebug":
                     dir.ShowDebug = args.Length == 0 ? !dir.ShowDebug : args[0] != "0";
@@ -50,6 +51,21 @@ namespace CW.Bots
         }
 
         private static string OnOff(bool v) { return v ? "on" : "off"; }
+
+        /// <summary>'split' shows split-screen; 'split 2' to 'split 4' sets the players, 'split off' ends it.</summary>
+        private static void Split(string[] args)
+        {
+            if (args.Length > 0)
+            {
+                int n;
+                if (args[0] == "off") n = 1;
+                else if (!int.TryParse(args[0], out n) || n < 1 || n > 4) { Refl.Print("split: 1 to 4 players, or off"); return; }
+                Plugin.SplitPlayers.Value = n;
+            }
+            string pads = BotsApi.Gamepads;
+            Refl.Print("split: " + Plugin.SplitPlayers.Value + " player(s), " + CW.Bots.Split.SplitScreen.Views + " view(s) on screen, gamepads connected: "
+                       + pads.Replace("1", "yes ").Replace("0", "no ").Trim() + (CW.Bots.Split.XPad.Available ? string.Empty : " (XInput not found)"));
+        }
 
         private static void Bots(BotDirector dir, string[] args)
         {

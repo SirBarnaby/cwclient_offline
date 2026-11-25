@@ -37,6 +37,12 @@ namespace CW.Bots
         internal static ConfigEntry<bool> WTaskGuns;
         internal static ConfigEntry<float> ThinkBudgetMs;
         internal static ConfigEntry<bool> FastReads;
+        internal static ConfigEntry<int> SplitPlayers;
+        internal static ConfigEntry<bool> SplitStacked;
+        internal static ConfigEntry<float> SplitStickSpeed;
+        internal static ConfigEntry<bool> SplitAimAssist;
+        internal static ConfigEntry<bool> SplitInvertY;
+        internal static ConfigEntry<bool> WeatherSenses;
 
         private void Awake()
         {
@@ -93,6 +99,20 @@ namespace CW.Bots
             FastReads = Config.Bind("performance", "FastReads", true,
                 "Read the game's fields through compiled accessors instead of reflection (several times faster). Switch off only to compare.");
             Core.FastField.Enabled = FastReads.Value;
+
+            SplitPlayers = Config.Bind("splitscreen", "Players", 1,
+                "People playing on this PC, 1 to 4. Player one uses keyboard and mouse; players two to four each take a gamepad "
+                + "and a soldier in the lobby, with their own part of the screen. Bots fill the rest. Change live with 'split'.");
+            SplitStacked = Config.Bind("splitscreen", "Stacked", false,
+                "With two players: one above the other instead of side by side.");
+            SplitStickSpeed = Config.Bind("splitscreen", "StickSpeed", 1f,
+                "How fast the right stick turns the view (0.3 to 3).");
+            SplitAimAssist = Config.Bind("splitscreen", "AimSlowdown", true,
+                "The view turns slower while the crosshair is on an enemy in plain sight, as console shooters do. It never aims for you.");
+            SplitInvertY = Config.Bind("splitscreen", "InvertY", false,
+                "Pushing the right stick up looks down.");
+            WeatherSenses = Config.Bind("bots", "WeatherSenses", true,
+                "In rain and storms (CW Kex weather) bots see and hear less far, like everyone else.");
             // 2.0 saved SkillCount = 14 as its default; in 3.0 the account level decides unless a number is forced.
             if (SkillCount.Value == 14) SkillCount.Value = -1;
 
@@ -119,6 +139,7 @@ namespace CW.Bots
             if (Core.GameLevel.TryParse(GameLevel.Value, out band)) dir.Band = band;
             dir.Strength = Mathf.Clamp01(Personality.Value);
             go.AddComponent<NavDebug>();
+            go.AddComponent<Split.SplitRunner>();
             SelfTest.StartIfRequested(dir);
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);

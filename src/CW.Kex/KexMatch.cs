@@ -42,6 +42,12 @@ namespace CW.Kex
 
         public static int GunGameLevels => GunPaths.Levels;
 
+        /// <summary>Kills each gun asks for in the running gun game: 1, or 2 with the two-kill switch.</summary>
+        public static int GunKillsPerLevel => GunGameServer.KillsPerGun;
+
+        /// <summary>Weather the host picked for this match: "clear", "rain" or "storm".</summary>
+        public static string Weather => KexConfig.Weather.Value;
+
         /// <summary>The player's gun level, 0 to 31; -1 outside gun game.</summary>
         public static int GunLevel(int playerId) { return GunGameServer.LevelOf(playerId); }
 

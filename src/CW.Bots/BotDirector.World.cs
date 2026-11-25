@@ -27,11 +27,15 @@ namespace CW.Bots
         private int _humanEyesFrame = -1;
         private float _nextLearnSave;
 
+        /// <summary>What the match's weather does to how far bots see and hear (from the slow tick).</summary>
+        internal WeatherSenses Senses = WeatherSenses.Clear;
+
         private void RefreshMode(object game)
         {
             Mode = ModeTable.For(Objectives.Mode);
             Rounds = Refl.IsRoundedGame(game);
             SourceMovement = Modes.SourceMovement;
+            Senses = Plugin.WeatherSenses.Value ? WeatherSenses.For(Modes.Weather) : WeatherSenses.Clear;
             Talk.Director.Scale = Mathf.Clamp(Plugin.ChatAmount.Value, 0f, 3f) * Mode.Chatter;
         }
 

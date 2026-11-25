@@ -190,6 +190,7 @@ namespace CW.Bots
 
             var va = AgentFor(victim);
             var ka = suicide ? null : AgentFor(killer);
+            Split.SplitScreen.OnKill(va, ka, victimName, killerName);
 
             // What is known to be true about this kill. Chat lines can only claim these.
             Fact how = Fact.None;

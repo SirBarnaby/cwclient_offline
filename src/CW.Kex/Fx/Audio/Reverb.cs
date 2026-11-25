@@ -1,0 +1,321 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using UnityEngine;
+
+namespace CW.Kex.Fx.Audio
+{
+    /// <summary>
+    /// Room reverb from Steam Audio. The map's collision geometry becomes Steam Audio's scene, rays
+    /// traced from where you stand give how long the place rings, and Steam Audio's reverb is mixed
+    /// into everything you hear: a shot in a hangar rings, the same shot in a field is dry.
+    ///
+    /// How loud the room answers comes from a quick ray probe with the engine's own physics (is
+    /// there a roof, how closed in are you); how long it rings comes from Steam Audio's tracing,
+    /// or from the same probe when the map's geometry cannot be read.
+    /// </summary>
+    internal static class Reverb
+    {
+        private const int ProbeRays = 64;
+        private const int ProbePerFrame = 8;
+        private const float WallAbsorption = 0.15f;
+
+        private static SteamReverb _core;
+        private static ReverbFilter _filter;
+        private static AudioListener _listener;
+        private static float _nextListenerSearch;
+        private static bool _preloaded, _missingSaid;
+        private static int _sceneForMatch = -1;
+
+        private static readonly float[] Directions = RoomAcoustics.Directions(ProbeRays);
+        private static readonly float[] Distances = NewDistances();
+        private static int _probeAt;
+        private static RoomEstimate _room;
+
+        // Shared with the worker.
+        private static readonly object WorkGate = new object();
+        private static Thread _worker;
+        private static volatile bool _workerRun;
+        private static float[] _pendingVertices;
+        private static int[] _pendingTriangles;
+        private static Vector3 _listenerAt;
+        private static volatile bool _simFresh;
+        private static float _simLow, _simMid, _simHigh;
+        private static float _simAt = -100f;
+
+        // Shared with the sound thread.
+        private static volatile float _wetTarget;
+        private static volatile float _kick;
+        private static volatile int _seenFrames;
+        private static float _wet, _kickNow;
+
+        /// <summary>What the reverb is doing, for the settings page and the log.</summary>
+        internal static string Status { get; private set; }
+
+        internal static RoomEstimate Room { get { return _room; } }
+
+        private static float[] NewDistances()
+        {
+            var d = new float[ProbeRays];
+            for (int i = 0; i < d.Length; i++) d[i] = -1f;
+            return d;
+        }
+
+        internal static void Tick()
+        {
+            bool on = KexConfig.SteamAudio.Value && FxHost.InMatch;
+            if (!on)
+            {
+                _wetTarget = 0f;
+                if (!KexConfig.SteamAudio.Value && _core != null) Shutdown();
+                if (!KexConfig.SteamAudio.Value) Status = "off";
+                return;
+            }
+
+            if (!AttachToListener()) return;
+            if (!EnsureCore()) return;
+
+            Vector3 ear = _listener.transform.position;
+            ProbeRoom(ear);
+            lock (WorkGate) _listenerAt = ear;
+
+            if (_sceneForMatch != FxHost.MatchSerial)
+            {
+                _sceneForMatch = FxHost.MatchSerial;
+                _simFresh = false;
+                QueueScene();
+            }
+            EnsureWorker();
+
+            // Length of the ring: Steam Audio's trace while it is fresh, else the probe's estimate.
+            float low, mid, high;
+            bool traced = _simFresh && Time.realtimeSinceStartup - _simAt < 3f;
+            if (traced)
+            {
+                lock (WorkGate) { low = _simLow; mid = _simMid; high = _simHigh; }
+            }
+            else
+            {
+                mid = _room.ReverbTime;
+                low = mid * 1.15f;
+                high = mid * 0.8f;
+            }
+            _core.SetReverbTimes(low, mid, high);
+            _wetTarget = RoomAcoustics.WetLevel(_room) * Mathf.Clamp(KexConfig.ReverbAmount.Value, 0f, 2f);
+            Status = (traced ? "Steam Audio trace, " + _core.Triangles + " triangles" : "room estimate")
+                     + ", ring " + mid.ToString("F2") + " s, room " + (_room.Enclosure * 100f).ToString("F0") + "%";
+        }
+
+        /// <summary>A shot nearby drives the room harder for a moment: gunfire is what should ring most.</summary>
+        internal static void OnGunshot(Vector3 muzzle, bool own)
+        {
+            if (_listener == null) return;
+            float d = Vector3.Distance(muzzle, _listener.transform.position);
+            if (own || d < 25f) Kick(own ? 1f : Mathf.Clamp01(1f - d / 25f));
+        }
+
+        internal static void Kick(float amount)
+        {
+            if (amount > _kick) _kick = amount;
+        }
+
+        internal static void Shutdown()
+        {
+            _wetTarget = 0f;
+            _workerRun = false;
+            Thread w = _worker;
+            _worker = null;
+            if (w != null && w.IsAlive) w.Join(1500);
+            SteamReverb core = _core;
+            _core = null;
+            if (core != null) core.Dispose();
+            if (_filter != null) UnityEngine.Object.Destroy(_filter);
+            _filter = null;
+            _sceneForMatch = -1;
+            _simFresh = false;
+            Status = "off";
+        }
+
+        // ------------------------------------------------------------------ set-up
+
+        private static bool AttachToListener()
+        {
+            if (_listener != null && _filter != null && _listener.enabled && _listener.gameObject.activeInHierarchy) return true;
+            if (Time.realtimeSinceStartup < _nextListenerSearch) return false;
+            _nextListenerSearch = Time.realtimeSinceStartup + 1f;
+
+            AudioListener found = null;
+            foreach (AudioListener l in (AudioListener[])UnityEngine.Object.FindObjectsOfType(typeof(AudioListener)))
+                if (l.enabled && l.gameObject.activeInHierarchy) { found = l; break; }
+            if (found == null) { Status = "waiting for the game's listener"; return false; }
+            if (_filter != null && _filter.gameObject != found.gameObject)
+            {
+                UnityEngine.Object.Destroy(_filter);
+                _filter = null;
+            }
+            _listener = found;
+            if (_filter == null) _filter = found.gameObject.AddComponent<ReverbFilter>();
+            return true;
+        }
+
+        private static bool EnsureCore()
+        {
+            int frames = _seenFrames;
+            if (frames <= 0) { Status = "waiting for the first block of sound"; return false; }
+            if (_core != null && _core.FrameSize == frames) return _core.Ready;
+            if (_core != null) Shutdown();
+
+            if (!_preloaded)
+            {
+                _preloaded = true;
+                string dir = Path.GetDirectoryName(typeof(Reverb).Assembly.Location);
+                if (!Phonon.Preload(Path.Combine(dir, "phonon.dll")))
+                    Phonon.Preload(Path.Combine(Path.Combine(dir, "CWKex"), "phonon.dll"));
+            }
+            SteamReverb.Log = delegate(string m) { Plugin.Log.LogInfo(m); };
+            int rate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
+            var core = new SteamReverb(rate, frames);
+            if (!core.Ready)
+            {
+                Status = core.Problem ?? "Steam Audio did not start";
+                if (!_missingSaid) { _missingSaid = true; Plugin.Log.LogWarning("Steam Audio reverb is off: " + Status); }
+                core.Dispose();
+                _seenFrames = 0; // ask again when the next block arrives, in case the file was added
+                _nextListenerSearch = Time.realtimeSinceStartup + 5f;
+                _listener = null;
+                return false;
+            }
+            _core = core;
+            Plugin.Log.LogInfo("Steam Audio reverb ready: " + rate + " Hz, blocks of " + frames);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ the quick probe
+
+        private static void ProbeRoom(Vector3 ear)
+        {
+            for (int n = 0; n < ProbePerFrame; n++)
+            {
+                int i = _probeAt;
+                _probeAt = (_probeAt + 1) % ProbeRays;
+                var dir = new Vector3(Directions[i * 3], Directions[i * 3 + 1], Directions[i * 3 + 2]);
+                RaycastHit hit;
+                Distances[i] = Physics.Raycast(ear, dir, out hit, RoomAcoustics.Reach, FxHost.SolidMask) ? hit.distance : -1f;
+            }
+            if (_probeAt < ProbePerFrame) _room = RoomAcoustics.Estimate(Directions, Distances, WallAbsorption);
+        }
+
+        // ------------------------------------------------------------------ the map, for Steam Audio
+
+        /// <summary>Copies the map's collision triangles on the main thread; the worker hands them to Steam Audio.</summary>
+        private static void QueueScene()
+        {
+            if (!KexConfig.ReverbTrace.Value) return;
+            float t0 = Time.realtimeSinceStartup;
+            var vertices = new List<float>(1 << 18);
+            var triangles = new List<int>(1 << 18);
+            int unreadable = SceneGeometry.Collect(vertices, triangles, MaxTriangles);
+            int count = triangles.Count / 3;
+            if (count < 50)
+            {
+                Plugin.Log.LogInfo("Steam Audio: the map's collision geometry cannot be read (" + count + " triangles, " + unreadable
+                                   + " closed meshes); the reverb uses its room estimate here");
+                return;
+            }
+            lock (WorkGate)
+            {
+                _pendingVertices = vertices.ToArray();
+                _pendingTriangles = triangles.ToArray();
+            }
+            Plugin.Log.LogInfo("Steam Audio: map copied, " + count + " triangles" + (unreadable > 0 ? " (" + unreadable + " meshes closed to reading)" : string.Empty)
+                               + " in " + ((Time.realtimeSinceStartup - t0) * 1000f).ToString("F0") + " ms");
+        }
+
+        private const int MaxTriangles = 1500000;
+
+        private static void EnsureWorker()
+        {
+            if (_worker != null && _worker.IsAlive) return;
+            _workerRun = true;
+            _worker = new Thread(Work) { IsBackground = true, Name = "CW Kex Steam Audio", Priority = System.Threading.ThreadPriority.BelowNormal };
+            _worker.Start();
+        }
+
+        private static void Work()
+        {
+            try
+            {
+                while (_workerRun)
+                {
+                    SteamReverb core = _core;
+                    if (core == null) { Thread.Sleep(200); continue; }
+
+                    float[] v;
+                    int[] t;
+                    Vector3 at;
+                    lock (WorkGate)
+                    {
+                        v = _pendingVertices;
+                        t = _pendingTriangles;
+                        _pendingVertices = null;
+                        _pendingTriangles = null;
+                        at = _listenerAt;
+                    }
+                    if (v != null)
+                    {
+                        _simFresh = false;
+                        core.SetScene(v, t, 2);
+                    }
+                    if (!core.HasScene || (_wetTarget <= 0.001f && _simFresh)) { Thread.Sleep(250); continue; }
+
+                    float low, mid, high;
+                    int rays = Mathf.Clamp(KexConfig.ReverbRays.Value, 256, SteamReverb.MaxRays);
+                    if (core.Simulate(at.x, at.y, at.z, rays, 12, out low, out mid, out high))
+                    {
+                        lock (WorkGate) { _simLow = low; _simMid = mid; _simHigh = high; }
+                        _simAt = RealTime;
+                        _simFresh = true;
+                    }
+                    Thread.Sleep(220);
+                }
+            }
+            catch (Exception e)
+            {
+                _simFresh = false;
+                Plugin.Log.LogError("Steam Audio tracing stopped (the reverb keeps going on its room estimate): " + e);
+            }
+        }
+
+        /// <summary>The worker cannot ask Unity for the time; the main thread leaves it here each frame.</summary>
+        internal static volatile float RealTime;
+
+        // ------------------------------------------------------------------ the sound thread
+
+        internal static void Process(float[] data, int channels)
+        {
+            int frames = data.Length / Math.Max(1, channels);
+            _seenFrames = frames;
+            SteamReverb core = _core;
+            if (core == null) return;
+
+            _wet += (_wetTarget - _wet) * 0.12f;
+            float kick = _kick;
+            if (kick > 0f) { _kickNow = Math.Max(_kickNow, kick); _kick = 0f; }
+            _kickNow *= 0.82f; // about a tenth of a second
+            if (_wet < 0.002f) { if (_wetTarget <= 0f && _wet > 0f) { _wet = 0f; core.Reset(); } return; }
+
+            float send = 0.55f * (1f + 0.9f * _kickNow * Mathf.Clamp01(KexConfig.GunfireRing.Value));
+            core.Process(data, channels, send, _wet);
+        }
+
+    }
+
+    /// <summary>Sits on the game's AudioListener: Unity hands it the finished mix, block by block.</summary>
+    internal sealed class ReverbFilter : MonoBehaviour
+    {
+        private void Update() { Reverb.RealTime = Time.realtimeSinceStartup; }
+
+        private void OnAudioFilterRead(float[] data, int channels) { Reverb.Process(data, channels); }
+    }
+}

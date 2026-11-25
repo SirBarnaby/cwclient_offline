@@ -7,13 +7,14 @@ namespace CW.Kex
 {
     /// <summary>
     /// Contract Wars extras: an in-client server creator, gun game, Source-style movement
-    /// with view roll, and a second speaker. Every feature has its own switch.
+    /// with view roll, a second speaker, Steam Audio reverb, weather, HDR and PhysX effects.
+    /// Every feature has its own switch.
     /// </summary>
     [BepInPlugin(Guid, "CW Kex", Version)]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.cw.kex";
-        public const string Version = "1.0.1";
+        public const string Version = "1.1.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -53,6 +54,7 @@ namespace CW.Kex
         private void OnDestroy()
         {
             Audio.SecondSpeaker.Shutdown();
+            Fx.FxHost.Shutdown();
         }
     }
 }

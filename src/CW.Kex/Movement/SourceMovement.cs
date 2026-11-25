@@ -133,12 +133,37 @@ namespace CW.Kex.Movement
             }
 
             c.controller.Move(speed * dt);
+            if (onGround && KexConfig.GroundStick.Value) StayOnGround(c, state, vel.magnitude * dt);
             state.pos = c.controllerTransform.position;
             state.isGrounded = c.IsGrounded;
             state.isFly = !state.isGrounded;
             c.prevPosition = state.pos;
             c.proxy.position = state.pos;
             c.OnGrounded(speed, dt);
+        }
+
+        /// <summary>
+        /// Source's StayOnGround. Gravity alone pulls a walker down 16 cm a second from rest, far less
+        /// than a slope or a step drops away under a run, so every tick left the ground and the next
+        /// one flew: no friction, air control, a bobbing view. If the walker was on the ground, did
+        /// not jump and is now just above it, they are put back down; a real drop is left alone.
+        /// </summary>
+        private static void StayOnGround(BaseMoveController c, MoveState state, float travelled)
+        {
+            if (c.IsGrounded || state.velocity.y > 0.01f) return;
+            // Reach: a step's height, or what a 45 degree slope drops over this tick, whichever is more.
+            float reach = Mathf.Max(KexConfig.StickHeight.Value, travelled * 1.05f);
+            if (reach <= 0.001f) return;
+
+            Vector3 before = c.controllerTransform.position;
+            c.controller.Move(Vector3.down * reach);
+            if ((c.controller.collisionFlags & CollisionFlags.Below) != 0)
+            {
+                state.velocity.y = 0f;
+                return;
+            }
+            // Nothing within reach: this is a ledge. Undo the probe and let them fall.
+            c.controllerTransform.position = before;
         }
 
         /// <summary>The speed the game would have given you, with a softer landing penalty.</summary>

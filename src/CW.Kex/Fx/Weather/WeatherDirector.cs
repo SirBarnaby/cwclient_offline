@@ -1,0 +1,260 @@
+using UnityEngine;
+
+namespace CW.Kex.Fx.Weather
+{
+    /// <summary>
+    /// Weather for the match: clear, rain or storm, as picked in the create game window.
+    /// Rain builds up over a few seconds and brings everything with it: streaks in the air that
+    /// stop at roofs, splashes where they land, drops on the lens, a wet and misty world, the sound
+    /// of rain (duller under a roof) and, in a storm, wind gusts, lightning and thunder.
+    /// </summary>
+    internal static class WeatherDirector
+    {
+        internal const string LightningName = "CW Kex lightning";
+
+        /// <summary>"clear", "rain" or "storm"; set by the plugin from the host's choice.</summary>
+        internal static string Wanted = "clear";
+
+        /// <summary>0..1: how much rain is falling right now (eased).</summary>
+        internal static float Amount { get; private set; }
+
+        /// <summary>0..1: how open the sky is above the player (1 in the open, 0 under a roof).</summary>
+        internal static float OpenSky { get; private set; }
+
+        internal static bool Raining { get { return Amount > 0.01f; } }
+
+        private static RoofMap _roof;
+        private static RainField _rain;
+        private static int _rainDrops;
+        private static Wetness _wet;
+        private static ScreenDrops _lens;
+        private static GameObject _rig;
+        private static AudioSource _loop, _thunder;
+        private static AudioLowPassFilter _muffle;
+        private static Light _lightning;
+        private static AudioClip[] _thunderClips;
+        private static int _thunderMade;
+        private static float _storm, _wetness, _flash, _nextStrike, _flashUntil, _flashSeed;
+        private static float _thunderAt = -1f, _thunderLoud;
+        private static Vector3 _wind;
+        private static int _forMatch = -1;
+
+        internal static void Tick()
+        {
+            bool storm = Wanted == "storm";
+            bool rain = FxHost.InMatch && (storm || Wanted == "rain");
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+
+            if (FxHost.InMatch && _forMatch != FxHost.MatchSerial)
+            {
+                // A new map: nothing of the last one may be kept (its materials and lights are gone or reused).
+                Shutdown();
+                _forMatch = FxHost.MatchSerial;
+            }
+
+            Amount = Mathf.MoveTowards(Amount, rain ? 1f : 0f, dt / 6f);
+            _storm = Mathf.MoveTowards(_storm, rain && storm ? 1f : 0f, dt / 8f);
+            // Surfaces take a while to get wet and much longer to dry.
+            _wetness = Mathf.MoveTowards(_wetness, rain ? 1f : 0f, dt / (rain ? 20f : 60f));
+
+            if (!FxHost.InMatch || (Amount <= 0f && _wetness <= 0f))
+            {
+                if (_rig != null || _wet != null) Shutdown();
+                return;
+            }
+
+            Camera cam = FxHost.View;
+            Vector3 eye = cam.transform.position;
+            if (_roof == null) _roof = new RoofMap();
+            _roof.Update(eye, 28);
+            MeasureSky(eye, dt);
+            Gusts();
+            Lightning(dt);
+
+            int wanted = DropsFor(KexConfig.RainQuality.Value);
+            if (_rain == null || _rainDrops != wanted)
+            {
+                if (_rain != null) _rain.Destroy();
+                _rain = new RainField(_roof, wanted);
+                _rainDrops = wanted;
+            }
+            if (Amount > 0f) _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+
+            if (_wet == null) _wet = new Wetness();
+            _wet.Apply(Mathf.Max(Amount, _wetness), _storm, _flash, KexConfig.WetSurfaces.Value);
+
+            Lens(cam);
+            Sound(eye);
+        }
+
+        /// <summary>A bullet hit: in the rain every surface holds water, so it throws a splash too.</summary>
+        internal static void Splash(Vector3 point, Vector3 normal)
+        {
+            if (_rain == null || Amount < 0.3f || normal.y < 0.5f || FxHost.View == null) return;
+            _rain.Splash(point, FxHost.View.transform.position);
+        }
+
+        private static int DropsFor(int quality)
+        {
+            return quality <= 0 ? 900 : (quality == 1 ? 2200 : 4200);
+        }
+
+        /// <summary>Five rays up and outwards: is the player under the sky, half under it, or indoors?</summary>
+        private static void MeasureSky(Vector3 eye, float dt)
+        {
+            int open = 0;
+            for (int i = 0; i < SkyRays.Length; i++)
+                if (!Physics.Raycast(eye, SkyRays[i], 40f, FxHost.SolidMask)) open++;
+            OpenSky = Mathf.MoveTowards(OpenSky, open / (float)SkyRays.Length, dt * 2.5f);
+        }
+
+        private static readonly Vector3[] SkyRays =
+        {
+            Vector3.up,
+            new Vector3(0.45f, 0.9f, 0f).normalized, new Vector3(-0.45f, 0.9f, 0f).normalized,
+            new Vector3(0f, 0.9f, 0.45f).normalized, new Vector3(0f, 0.9f, -0.45f).normalized
+        };
+
+        private static void Gusts()
+        {
+            float t = Time.time;
+            float strength = Mathf.Lerp(1.2f, 4.5f, _storm) * (0.7f + 0.5f * Mathf.PerlinNoise(t * 0.11f, 3.7f));
+            float heading = Mathf.PerlinNoise(t * 0.03f, 9.1f) * 6.2832f * 2f;
+            _wind = new Vector3(Mathf.Cos(heading), 0f, Mathf.Sin(heading)) * strength;
+        }
+
+        private static void Lightning(float dt)
+        {
+            float now = Time.time;
+            if (_storm < 0.5f)
+            {
+                _nextStrike = now + Random.Range(8f, 20f);
+            }
+            else if (now >= _nextStrike)
+            {
+                _nextStrike = now + Random.Range(11f, 34f);
+                _flashUntil = now + Random.Range(0.25f, 0.5f);
+                _flashSeed = Random.value * 100f;
+                float km = Random.Range(0.3f, 1.6f);
+                _thunderAt = now + km * 2.9f;          // sound takes about three seconds a kilometre
+                _thunderLoud = Mathf.Lerp(1f, 0.45f, (km - 0.3f) / 1.3f);
+            }
+
+            // A strike flickers: two or three pulses, not one flat flash.
+            float target = 0f;
+            if (now < _flashUntil)
+            {
+                float left = _flashUntil - now;
+                target = Mathf.Clamp01(Mathf.PerlinNoise(now * 38f, _flashSeed) * 1.8f - 0.35f) * Mathf.Clamp01(left * 8f);
+            }
+            _flash = Mathf.MoveTowards(_flash, target, dt * 14f);
+
+            EnsureRig();
+            _lightning.enabled = _flash > 0.01f;
+            _lightning.intensity = _flash * 1.6f;
+
+            if (_thunderAt > 0f && now >= _thunderAt)
+            {
+                _thunderAt = -1f;
+                if (_thunderClips != null && _thunderMade > 0)
+                    _thunder.PlayOneShot(_thunderClips[Random.Range(0, _thunderMade)], _thunderLoud * Mathf.Clamp01(KexConfig.WeatherVolume.Value));
+            }
+            // Thunder is long to make (five seconds of sound): one a frame while the storm gathers.
+            if (_storm > 0f && _thunderMade < 3)
+            {
+                if (_thunderClips == null) _thunderClips = new AudioClip[3];
+                _thunderClips[_thunderMade] = Procedural.Thunder(11 + _thunderMade * 7);
+                _thunderMade++;
+            }
+        }
+
+        private static void Lens(Camera cam)
+        {
+            bool want = KexConfig.ScreenDrops.Value && SystemInfo.supportsImageEffects;
+            if (_lens != null && (_lens.gameObject != cam.gameObject || !want))
+            {
+                Object.Destroy(_lens);
+                _lens = null;
+            }
+            if (!want) return;
+            if (_lens == null) _lens = cam.gameObject.AddComponent<ScreenDrops>();
+            _lens.Raining = Amount > 0.05f;
+            _lens.Wet = Amount * OpenSky * Mathf.Lerp(0.6f, 1f, _storm);
+        }
+
+        private static void Sound(Vector3 eye)
+        {
+            EnsureRig();
+            _rig.transform.position = eye;
+            if (_loop.clip == null)
+            {
+                _loop.clip = Procedural.RainLoop();
+                _loop.loop = true;
+            }
+            float volume = Amount * Mathf.Lerp(0.3f, 0.75f, OpenSky) * Mathf.Lerp(0.8f, 1f, _storm) * Mathf.Clamp01(KexConfig.WeatherVolume.Value);
+            _loop.volume = volume;
+            if (volume > 0.005f && !_loop.isPlaying) _loop.Play();
+            else if (volume <= 0.005f && _loop.isPlaying) _loop.Stop();
+            // Indoors the rain is a dull drumming on the roof.
+            _muffle.cutoffFrequency = Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky);
+        }
+
+        private static void EnsureRig()
+        {
+            if (_rig != null) return;
+            _rig = new GameObject("CW Kex weather");
+            _rig.hideFlags = HideFlags.HideAndDontSave;
+            _loop = Flat(_rig.AddComponent<AudioSource>());
+            _muffle = _rig.AddComponent<AudioLowPassFilter>();
+
+            var thunder = new GameObject("CW Kex thunder");
+            thunder.hideFlags = HideFlags.HideAndDontSave;
+            thunder.transform.parent = _rig.transform;
+            _thunder = Flat(thunder.AddComponent<AudioSource>());
+
+            var sky = new GameObject(LightningName);
+            sky.hideFlags = HideFlags.HideAndDontSave;
+            sky.transform.parent = _rig.transform;
+            sky.transform.rotation = Quaternion.Euler(62f, 135f, 0f);
+            _lightning = sky.AddComponent<Light>();
+            _lightning.type = LightType.Directional;
+            _lightning.color = new Color(0.82f, 0.88f, 1f);
+            _lightning.shadows = LightShadows.None;
+            _lightning.intensity = 0f;
+            _lightning.enabled = false;
+        }
+
+        /// <summary>A sound that is everywhere: not placed in the world.</summary>
+        private static AudioSource Flat(AudioSource s)
+        {
+            s.playOnAwake = false;
+#if TYPECHECK
+            s.spatialBlend = 0f;
+#else
+            s.panLevel = 0f;
+#endif
+            s.dopplerLevel = 0f;
+            return s;
+        }
+
+        internal static void Shutdown()
+        {
+            if (_wet != null) _wet.Restore();
+            _wet = null;
+            if (_rain != null) _rain.Destroy();
+            _rain = null;
+            if (_lens != null) Object.Destroy(_lens);
+            _lens = null;
+            if (_rig != null) Object.Destroy(_rig);
+            _rig = null;
+            _loop = _thunder = null;
+            _muffle = null;
+            _lightning = null;
+            if (_roof != null) _roof.Clear();
+            Amount = 0f;
+            _storm = _wetness = _flash = 0f;
+            _thunderAt = -1f;
+            _forMatch = -1;
+        }
+    }
+}
