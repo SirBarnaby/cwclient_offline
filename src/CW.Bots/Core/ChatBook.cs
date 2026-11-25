@@ -7,6 +7,8 @@ namespace CW.Bots.Core
     {
         public string Text;
         public string[] Tags;
+        /// <summary>The facts this line's tags require: any one of them being true is enough for that tag.</summary>
+        public Fact Facts;
     }
 
     /// <summary>What the line filter needs to know about the speaker right now.</summary>
@@ -17,6 +19,8 @@ namespace CW.Bots.Core
         public float Confidence;
         public bool Raging;
         public bool TeamGame;
+        /// <summary>What is true about the moment being talked about.</summary>
+        public Fact Facts;
     }
 
     /// <summary>
@@ -29,9 +33,13 @@ namespace CW.Bots.Core
     /// first part // second message
     /// </code>
     /// Tags: skill (noob, regular, veteran, pro), archetype (rusher, rat, tactician, marksman,
-    /// lurker, clown, tilter, chill, timmy, sweat, coward), attitude (toxic, nice) and mood
-    /// (rage, cocky, calm). A tagged line only fits a speaker who matches every tag, and is
-    /// preferred over untagged lines because it is that kind of player's own way of talking.
+    /// lurker, clown, tilter, chill, timmy, sweat, coward), attitude (toxic, nice), mood
+    /// (rage, cocky, calm) and facts (<see cref="Facts.AllTags"/>: hs, knife, camper, again...).
+    /// A tagged line only fits a speaker who matches every tag, and is preferred over untagged
+    /// lines because it is that kind of player's own way of talking about that exact moment.
+    ///
+    /// A line that claims something ("nice headshot") must carry the fact tag for it ("hs:"),
+    /// otherwise it is dropped when the file loads; <see cref="Dropped"/> lists what was dropped.
     /// </summary>
     public sealed class ChatBook
     {
@@ -40,7 +48,20 @@ namespace CW.Bots.Core
         private readonly HashSet<string> _recentSet = new HashSet<string>();
         private const int RecentMemory = 40;
 
+        private readonly List<string> _dropped = new List<string>();
+
         public int Categories { get { return _lines.Count; } }
+
+        /// <summary>Lines left out because they claim a fact their tags do not require.</summary>
+        public IList<string> Dropped { get { return _dropped; } }
+
+        public IEnumerable<string> CategoryNames { get { return _lines.Keys; } }
+
+        public IList<ChatLine> Lines(string category)
+        {
+            List<ChatLine> l;
+            return _lines.TryGetValue(category, out l) ? l : new List<ChatLine>();
+        }
 
         public int Count(string category)
         {
@@ -59,6 +80,7 @@ namespace CW.Bots.Core
         {
             if (string.IsNullOrEmpty(text)) return;
             List<ChatLine> current = null;
+            string category = null;
             string[] rows = text.Replace("\r", string.Empty).Split('\n');
             for (int i = 0; i < rows.Length; i++)
             {
@@ -67,16 +89,18 @@ namespace CW.Bots.Core
 
                 if (row[0] == '[' && row[row.Length - 1] == ']')
                 {
-                    string cat = row.Substring(1, row.Length - 2).Trim();
-                    if (!_lines.TryGetValue(cat, out current))
+                    category = row.Substring(1, row.Length - 2).Trim().ToLowerInvariant();
+                    if (!_lines.TryGetValue(category, out current))
                     {
                         current = new List<ChatLine>();
-                        _lines[cat] = current;
+                        _lines[category] = current;
                     }
                     continue;
                 }
                 if (current == null) continue;
-                current.Add(ParseLine(row));
+                var line = ParseLine(row);
+                if (ChatLint.Sound(line, category)) current.Add(line);
+                else _dropped.Add(row);
             }
         }
 
@@ -89,8 +113,13 @@ namespace CW.Bots.Core
                 if (LooksLikeTags(head))
                 {
                     string[] tags = head.Split(',');
-                    for (int t = 0; t < tags.Length; t++) tags[t] = tags[t].Trim().ToLowerInvariant();
-                    return new ChatLine { Text = row.Substring(colon + 1).Trim(), Tags = tags };
+                    Fact facts = Fact.None;
+                    for (int t = 0; t < tags.Length; t++)
+                    {
+                        tags[t] = tags[t].Trim().ToLowerInvariant();
+                        facts |= Facts.FromTag(tags[t]);
+                    }
+                    return new ChatLine { Text = row.Substring(colon + 1).Trim(), Tags = tags, Facts = facts };
                 }
             }
             return new ChatLine { Text = row, Tags = new string[0] };
@@ -115,7 +144,7 @@ namespace CW.Bots.Core
             "toxic", "nice", "rage", "cocky", "calm", "team", "ffa"
         };
 
-        private static bool IsKnownTag(string t) { return Array.IndexOf(KnownTags, t) >= 0; }
+        private static bool IsKnownTag(string t) { return Array.IndexOf(KnownTags, t) >= 0 || Facts.FromTag(t) != Fact.None; }
 
         public static bool Fits(ChatLine line, Speaker s)
         {
@@ -140,7 +169,10 @@ namespace CW.Bots.Core
                 case "calm": return s.Tilt < 0.35f;
                 case "team": return s.TeamGame;
                 case "ffa": return !s.TeamGame;
-                default: return string.Equals(tag, p.Tag, StringComparison.Ordinal);
+                default:
+                    Fact f = Facts.FromTag(tag);
+                    if (f != Fact.None) return (s.Facts & f) != Fact.None;
+                    return string.Equals(tag, p.Tag, StringComparison.Ordinal);
             }
         }
 

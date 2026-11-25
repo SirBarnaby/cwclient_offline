@@ -674,7 +674,9 @@ namespace CW.Bots
         private static IEnumerator Shot(string name)
         {
             yield return new WaitForEndOfFrame();
+#if !TYPECHECK
             Application.CaptureScreenshot(Path.Combine(_dir, _shotPrefix + name + ".png"));
+#endif
             yield return new WaitForSeconds(0.3f);
         }
 

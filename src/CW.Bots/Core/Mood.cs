@@ -128,20 +128,22 @@ namespace CW.Bots.Core
         {
             if (!antics || Current != Episode.None || now - _lastEpisodeEnd < 45f) return Episode.None;
 
+            // The personality strength setting scales how often any of this starts.
+            float q = _p.Quirk;
             float fuse = 1f - _p.Composure;
-            if (Tilt > MathX.Lerp(0.55f, 0.85f, _p.Composure) && rng.Chance(0.08f + 0.25f * fuse * _p.Toxicity))
+            if (Tilt > MathX.Lerp(0.55f, 0.85f, _p.Composure) && rng.Chance(q * (0.08f + 0.25f * fuse * _p.Toxicity)))
             {
                 Begin(Episode.CrashOut, now, rng.Range(18f, 40f));
                 return Current;
             }
 
-            if (calmMoment && Tilt < 0.3f && rng.Chance(0.004f + 0.05f * _p.Humor * _p.Humor))
+            if (calmMoment && Tilt < 0.3f && rng.Chance(q * (0.004f + 0.05f * _p.Humor * _p.Humor)))
             {
                 Begin(Episode.Troll, now, rng.Range(10f, 25f));
                 return Current;
             }
 
-            if (calmMoment && !teamGame && rng.Chance(0.0015f))
+            if (calmMoment && !teamGame && rng.Chance(q * 0.0015f))
             {
                 Begin(Episode.Afk, now, rng.Range(8f, 22f));
                 return Current;

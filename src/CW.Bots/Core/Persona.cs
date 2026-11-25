@@ -59,7 +59,59 @@ namespace CW.Bots.Core
         public bool TextSpeak;
         public float Emoticons;
 
+        /// <summary>
+        /// 0..1: how much of the personality shows (the personality strength setting). Set by
+        /// <see cref="Tempered"/>; also scales how often antics (meltdowns, trolling, AFK) start.
+        /// </summary>
+        public float Quirk = 1f;
+
+        /// <summary>The personality strength the bots ship with: well under the 2.0 bots, which ran at 1.</summary>
+        public const float DefaultStrength = 0.3f;
+
+        // Career, kept between matches in the roster file.
+        public int Matches;
+        public int Kills;
+        public int Deaths;
+        /// <summary>Times the human killed this bot minus times it killed the human, over all matches.</summary>
+        public int Grudge;
+
         public int Tier { get { return SkillProfile.TierOf(Skill); } }
+
+        /// <summary>
+        /// The same person with the personality turned down to <paramref name="strength"/> (0..1).
+        /// At 1 this is the person as rolled. Lower values pull every trait toward what is ordinary
+        /// for a player of that skill: habits and attitude scale all the way down, the tactical
+        /// leanings (aggression, caution...) keep a little spread so a lobby is not eleven clones.
+        /// </summary>
+        public Persona Tempered(float strength)
+        {
+            float q = MathX.Clamp01(strength);
+            float tactical = 0.3f + 0.7f * q;
+            var p = (Persona)MemberwiseClone();
+            p.Quirk = q;
+
+            p.Aggression = Toward(0.5f, Aggression, tactical);
+            p.Patience = Toward(0.45f, Patience, tactical);
+            p.Caution = Toward(0.45f, Caution, tactical);
+            p.Greed = Toward(0.45f, Greed, tactical);
+            p.Teamwork = Toward(0.25f + 0.4f * Skill, Teamwork, tactical);
+            p.Composure = Toward(0.35f + 0.4f * Skill, Composure, tactical);
+            p.Chattiness = Toward(0.3f, Chattiness, tactical);
+
+            p.CrouchSpam = Toward(0.1f + 0.3f * Skill, CrouchSpam, q);
+            p.JumpHabit = Toward(0.25f - 0.15f * Skill, JumpHabit, q);
+            p.WalkHabit = Toward(0.1f + 0.35f * Skill, WalkHabit, q);
+            p.WideSwing = Toward(0.6f - 0.35f * Skill, WideSwing, q);
+            p.SprayHappy = Toward(0.75f - 0.6f * Skill, SprayHappy, q);
+            p.Toxicity = Toward(0.08f, Toxicity, q);
+            p.Humor = Toward(0.15f, Humor, q);
+            p.Teabag = Toward(0.01f, Teabag, q);
+            p.CapsWhenAngry = CapsWhenAngry * tactical;
+            p.Emoticons = Emoticons * tactical;
+            return p;
+        }
+
+        private static float Toward(float ordinary, float own, float keep) { return ordinary + (own - ordinary) * keep; }
 
         public bool Is(Archetype a) { return Type == a; }
 
@@ -202,6 +254,8 @@ namespace CW.Bots.Core
             for (int i = 0; i < v.Length; i++) sb.Append('|').Append(F(v[i]));
             sb.Append('|').Append(LowSens ? 1 : 0).Append('|').Append(Lowercase ? 1 : 0)
               .Append('|').Append(Punctuates ? 1 : 0).Append('|').Append(TextSpeak ? 1 : 0);
+            sb.Append('|').Append(CareerMark).Append('|').Append(I(Matches)).Append('|').Append(I(Kills))
+              .Append('|').Append(I(Deaths)).Append('|').Append(I(Grudge));
             return sb.ToString();
         }
 
@@ -229,6 +283,14 @@ namespace CW.Bots.Core
                 p.Lowercase = f[b + 1] == "1";
                 p.Punctuates = f[b + 2] == "1";
                 p.TextSpeak = f[b + 3] == "1";
+                // Rosters written before 3.0 end here; the career starts empty.
+                if (f.Length >= b + 9 && f[b + 4] == CareerMark)
+                {
+                    p.Matches = int.Parse(f[b + 5], CultureInfo.InvariantCulture);
+                    p.Kills = int.Parse(f[b + 6], CultureInfo.InvariantCulture);
+                    p.Deaths = int.Parse(f[b + 7], CultureInfo.InvariantCulture);
+                    p.Grudge = int.Parse(f[b + 8], CultureInfo.InvariantCulture);
+                }
                 if (string.IsNullOrEmpty(p.Name)) return null;
                 return p;
             }
@@ -237,6 +299,9 @@ namespace CW.Bots.Core
         }
 
         private const int VectorLength = 20;
+        private const string CareerMark = "v3";
+
+        private static string I(int v) { return v.ToString(CultureInfo.InvariantCulture); }
 
         private float[] Vector()
         {

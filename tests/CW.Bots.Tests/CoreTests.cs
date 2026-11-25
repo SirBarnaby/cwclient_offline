@@ -56,8 +56,9 @@ namespace CW.Bots.Tests
             Assert.True(hi.EndpointError < lo.EndpointError);
             Assert.True(hi.TrackGain > lo.TrackGain);
             Assert.True(hi.HeadBias > lo.HeadBias);
-            Assert.InRange(SkillProfile.For(1f).ReactionMedian, 0.15f, 0.2f);
-            Assert.InRange(SkillProfile.For(0f).ReactionMedian, 0.4f, 0.5f);
+            // The hand sits in a narrow human band (see AimGapTests); skill shows elsewhere.
+            Assert.InRange(SkillProfile.For(1f).ReactionMedian, 0.19f, 0.23f);
+            Assert.InRange(SkillProfile.For(0f).ReactionMedian, 0.32f, 0.37f);
         }
 
         [Fact]
@@ -199,7 +200,7 @@ namespace CW.Bots.Tests
             float noob = Median(Enumerable.Range(0, 60).Select(i => TimeToAcquire(0.05f, 60f, i)));
             float pro = Median(Enumerable.Range(0, 60).Select(i => TimeToAcquire(0.95f, 60f, i)));
             Assert.True(pro < noob * 0.75f, "pro " + pro + " noob " + noob);
-            Assert.InRange(pro, 0.12f, 0.6f);
+            Assert.InRange(pro, 0.12f, 0.68f);
             Assert.InRange(noob, 0.35f, 2.5f);
         }
 
@@ -353,7 +354,7 @@ namespace CW.Bots.Tests
         public void DefaultsParseWithEveryCategory()
         {
             var book = ChatBook.Parse(Defaults());
-            foreach (var cat in new[] { "hello", "kill_human", "killed_by_human", "crash_out", "rage_quit", "teabag", "match_end", "reply_bot", "reply_ez", "idle", "gungame_last", "team_last" })
+            foreach (var cat in new[] { "hello", "kill", "death", "streak", "human_streak", "round_win", "round_lose", "match_end", "crash_out", "rage_quit", "leave", "teabag", "afk_start", "afk_end", "gungame_last", "gungame_win", "team_last", "reply_hello", "reply_gg", "reply_ez", "reply_insult", "reply_bot", "reply_question", "reply_laugh", "reply_sorry", "reply_nice", "reply_thanks", "reply_taunt", "reply_bye", "reply_name" })
                 Assert.True(book.Count(cat) > 0, cat);
         }
 

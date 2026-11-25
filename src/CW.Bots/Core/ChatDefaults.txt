@@ -1,701 +1,426 @@
-# Contract Wars bot chat. Edit freely; the game reloads this file on 'botchat reload'.
-# Tags before a colon limit a line to that kind of player:
-#   skill: noob regular veteran pro    archetype: rusher rat tactician marksman lurker clown tilter chill timmy sweat coward
-#   attitude: toxic nice   mood: rage cocky calm   mode: team ffa
-# {name} = the other player, {me} = the bot, {k}/{d} = its kills/deaths, {streak}, {weapon}, {level}
+# Contract Wars bot chat (version 3). Edit freely; 'botchat reload' reads this file again.
+#
+# The chat is meant to read like a public server: short, lowercase, mostly quiet.
+# Only a few bots per match talk at all, and they do not talk often.
+#
+# Tags before a colon limit a line. A line needs every one of its tags to be true.
+#   who:    noob regular veteran pro, toxic nice, rage cocky calm, team ffa
+#           rusher rat tactician marksman lurker clown tilter chill timmy sweat coward
+#   facts:  hs knife nade mortar long close wall behind camper again nemesis revenge streak ended
+#           human top bottom winning losing last spawn oneshot first spray grudge clan stack
+#
+# A line that claims something must carry the fact tag for it. "nice headshot" without "hs:"
+# is left out when the file loads, so bots never describe a thing that did not happen.
+# {name} = the other player, {me} = the bot, {k}/{d} = its kills and deaths, {streak}, {weapon}
 # "a // b" sends two messages.
 
 [hello]
 hi
 hey
 yo
-hello all
+hello
 glhf
 gl hf
-hey guys
-hi all
 sup
-noob: hi guys im new
-noob: hello! how do i change gun
-timmy: HELLO EVERYONE
-timmy: hi :D
-pro: glhf
-sweat: gl
-chill: evening all
-chill: hey hey, glhf
-clown: hello fellow humans
-clown: beep boop just kidding hi
-tilter: lets see if this server is less trash
-toxic: another lobby of bots lol
-rat: hi
-tactician: glhf, play the objective pls
-tactician,team: hi team, lets stick together
-marksman: hi
-lurker: o/
-coward: hi please dont kill me
+hi all
+o/
 privet
 tere
-hii
+noob: hi guys
+chill: evening
+stack: oh no not these guys
+clan: glhf
+grudge: {name} again, great
 
-[kill_human]
-gotcha
-got u
-nt
-sorry
-close one
-nice try
-1
+[kill]
 lol
-noob: OMG I GOT YOU
-noob: yes!! finally
-noob: i actually hit someone lol
-noob: wait did i just kill u
-timmy: get rekt lol
-timmy: YESSS
+nice try
+nt
+:)
+sorry
+gotcha
+close
+noob: yes!!
+noob: omg i got one
 pro: nt
-pro: u peeked wide
-pro: too slow
-sweat: sit
-sweat: ez
-sweat: next
-chill: nt mate
-chill: sorry {name} :D
-chill: unlucky
-clown: boop
-clown: bonk
-clown: get bonked
-clown: gg go next
+toxic: sit
 toxic: ez
-toxic: sit down
-toxic: uninstall
-toxic: ez noob
+toxic: ?
 toxic: bye
 cocky: too easy
-cocky: you cant beat me {name}
-rat: thx for walking into my corner
-rat: shouldnt have come here
-marksman: one shot
-marksman: dont stand still
-lurker: behind you
-lurker: surprise
-coward: sorry sorry
-coward: it was an accident i swear
-tactician: one down
-tilter: finally
-tilter,rage: TAKE THAT
+nice: gf
+hs: nice hat
+hs: click
+hs,cocky: one tap
+knife: lol knife
+knife: stabby
+knife,toxic: knifed lmao
+nade: nade :)
+nade: catch
+long: sniped
+long: that was far lol
+wall: lol through the wall
+wall: saw that coming
+behind: behind you
+behind: turn around
+camper: found the camper
+camper: stop camping lol
+revenge: payback
+revenge: got you back
+revenge: there
+ended: streak over
+ended: shut down
+oneshot: i was 1 hp
+oneshot: so close lol
+first: first blood
+spray: whole mag lol
+grudge: finally
+human,nice: gf {name}
+human,toxic: sit {name}
 
-[kill_human_hs]
-boom headshot
-hs
-tap
-1 tap
-head
-noob: did i just headshot u?? lol
-noob: HEADSHOT
-pro: one tap
-pro: click
-sweat: tapped
-sweat: ez tap
-chill: lucky headshot
-clown: right in the noggin
-marksman: clean
-toxic: head ez
-
-[kill_nemesis]
-finally got u
-revenge
-payback
-remember me?
-told you {name}
-got you back
-that one was for all the others
-noob: I GOT YOU FINALLY
-toxic: who's bad now
-toxic: not so good now huh
-chill: finally lol
-clown: revenge is a dish best served with bullets
-tilter: FINALLY. FINALLY
-pro: there it is
-
-[kill_knife]
-knifed
-stabby stab
-lol knife
-clown: slice slice baby
-clown: humiliation
-toxic: knifed ez
-noob: i knifed someone lol
-
-[kill_nade]
-nade lol
-nice nade me
-boom
-clown: special delivery
-noob: wait my nade killed someone??
-pro: nade diff
-
-[killed_by_human]
-nice shot
+[death]
 ns
+nice
 wp
-nice one
 wow
 how
-where did u come from
+bruh
+?
+lol
+rip
+ok
 damn
 ugh
-fair
-noob: how did you see me
-noob: i didnt even see u
-noob: wait what happened
-noob: how do u aim so good
-noob: lol i suck
-timmy: HOW
-timmy: no fair
-timmy: omg
+:(
+what
+nice shot
+lag
+noob: how
+noob: i didnt even see him
+noob: where was he
 pro: ns
 pro: fair
-pro: he's 1 hp
-pro,team: he's low
-sweat: lucky
-sweat: lag
-sweat: how is that a hit
-chill: nice shot {name}
-chill: ns mate
-chill: fair enough
-clown: tis but a scratch
-clown: i meant to do that
-clown: respawning with revenge
 toxic: lucky
-toxic: camper
-toxic: wow ok
-toxic: thats so lucky
-rat: from where??
-rat: ok
-marksman: ns
-lurker: hm
-coward: why me
-coward: :(
-tactician: ns
-tactician,team: one on {name}, careful
-tilter: are u serious
-tilter: unreal
-rage: ARE YOU KIDDING ME
-rage: this game is broken
-rage: OMG
-toxic,rage: reported
-toxic,rage: hacker
+toxic: ok
+toxic: sure
+toxic: nice aimbot
+toxic,rage: are you kidding
+rage: WHAT
+rage: no way
+rage: this game
+nice: nice one
+calm: fair enough
+hs: nice headshot
+hs: my head
+hs: one tap, ok
+knife: a knife, really
+knife: not the knife
+knife: lmao knifed
+nade: nice nade
+nade: didnt see the nade
+mortar: mortar, cool
+mortar: who called that mortar
+long: sniped
+long: from where
+long: across the map lol
+close: in my face
+wall: through the wall?
+wall: wallbang ok
+wall,toxic: nice walls
+behind: behind me
+behind: where did he come from
+behind,toxic: backstab, nice
+camper: camper
+camper: nice corner
+camper,toxic: keep camping
+camper,rage: CAMPER
+again: again
+again: same guy again
+again: ok {name}
+nemesis: every time
+nemesis: {name} pls
+nemesis: stop killing me
+nemesis,toxic: {name} get a life
+spawn: i just spawned
+spawn: spawnkill, nice
+spawn: let me spawn
+ended: rip streak
+ended: there goes the streak
+oneshot: he was one shot
+oneshot: 1 hp, of course
+spray: sprayed
+spray: whole mag for me, thanks
+human,nice: ns {name}
+grudge: {name} again
 
-[killed_by_human_hs]
-ns
-nice hs
-damn that aim
-how did u hit that
-noob: how did u hit my head
-pro: ns
-sweat: lucky hs
-toxic: aimbot?
-toxic: walls much?
-rage: HOW IS THAT A HEADSHOT
-chill: clean shot
-clown: ow my head
-clown: good thing i wasnt using it
-
-[killed_by_human_again]
-again??
-ok you again
-every time
-stop camping there {name}
-im coming for you {name}
-ok {name} you got me again
-noob: why do u keep killing me
-noob: can u not lol
-timmy: stop it
-pro: ok ok
-sweat: lucky again
-chill: you're on fire {name}
-clown: are you my dad? you keep finding me
-toxic: camper
-toxic: ofc
-rage: SERIOUSLY
-rage: ok this is getting ridiculous
-coward: please stop :(
-
-[killed_by_nemesis]
-{name} again...
-ok {name} i get it
-is {name} even human
-how are you this good
-noob: can someone else kill him pls
-toxic: he's hacking
-toxic: reported, obviously walling
-toxic: {name} get a life
-rage: I CANT DO THIS
-rage: what is this
-chill: ok you're cracked {name}
-clown: {name} please adopt me
-tilter: im gonna lose it
-pro: ok who is this guy
-
-[killed_by_knife]
-knifed lol
-really
-humiliating
-noob: was that a knife lol
-clown: ok that was funny
-toxic: wow knifing
-rage: KNIFE?? really
-
-[killed_by_nade]
-nade lol
-wow nade
-lucky nade
-nice nade
-clown: special delivery received
-toxic: nade spam
-rage: STOP NADING
-
-[streak_3]
-im on fire
-3
-noob: im doing good today :D
-timmy: IM SO GOOD
-pro: 3
-cocky: easy
-clown: unstoppable (until i die)
-toxic: you guys are bad
-
-[streak_5]
-5 lol
-on a roll
-cocky: who's next
-cocky: is this the bot lobby
-sweat: 5
-pro: keep coming
-noob: 5 kills!! new record
-clown: somebody stop me
-toxic: anyone gonna fight back
-
-[streak_8]
-8!
-cocky: too easy
-sweat: hard carry
-clown: i am inevitable
-toxic: uninstall all of you
-pro: gg
-
-[death_streak]
-i cant hit anything
-my aim is trash today
-cant hit a thing
-this map hates me
-wow
-noob: im so bad lol
-noob: how do people aim in this game
-timmy: why do i keep dying
-pro: cant hit anything today
-sweat: lag is insane
-chill: one of those days
-clown: i'm a professional spectator
-toxic: this server sucks
-tilter: unreal
-rage: I CANT HIT ANYTHING
-coward: why does everyone find me
+[streak]
+{streak}
+on fire
+cocky: {streak} streak
+cocky: cant stop
+nice: good round for me lol
+top: carrying
+toxic: {streak} and counting
+noob: {streak} kills!!
 
 [human_streak]
-{name} is cracked
 someone stop {name}
-{name} chill lol
-how is {name} so good
-{name} relax
-noob: {name} is so good omg
-timmy: {name} are u a pro?
-pro: {name} is decent
-pro,team: focus {name}
-sweat: lucky {name}
-toxic: {name} hacking?
-toxic: {name} is walling 100%
-chill: gg {name} you're carrying
-clown: {name} please let me live
-tactician,team: watch out for {name}
+{name} chill
+{name} is on a streak
+ok {name}
+kill {name} pls
+toxic: {name} no life
+nice: {name} is good
+streak: {name} streak, me next
+noob: {name} how
+
+[round_win]
+gg
+nice
+ez
+gj
+team: gj team
+team: nice round
+toxic: ez
+last: clutch
+last: 1v, lets go
+winning: we got this
+
+[round_lose]
+nt
+unlucky
+gg
+ugh
+next
+team: nt team
+team,toxic: team?
+toxic,rage: useless
+losing: comeback time
+losing: we are losing bad
+
+[match_end]
+gg
+gg
+gg
+ggs
+gg wp
+wp
+gg all
+good game
+bye
+noob: gg!
+nice: gg wp all
+nice: fun one
+toxic: gg ez
+toxic: ez
+toxic,losing: trash team
+rage: finally over
+top: gg ez
+top,nice: gg, good one for me
+bottom: gg i was terrible
+bottom: gg, bad game for me
+winning: gg
+losing: gg, nt
+clan: gg
+stack: gg, nice stack
+stack,toxic: premade, ok
+team: gg team
 
 [crash_out]
-ok im done
-i cant
-im not even trying anymore
-whatever
-WHATEVER
-THIS IS RIDICULOUS
-this game is so broken
-im just gonna run around now
-rage: I SWEAR
-rage: KNIFE ONLY NOW
-rage: ok full send
-toxic: this server is full of campers
-toxic: worst game ever
-tilter: i'm about to lose it
-tilter: last game i swear
-noob: i give up lol
-
-[crash_out_more]
-lmao
-lol whatever
-cant believe this
-rage: AAAAAA
-rage: UNREAL
-toxic: trash game
-tilter: i hate this map
+im done
+this game
+unreal
+rage: WHAT IS THIS
+rage: every single time
+rage: i hate this map
+toxic: this team
+toxic,team: my team is afk
+tilter: nope
+tilter: not my day
+bottom: last place, great
 
 [rage_quit]
 im out
 bye
-im done with this
-uninstall
-f this
+done
+cya
 rage: IM DONE
-toxic: trash server bye
-tilter: im leaving
-tilter: thats it im out
+rage: uninstalling
+toxic: trash server
+nice: gtg, gg
 
 [leave]
 gtg
-gtg cya
-ok last one for me
-gotta go, gg
-dinner, bye
-bye all
-noob: my mom says i have to go
-nice: gg all, see you
-nice: thx for the games
-chill: ok im off, have fun
-calm: off to bed, gn
-toxic: this server sucks anyway
-tilter: im done for today
-sweat: gg, need to sleep, scrim tomorrow
-pro: gg wp all
-
-[human_camping]
-{name} is camping again
-{name} stop camping lol
-camper
-{name} camping the corner
-lol {name} hasnt moved in 2 mins
-someone nade {name} out of that corner
-noob: how is he always there
-toxic: {name} camping like a rat
-toxic: rat {name}
-tactician: {name} holding the same angle, go around
-team: careful, {name} is camping that spot
-pro: ok {name} is holding there, ill flank
-clown: {name} paying rent for that corner?
-
-[troll_start]
-lol
-watch this
-knife only round
-clown: friendship mode activated
-clown: lets all be friends
-clown: i come in peace
-clown: no shooting pls just vibes
-clown: this is a hug zone
-noob: lol
-toxic: lmao
+bye
+gtg gg
+cya
+gn
+bb
+nice: gtg, gg all
+have to go
 
 [teabag]
 lol
-xd
-sit
-clown: :)
-clown: tbag
-toxic: sit down
-toxic: ez
+:)
+:D
+hehe
+clown: sit
+toxic: stay down
 
 [afk_start]
 brb
-1 sec
-brb toilet
+afk
+brb 1 min
 sec
-brb drink
-afk 1 min
-noob: brb mom
-chill: brb tea
+brb phone
+1 sec
 
 [afk_end]
 back
-back sorry
-im back
+re
 ok back
-bk
-
-[idle]
-anyone else lagging?
-this map is so old lol
-remember when this game had 1000 servers
-anyone from europe?
-nice server
-what time is it for you guys
-this game was my childhood
-haven't played this in years
-this map again
-any estonians here?
-who wants to 1v1 later
-noob: how do i change weapon
-noob: what button is grenade
-noob: how do you get the sonar thing
-timmy: whats the best gun
-timmy: im lvl {level} lol
-pro: anyone know a good sens for this game
-pro: this map is all about the long angles
-sweat: lets go next
-chill: good vibes tonight
-clown: i'm not camping, i'm defending
-clown: do grenades count as cardio
-clown: if i die its lag
-clown: does anyone know how to turn off gravity
-toxic: this lobby is so bad
-rat: quiet game
-marksman: love this map for sniping
-lurker: shh
-tactician,team: lets play together guys
-coward: is it safe to come out
-tilter: why is everyone so good tonight
-
-[round_win]
-nice
-gg
-ez round
-lets go
-nice one team
-team: nice team
-pro: easy
-toxic: ez
-chill: well played all
-clown: we did it
-noob: we won!! :D
-
-[round_lose]
-ugh
-come on
-next
-nt
-team: nt guys
-pro: nt
-toxic: team is useless
-tilter: unbelievable
-chill: unlucky, next one
-noob: what happened
-clown: we'll get em next time
-
-[match_end]
-gg
-gg wp
-ggs
-gg all
-ggwp
-noob: gg that was fun
-noob: gg i suck lol
-pro: gg
-sweat: gg
-chill: gg all, good games
-clown: gg, i was carrying
-toxic: gg ez
-toxic: gg no re
-tilter: gg whatever
-coward: gg i survived... sometimes
-
-[gungame_level]
-{level}
-almost there
-come on knife
-noob: what gun is this lol
-pro: {level}
-sweat: ez levels
-clown: i got the potato gun
-toxic: easy levels
+b
 
 [gungame_last]
-last level!
-knife time
-on knife lol
+last gun
 one more
-noob: i have a knife?? how do i win
-clown: knife life
-sweat: last
+almost there
+cocky: almost done
+noob: last one!!
 
 [gungame_win]
 gg
 ez
-gg wp
-noob: I WON??
-pro: gg
-toxic: gg ez
-clown: the knife has spoken
-
-[objective_planted]
-planted
-team: beacon down
-team: defend the beacon
-pro: planted, hold it
-
-[objective_defused]
-defused
-team: defused, nice
-pro: ez defuse
-
-[capture]
-team: point taken
-team: got the point
-team: capping
-pro: point secured
+gg ez
+done
+nice: gg all
+cocky: too easy
+noob: i won!!
 
 [team_last]
-team: im last
-team: 1v{n} lol
-team: clutch time
-noob,team: im alone help
-pro,team: im last, give me info
-sweat,team: watch this
-coward,team: im hiding
+last: last alive
+last: 1v{n}
+last: no pressure
+last: ok ok
+last,noob: help
+last,cocky: watch this
 
 [reply_hello]
-hi {name}
-hey
-yo {name}
-hello
 hi
+hey
+yo
+hi {name}
 hey {name}
-noob: hi!! :D
-clown: greetings human
-toxic: hi
-chill: hey {name}, glhf
+hello
+sup
 privet
 
 [reply_gg]
 gg
+gg
 gg wp
 ggs
-gg {name}
 wp
-noob: gg!
+gg {name}
 toxic: gg ez
-clown: gg, i was lagging btw
-chill: gg {name}, well played
 
 [reply_ez]
-ez?? you died like {d} times
-ok buddy
+ok
 sure
-u wish
-says the guy who keeps dying
 lol ok
-calm down
-noob: that wasnt nice :(
-toxic: you got carried
-toxic: cry more
-sweat: lucky
-chill: lol
-clown: easy for you maybe
-rage: SHUT UP
-tilter: whatever
+u wish
+k
+?
+toxic: you died {d} times
+toxic: cry
+rage: shut up
+nice: lol
 
 [reply_insult]
-says you lol
 ok
+lol
 k
-whatever
-cry about it
-noob: im learning ok
+no u
+?
+sure
+calm down
+toxic: says you
+toxic: cry more
+toxic: mad?
+rage: shut up
+nice: be nice
 noob: :(
-toxic: you're worse
-toxic: look at your score
-chill: relax man its a game
-chill: lol ok
-clown: i know :)
-clown: thanks i try
-rage: SAYS YOU
-coward: please be nice
 
 [reply_bot]
-no lol
-bot? im literally on my laptop
-who's a bot
-not a bot, just bad lol
-no im real
-noob: im not a bot im just new
+?
+no
+lol no
+what
+im not a bot
+no u
+bot? me?
+nice try
+beep
+toxic: ur the bot
+noob: im not a bot :(
 clown: beep boop
-clown: 01101110 01101111
-clown: i am a real human, i enjoy breathing air
-toxic: you're the bot
-pro: aim like a bot? thx
-chill: haha no
-tilter: im not a bot leave me alone
 
 [reply_question]
 idk
 no idea
 ?
 dunno
-noob: idk im new too
-pro: check corners
-chill: not sure mate
-clown: 42
-toxic: google it
+yes
+no
+maybe
+ask someone else
 
 [reply_laugh]
 lol
 xd
 haha
 lmao
-clown: xD
-noob: lol
+:D
 
 [reply_sorry]
 np
 its ok
 all good
-noob: its ok!
-toxic: sure
-chill: no worries
+lol np
 
 [reply_nice]
 ty
 thx
+:)
 thanks
-cheers
-noob: thanks!! :D
-toxic: i know
-clown: i accept your praise
-chill: thanks mate
+u too
 
 [reply_thanks]
 np
 yw
-noob: :)
-chill: anytime
+:)
 
 [reply_taunt]
 ok
 lol
 sure
-toxic: you wish
-rage: SHUT UP
-chill: lol
-clown: i'm sitting, happy?
+we'll see
+k
+toxic: 1v1 me
+rage: shut up
 
 [reply_bye]
 bye
 cya
+bb
 gn
-later
-cya {name}
-chill: gn all
-noob: bye!
+bye {name}
 
 [reply_name]
 ?
-yes?
 what
-what's up
-noob: hi?
-toxic: what do you want
-clown: you rang?
+yes?
+me?
+hm
+sup
+what {name}
