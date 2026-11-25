@@ -105,6 +105,9 @@ namespace CW.Bots.Brain
             return pick;
         }
 
+        /// <summary>Careers changed (a match ended): write the roster on the next save.</summary>
+        internal void MarkDirty() { _dirty = true; }
+
         internal void Leave(string name) { if (name != null) _inLobby.Remove(name); }
 
         internal void ClearLobby() { _inLobby.Clear(); }

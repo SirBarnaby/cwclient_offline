@@ -19,6 +19,14 @@ namespace CW.Bots
         internal int Chat;
         internal int Radio;
         internal int Stucks;
+        /// <summary>Times the body was moved onto the nearest walkable point, out of everyone's sight.</summary>
+        internal int Nudges;
+        /// <summary>Times nothing else worked and the bot started again from its spawn.</summary>
+        internal int Respawns;
+        /// <summary>How often each playbook move was used, indexed by <see cref="Move"/>.</summary>
+        internal readonly int[] Moves = new int[Playbook.Rows.Length];
+        /// <summary>Longest stretch spent jammed, in seconds.</summary>
+        internal float LongestJam;
         internal int Camps;
         internal int HumanKills;
         internal int KilledByHuman;
@@ -37,6 +45,24 @@ namespace CW.Bots
         private float _windowYaw, _windowTime;
         private object _seen;
         private float _seenAt = -1f;
+
+        internal void Used(Move m) { Moves[(int)m]++; }
+
+        /// <summary>The moves used so far as "name x3, name x1", most used first; "-" when none.</summary>
+        internal static string FormatMoves(int[] counts, int max)
+        {
+            var order = new List<int>();
+            for (int i = 0; i < counts.Length; i++) if (counts[i] > 0) order.Add(i);
+            if (order.Count == 0) return "-";
+            order.Sort((x, y) => counts[y].CompareTo(counts[x]));
+            var sb = new StringBuilder();
+            for (int i = 0; i < order.Count && i < max; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(Playbook.Rows[order[i]].Name).Append(" x").Append(counts[order[i]]);
+            }
+            return sb.ToString();
+        }
 
         internal void Frame(BotAgent a, int buttons, float dt)
         {
@@ -128,7 +154,9 @@ namespace CW.Bots
     /// <summary>The lobby added up, shared by 'botreport' and the self-test verdicts.</summary>
     internal sealed class LobbyTotals
     {
-        internal int Bots, Named, Moved, Shooters, Kills, HumanKills, Chat, Radio, Following;
+        internal int Bots, Named, Moved, Shooters, Kills, HumanKills, Chat, Radio, Following, Stucks, Nudges, Respawns;
+        internal float LongestJam;
+        internal readonly int[] Moves = new int[Playbook.Rows.Length];
         internal float MaxTurn;
         internal string MaxTurnState;
         internal readonly List<float> FirstShots = new List<float>();
@@ -152,6 +180,11 @@ namespace CW.Bots
                 t.HumanKills += s.HumanKills;
                 t.Chat += s.Chat;
                 t.Radio += s.Radio;
+                t.Stucks += s.Stucks;
+                t.Nudges += s.Nudges;
+                t.Respawns += s.Respawns;
+                if (s.LongestJam > t.LongestJam) t.LongestJam = s.LongestJam;
+                for (int m = 0; m < t.Moves.Length; m++) t.Moves[m] += s.Moves[m];
                 if (s.MaxTurn > t.MaxTurn) { t.MaxTurn = s.MaxTurn; t.MaxTurnState = s.MaxTurnState; }
                 t.FirstShots.AddRange(s.FirstShot);
                 foreach (var kv in s.StateTime)
@@ -210,7 +243,8 @@ namespace CW.Bots
                           + " k/d " + b.Mood.Kills + "/" + b.Mood.Deaths + " (human " + s.HumanKills + "/" + s.KilledByHuman + ")"
                           + " moved " + s.Distance.ToString("F0") + "m shots " + s.Shots
                           + " firstshot " + (med < 0f ? "-" : med.ToString("F2") + "s") + " maxturn " + s.MaxTurn.ToString("F0") + "/s (" + (s.MaxTurnState ?? "-") + ")"
-                          + " chat " + s.Chat + " radio " + s.Radio + " stuck " + s.Stucks + " camps " + s.Camps
+                          + " chat " + s.Chat + " radio " + s.Radio + " stuck " + s.Stucks + "/" + s.Nudges + "/" + s.Respawns + " camps " + s.Camps
+                          + " moves [" + BotStats.FormatMoves(s.Moves, 5) + "]"
                           + (b.Mood.Current != Episode.None ? " mood " + b.Mood.Current.ToString().ToLowerInvariant() : string.Empty)
                           + " | " + BotStats.FormatStates(s.StateTime, 4, true) + " | now: " + a.StateDetail());
             }
@@ -220,12 +254,15 @@ namespace CW.Bots
                       + t.Chat + " chat lines, " + t.Radio + " radio calls, first shot median "
                       + (median < 0f ? "-" : median.ToString("F2") + "s over " + t.FirstShots.Count));
 
+            lines.Add("  movement: stuck " + t.Stucks + " times, moved to a walkable point " + t.Nudges + ", restarted from spawn " + t.Respawns
+                      + ", longest jam " + t.LongestJam.ToString("F1") + "s; moves used: " + BotStats.FormatMoves(t.Moves, 18));
+
             // Console gets the summary (Print also logs it); the log and the file get every line.
             var sb = new StringBuilder();
             for (int i = 0; i < lines.Count; i++)
             {
                 sb.AppendLine(lines[i]);
-                if (i <= 1 || i == lines.Count - 1) Refl.Print(lines[i]);
+                if (i <= 1 || i >= lines.Count - 2) Refl.Print(lines[i]);
                 else Plugin.Log.LogInfo(lines[i]);
             }
             WriteFile(sb.ToString());

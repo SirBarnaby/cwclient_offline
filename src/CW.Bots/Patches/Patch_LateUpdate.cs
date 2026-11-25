@@ -20,7 +20,7 @@ namespace CW.Bots.Patches
             return AccessTools.Method(AccessTools.TypeByName("BotNetPlayer"), "LateUpdate");
         }
 
-        private static void Prefix()
+        private static void Prefix(object __instance)
         {
             var dir = BotDirector.Instance;
             if (dir == null || !Refl.Ready) return;
@@ -28,7 +28,7 @@ namespace CW.Bots.Patches
             try
             {
                 var game = dir.CachedGame;
-                if (game != null) Refl.SetBotType(dir.ClaimTeam(game));
+                if (game != null) Refl.SetBotType(dir.ClaimTeam(game, __instance));
             }
             catch (System.Exception e)
             {

@@ -41,12 +41,10 @@ namespace CW.Bots
         private float _lookPitchBias;
         private float _repathAt;
         private int _repathFails;
-        private Vector3 _lastSample;
-        private float _sampleAt;
-        private float _stuckSince = -1f;
-        private int _sidestep = 1;
-        private float _jumpUntil;
         private Vector3 _lastRoam;
+        private int _goalSerial;
+        private bool _linkJump;
+        private float _linkJumpAt;
 
         // Orders from the human's radio and from events.
         internal object FollowTarget;
@@ -68,15 +66,19 @@ namespace CW.Bots
             _goal = Goal.None;
             _campSpot = null;
             _arrivedAt = -1f;
-            _stuckSince = -1f;
+            _ladder.Reset();
+            ResetPlays();
             _planting = false;
             _engaged = null;
             FollowTarget = null;
             FollowUntil = 0f;
             HoldUntil = 0f;
             TeabagUntil = 0f;
-            _lookPitchBias = Brain == null ? 0f : Brain.Rng.Gauss(0f, 2.5f);
+            _lookPitchBias = Brain == null ? 0f : Gaze.RollBias(Brain.Rng);
         }
+
+        /// <summary>Where the view rests when there is nothing to look at: near level, never at the floor.</summary>
+        private float RestPitch { get { return Gaze.RestPitch(Brain.Skill.CrosshairPlacement, _lookPitchBias); } }
 
         /// <summary>Drop the current plan so the next frame picks a fresh one.</summary>
         internal void Replan() { _goal = Goal.None; }
@@ -91,14 +93,49 @@ namespace CW.Bots
 
             Vector3 moveDir, lookAhead;
             bool moving = Steer(dir, now, out moveDir, out lookAhead);
-            int buttons = moving ? MoveButtons(Yaw, moveDir) : 0;
+            int buttons = moving ? MoveKeys(Yaw, moveDir) : 0;
+            if (moving && _linkJump) buttons |= Btn.Jump;
+            _linkJump = false;
             buttons |= AtGoal(dir, now, moving);
+            if (moving) buttons = CornerPlays(dir, now, moveDir, buttons);
+            else _cornerAim = false;
             LookAround(dir, now, moving, lookAhead);
             buttons |= Habits(now, moving);
-            buttons |= RageSpray(now);
-            WantsWalk = moving && Sneaking(dir);
+            buttons |= BlindFire(dir, now);
+            buttons |= StrayShot(now);
+            WantsWalk = moving && (Sneaking(dir) || CornerWalk);
+            if (moving) buttons = StrafeJump(dir, now, moveDir, buttons);
             return buttons;
         }
+
+        /// <summary>
+        /// Keys for an exact direction. Eight key directions are not enough to walk a straight line
+        /// to a waypoint that is off to one side, so between two of them the keys alternate, weighted
+        /// so the average is the direction asked for (a person does the same with small taps).
+        /// </summary>
+        private int MoveKeys(float yaw, Vector3 worldDir)
+        {
+            float rad = yaw * Mathf.Deg2Rad;
+            float sin = Mathf.Sin(rad), cos = Mathf.Cos(rad);
+            float fwd = worldDir.x * sin + worldDir.z * cos;
+            float rgt = worldDir.x * cos - worldDir.z * sin;
+            if (fwd * fwd + rgt * rgt < 0.0004f) return 0;
+
+            float oct = Mathf.Atan2(rgt, fwd) * Mathf.Rad2Deg / 45f;
+            int lo = Mathf.FloorToInt(oct);
+            float frac = oct - lo;
+            if (frac < KeySnap) return Btn.Octant(lo);
+            if (frac > 1f - KeySnap) return Btn.Octant(lo + 1);
+
+            _keyPhase += _dt / KeyTapSeconds;
+            if (_keyPhase >= 1f) _keyPhase -= Mathf.Floor(_keyPhase);
+            return Btn.Octant(_keyPhase < frac ? lo + 1 : lo);
+        }
+
+        /// <summary>Within this share of a key direction (about six degrees) the one key is held.</summary>
+        private const float KeySnap = 0.14f;
+        private const float KeyTapSeconds = 0.14f;
+        private float _keyPhase;
 
         // ------------------------------------------------------------------ goals
 
@@ -137,7 +174,7 @@ namespace CW.Bots
             _goalRadius = radius;
             _goalWhy = why;
             _interactState = null;
-            if (!same) { _arrivedAt = -1f; _planting = false; }
+            if (!same) { _arrivedAt = -1f; _planting = false; _goalSerial++; }
             var grid = BotDirector.Instance == null ? null : BotDirector.Instance.Grid;
             if (grid != null) FocusOn(grid, pos);
         }
@@ -241,9 +278,10 @@ namespace CW.Bots
                 case Archetype.Clown: wish -= 0.2f; break;
             }
             if (_weapon.IsSniper) wish += 0.3f;
-            int mode = dir.Objectives.Mode;
-            if (mode == Modes.GunGame) wish *= 0.35f;
-            else if (mode == Modes.TeamElimination && dir.RoundAge < 25f) wish += 0.15f;
+            var mode = dir.Mode;
+            wish *= mode.Camping;
+            // One life a round: people set up and wait at the start.
+            if (dir.Rounds && dir.RoundAge < 25f) wish += 0.15f * mode.LifeValue;
             return Mathf.Clamp(wish, 0.02f, 0.85f);
         }
 
@@ -267,14 +305,18 @@ namespace CW.Bots
 
             // Hunters head for the latest fight or, in round modes, away from their own spawn.
             Vector3 contact;
-            if (b.Mood.AggressionNow > 0.55f && dir.Blackboard.Contact(Team, 15f, out contact)) return contact;
+            if (b.Mood.AggressionNow * dir.Mode.Aggression > 0.55f && dir.Blackboard.Contact(Team, 15f, out contact)) return contact;
+
+            // Friends who queued together stay together, and in team modes people drift toward team-mates.
+            Vector3 mate;
+            if (dir.GroupPoint(this, out mate)) return mate;
 
             if (spots != null && spots.Lanes.Count > 0)
             {
                 Vector3 best = spots.Lanes[b.Rng.Next(spots.Lanes.Count)];
                 float bestScore = float.MinValue;
                 Vector3 home = dir.SpawnCentre(Team);
-                bool round = dir.Objectives.Mode == Modes.TeamElimination;
+                bool round = dir.Rounds;
                 for (int i = 0; i < 10; i++)
                 {
                     Vector3 lane = spots.Lanes[b.Rng.Next(spots.Lanes.Count)];
@@ -444,6 +486,14 @@ namespace CW.Bots
             float d = flat.magnitude;
             if (d < 0.01f) return false;
             moveDir = flat / d;
+
+            // A ledge on the route is jumped as it is reached, not after bumping into it.
+            if (d < 1.6f && wp.y - Position.y > 0.3f && now >= _linkJumpAt && PathIndex > 0
+                && dir.Query.LinkKind(Path[PathIndex - 1], Path[PathIndex]) == LinkFlag.Jump)
+            {
+                _linkJump = true;
+                _linkJumpAt = now + 0.5f;
+            }
             int ahead = Mathf.Min(Path.Count - 1, PathIndex + 3);
             lookAhead = grid.Pos[Path[ahead]];
             State = _goalWhy;
@@ -505,25 +555,37 @@ namespace CW.Bots
             Vector3 point;
             bool havePoint = true;
 
+            // A known threat is looked at exactly. A glance down a lane is a direction: its height is
+            // only trusted from a distance, so a nearby point on the ground never drags the view down.
+            bool exact = true;
             if (Hearing.RecentlyHurt(2.5f)) { point = Hearing.AttackerAt + Vector3.up * 1.4f; urgency = 1f; }
             else if (Hearing.HeardSomething(3.5f, out heard) && (heard - Position).sqrMagnitude < 2500f) { point = heard + Vector3.up * 1.3f; urgency = 0.75f; }
+            else if (_cornerAim) { point = _goalPos + Vector3.up * 1.3f; urgency = 0.8f; }
             else if (Eyes.HasMemory(2.5f)) { point = Eyes.LastKnown; urgency = 0.7f; }
             else if (_planting && Brain.Rng.Chance(0.02f)) { point = Muzzle + Quaternion.Euler(0f, Brain.Rng.Range(0f, 360f), 0f) * Vector3.forward * 10f; }
-            else if (now < _glanceUntil) point = _glancePoint;
-            else havePoint = PickGlance(dir, now, moving, lookAhead, out point);
+            else
+            {
+                exact = false;
+                if (now < _glanceUntil) point = _glancePoint;
+                else havePoint = PickGlance(dir, now, moving, lookAhead, out point);
+            }
 
+            float rest = RestPitch;
             float yaw, pitch;
             if (havePoint)
             {
                 yaw = YawTo(Muzzle, point);
-                pitch = PitchTo(Muzzle, point);
+                bool near = new Vector2(point.x - Muzzle.x, point.z - Muzzle.z).sqrMagnitude < 64f;
+                pitch = exact || !near ? PitchTo(Muzzle, point) : rest;
             }
             else
             {
                 if (Camping && _campSpot != null) yaw = _campSpot.WatchYaw;
                 else if (moving && lookAhead != Vector3.zero) yaw = YawTo(Position, lookAhead);
                 else yaw = aim.Yaw;
-                pitch = Mathf.Lerp(16f, 1f, s.CrosshairPlacement) + _lookPitchBias;
+                pitch = rest;
+                if (moving && lookAhead != Vector3.zero)
+                    pitch = Gaze.TravelPitch(rest, lookAhead.y - Position.y, new Vector2(lookAhead.x - Position.x, lookAhead.z - Position.z).magnitude);
             }
             aim.Look(yaw, pitch, _dt, urgency);
         }
@@ -571,9 +633,9 @@ namespace CW.Bots
         private bool Sneaking(BotDirector dir)
         {
             var p = Brain.P;
-            if (dir.Objectives.Mode == Modes.GunGame || Brain.Mood.Current == Episode.CrashOut) return false;
+            if (Brain.Mood.Current == Episode.CrashOut) return false;
             if (_goal == Goal.Follow || _interactState != null) return false;
-            if (p.WalkHabit < 0.35f && !p.Is(Archetype.Lurker)) return false;
+            if (p.WalkHabit * dir.Mode.Sneak < 0.35f && !p.Is(Archetype.Lurker)) return false;
             Vector3 c, heard;
             bool near = (dir.Blackboard.Contact(Team, 8f, out c) && (c - Position).sqrMagnitude < 900f)
                         || (Hearing.HeardSomething(8f, out heard) && (heard - Position).sqrMagnitude < 900f)
@@ -627,45 +689,12 @@ namespace CW.Bots
             if (PathIndex < Path.Count && (PathIndex != _pulledAtIndex || Time.time >= _pullAt))
             {
                 _pullAt = Time.time + 0.25f;
-                int pulled = dir.Query.StringPull(Path, PathIndex, Position, dir.Radius, dir.Height, dir.Mask);
+                // Good players cut the corner early; new ones follow the wall round.
+                int reach = Mathf.RoundToInt(Mathf.Lerp(3f, 8f, Brain.Skill.PathSmoothing));
+                int pulled = dir.Query.StringPull(Path, PathIndex, Position, dir.Radius, dir.Height, dir.Mask, reach);
                 if (pulled > PathIndex) PathIndex = pulled;
                 _pulledAtIndex = PathIndex;
             }
-        }
-
-        private int StuckLogic(int moveButtons)
-        {
-            int extra = 0;
-            bool wantsMove = (moveButtons & MoveMask) != 0;
-            float now = Time.time;
-
-            if (now - _sampleAt >= 0.25f)
-            {
-                float moved = (Position - _lastSample).magnitude;
-                _lastSample = Position;
-                _sampleAt = now;
-                if (wantsMove && moved < 0.08f) { if (_stuckSince < 0f) _stuckSince = now; }
-                else _stuckSince = -1f;
-            }
-            if (_stuckSince < 0f) return 0;
-
-            float stuckFor = now - _stuckSince;
-            if (stuckFor > 0.3f && now > _jumpUntil)
-            {
-                extra |= Btn.Jump;
-                _jumpUntil = now + 0.6f;
-            }
-            if (stuckFor > 0.8f) extra |= _sidestep > 0 ? Btn.Right : Btn.Left;
-            if (stuckFor > 1.8f)
-            {
-                Stats.Stucks++;
-                _sidestep = -_sidestep;
-                _strafeDir = -_strafeDir;
-                _stuckSince = -1f;
-                _repathAt = 0f;
-                RouteFailed();
-            }
-            return extra;
         }
 
         /// <summary>Three failed routes in a row: this goal is unreachable, so drop it and choose again.</summary>

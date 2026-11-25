@@ -79,7 +79,7 @@ namespace CW.Bots.Core
         public float Pressure;
         /// <summary>What the game offers right now.</summary>
         public Needs Have;
-        /// <summary>Per-mode multiplier for this kind of move (1 = neutral).</summary>
+        /// <summary>Per-mode multiplier for this kind of move (1 = neutral, 0 = not in this mode).</summary>
         public float ModeScale;
     }
 
@@ -173,7 +173,7 @@ namespace CW.Bots.Core
                 p *= 0.6f + 0.8f * HabitOf(c.Who, row.Habit);
             }
             if (c.Pressure > 0f) p *= MathX.Lerp(1f, row.UnderPressure, c.Pressure);
-            if (c.ModeScale > 0f) p *= c.ModeScale;
+            p *= c.ModeScale;
             return MathX.Clamp01(p);
         }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CW.Bots.Core;
 using UnityEngine;
 
 namespace CW.Bots.Nav
@@ -14,7 +15,14 @@ namespace CW.Bots.Nav
         private readonly int[] _stamp;
         private readonly bool[] _closed;
         private readonly Heap _open;
+        private readonly float[] _edgeCost;
         private int _run;
+
+        /// <summary>Stretches bots got stuck on (see <see cref="EdgeMemory"/>); null until the director loads it.</summary>
+        internal EdgeMemory Learned;
+
+        /// <summary>Extra cost per step, in metres, for each missing neighbour: routes keep a cell off walls and ledges.</summary>
+        private const float WallHug = 0.14f;
 
         internal int LastExpanded { get; private set; }
 
@@ -27,6 +35,24 @@ namespace CW.Bots.Nav
             _stamp = new int[n];
             _closed = new bool[n];
             _open = new Heap(n);
+
+            // A node with all eight neighbours is open floor; fewer means a wall, a ledge or clutter
+            // next to it. People do not walk with a shoulder on the wall, and that is where bots snag.
+            _edgeCost = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                int walk = 0;
+                for (int l = grid.LinkStart[i]; l < grid.LinkStart[i + 1]; l++) if (grid.LinkFlags[l] == LinkFlag.Walk) walk++;
+                _edgeCost[i] = Mathf.Max(0, 8 - walk) * WallHug;
+            }
+        }
+
+        /// <summary>The kind of link from one node to a neighbour, or -1 when they are not linked.</summary>
+        internal int LinkKind(int from, int to)
+        {
+            if (from < 0 || from >= _g.Count) return -1;
+            for (int l = _g.LinkStart[from]; l < _g.LinkStart[from + 1]; l++) if (_g.LinkTo[l] == to) return _g.LinkFlags[l];
+            return -1;
         }
 
         internal bool FindPath(int start, int goal, List<int> outPath)
@@ -61,10 +87,15 @@ namespace CW.Bots.Nav
                     Touch(nb);
                     if (_closed[nb]) continue;
 
-                    float step = Vector3.Distance(_g.Pos[cur], _g.Pos[nb]);
+                    float step = Vector3.Distance(_g.Pos[cur], _g.Pos[nb]) + _edgeCost[nb];
                     byte f = _g.LinkFlags[i];
                     if (f == LinkFlag.Jump) step += 1.5f;
                     else if (f == LinkFlag.Drop) step += 0.75f;
+                    if (Learned != null && Learned.Count > 0)
+                    {
+                        if (Learned.Blocked(cur, nb)) continue;
+                        step += Learned.Penalty(cur, nb);
+                    }
 
                     float tentative = _gScore[cur] + step;
                     if (tentative >= _gScore[nb]) continue;
@@ -98,10 +129,11 @@ namespace CW.Bots.Nav
             outPath.Reverse();
         }
 
-        internal int StringPull(List<int> path, int from, Vector3 pos, float radius, float height, int mask)
+        /// <summary>The furthest of the next <paramref name="reach"/> waypoints the body can walk to in a straight line.</summary>
+        internal int StringPull(List<int> path, int from, Vector3 pos, float radius, float height, int mask, int reach)
         {
             int best = from;
-            int limit = Mathf.Min(path.Count - 1, from + 6);
+            int limit = Mathf.Min(path.Count - 1, from + reach);
             for (int i = limit; i > from; i--)
             {
                 if (DirectWalk(pos, _g.Pos[path[i]], radius, height, mask)) { best = i; break; }

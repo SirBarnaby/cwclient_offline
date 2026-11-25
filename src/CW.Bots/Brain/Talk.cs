@@ -48,6 +48,7 @@ namespace CW.Bots.Brain
         private readonly Dictionary<string, string> _vars = new Dictionary<string, string>();
         private readonly Rng _rng = new Rng((ulong)DateTime.Now.Ticks);
         private readonly float[] _teamRadioAt = { -99f, -99f };
+        private readonly float[] _teamRadioFree = { -99f, -99f };
         private readonly Dictionary<int, FloodWindow> _flood = new Dictionary<int, FloodWindow>();
 
         /// <summary>Mirror of the server's flood counter (g_floodTimer 10 s, kick above g_floodCounter 3).</summary>
@@ -62,7 +63,8 @@ namespace CW.Bots.Brain
 
         internal static string FilePath
         {
-            get { return Path.Combine(Path.Combine(Paths.ConfigPath, "cw_bots"), "chat_en.txt"); }
+            // A new file name for the 3.0 chat: the 2.0 file (chat_en.txt) had the long, made-up lines.
+            get { return Path.Combine(Path.Combine(Paths.ConfigPath, "cw_bots"), "chat_v3.txt"); }
         }
 
         internal static string DefaultText()
@@ -100,27 +102,45 @@ namespace CW.Bots.Brain
         {
             _queue.Clear();
             _flood.Clear();
+            Director.NewMatch();
         }
 
+        /// <summary>Who may type and how often (voices, the lobby's budget, per-player caps).</summary>
+        internal readonly ChatDirector Director = new ChatDirector();
+
         /// <summary>
-        /// Maybe say a line from a category. chance is the base probability; it is scaled by how
-        /// chatty the person is. Returns true when something was queued.
+        /// Maybe say a line. <paramref name="facts"/> is what is known to be true about the moment:
+        /// only lines whose claims are all among those facts can be picked, so nobody describes a
+        /// thing that did not happen. Whether anything is said at all is up to the chat director.
+        /// Returns true when a line was queued.
         /// </summary>
-        internal bool Say(BotAgent who, string category, float chance, bool teamOnly, bool urgent, string otherName)
+        internal bool Say(BotAgent who, string category, ChatEvent ev, Fact facts, bool teamOnly, string otherName, bool addressed = false)
         {
             if (!Plugin.ChatEnabled.Value || who == null || who.Brain == null || who.QuitScheduled) return false;
             var b = who.Brain;
             float now = UnityEngine.Time.time;
-            if (!b.CanChat(now, urgent)) return false;
-
-            float p = chance * MathX.Lerp(0.35f, 1.6f, b.P.Chattiness);
-            if (b.Mood.Current == Episode.CrashOut) p *= 1.6f;
-            if (!_rng.Chance(p)) return false;
+            bool urgent = ev == ChatEvent.Reply || ev == ChatEvent.Status || ev == ChatEvent.Outburst;
+            if (!b.CanChat(now, urgent) || _book.Count(category) == 0) return false;
 
             var dir = BotDirector.Instance;
             bool team = dir != null && dir.IsTeamGame;
-            string line = _book.Pick(b.Rng, category, b.AsSpeaker(team));
+            var speaker = b.AsSpeaker(team, facts | ChatLint.Implied(category));
+            // Is there anything this person could truthfully say? Checked before the budget is spent.
+            string line = _book.Pick(b.Rng, category, speaker);
             if (string.IsNullOrEmpty(line)) return false;
+
+            var ask = new ChatAsk
+            {
+                Who = who.Group,
+                Event = ev,
+                Facts = facts,
+                Chattiness = b.P.Chattiness,
+                Toxicity = b.P.Toxicity,
+                Dead = !who.Alive,
+                InCombat = who.Alive && (who.Eyes.Noticed || who.Hearing.RecentlyHurt(2f)),
+                Addressed = addressed
+            };
+            if (!Director.Allow(ask, now, _rng)) return false;
 
             FillVars(who, otherName);
             line = ChatBook.Fill(line, _vars);
@@ -128,6 +148,20 @@ namespace CW.Bots.Brain
             Queue(who, line, lineIsTeam ? Refl.ChatTeam : Refl.ChatAll, urgent, now);
             b.Chatted(now);
             return true;
+        }
+
+        /// <summary>Tells the chat director who is on the server (it picks the few who talk).</summary>
+        internal void SetLobby(BotDirector dir)
+        {
+            var ids = new List<int>();
+            var chatty = new List<float>();
+            foreach (var a in dir.Agents)
+            {
+                if (a.Brain == null || a.QuitScheduled) continue;
+                ids.Add(a.Group);
+                chatty.Add(a.Brain.P.Chattiness);
+            }
+            Director.SetLobby(ids, chatty, _rng);
         }
 
         private void FillVars(BotAgent who, string otherName)
@@ -138,7 +172,7 @@ namespace CW.Bots.Brain
             _vars["k"] = b.Mood.Kills.ToString();
             _vars["d"] = b.Mood.Deaths.ToString();
             _vars["streak"] = b.Mood.Streak.ToString();
-            _vars["level"] = who.GunLevelText ?? b.P.Level.ToString();
+            _vars["level"] = who.GunLevelText ?? b.Level.ToString();
             _vars["map"] = Refl.MapName;
             _vars["weapon"] = who.WeaponName ?? "gun";
             _vars["n"] = who.EnemiesAlive.ToString();
@@ -167,7 +201,14 @@ namespace CW.Bots.Brain
         }
 
         /// <summary>The game's own radio: voice to the team plus the matching text line.</summary>
-        internal bool Radio(BotAgent who, RadioCall call)
+        internal bool Radio(BotAgent who, RadioCall call) { return Radio(who, call, false); }
+
+        /// <summary>
+        /// <paramref name="answer"/>: a reply to the human's own radio call, which is always worth
+        /// hearing. Anything else keeps the team's radio quiet for a good while afterwards, so calls
+        /// stay occasional the way they are with people.
+        /// </summary>
+        internal bool Radio(BotAgent who, RadioCall call, bool answer)
         {
             if (!Plugin.ChatEnabled.Value || who == null || who.Brain == null || who.Server == null || who.QuitScheduled) return false;
             var dir = BotDirector.Instance;
@@ -175,7 +216,7 @@ namespace CW.Bots.Brain
 
             float now = UnityEngine.Time.time;
             int team = who.Team == 0 ? 0 : 1;
-            if (now - _teamRadioAt[team] < 3f) return false;
+            if (now - _teamRadioAt[team] < 3f || (!answer && now < _teamRadioFree[team])) return false;
 
             int v = _rng.Next(2);
             string voice, textKey;
@@ -203,6 +244,7 @@ namespace CW.Bots.Brain
             if (!Refl.ServerRadio(voice, who.Team == 0)) return false;
             who.Stats.Radio++;
             _teamRadioAt[team] = now;
+            if (!answer) _teamRadioFree[team] = now + _rng.Range(15f, 25f);
             string text = textKey == null ? null : Refl.Lang(textKey);
             if (!string.IsNullOrEmpty(text) && (info == Refl.ChatRadioAtHit || TakeFloodSlot(who.Group, now))) Refl.ServerChat(who.Server, text, info);
             return true;
@@ -282,7 +324,7 @@ namespace CW.Bots.Brain
                 string cat = ChatBrain.CategoryFor(intent) ?? (addressed ? "reply_name" : null);
                 if (cat == null) continue;
 
-                if (Say(a, cat, 10f, teamChat, true, nick)) replies++;
+                if (Say(a, cat, ChatEvent.Reply, Fact.Human, teamChat, nick, addressed)) replies++;
             }
         }
 

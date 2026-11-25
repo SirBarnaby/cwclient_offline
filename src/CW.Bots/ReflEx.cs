@@ -13,14 +13,14 @@ namespace CW.Bots
 
         private static MethodInfo _serverChat, _serverRadio, _piNickGet, _idGet;
         private static MethodInfo _matchStateGet, _placementGet, _playerDisconnected, _quitFromServer, _beaconGet;
-        private static FieldInfo _fUiNick, _fUiClanTag, _fUiNickColor, _fPiLevel, _fPiClanTag, _fPiUserId, _fPiNickColor;
-        private static FieldInfo _fTacticalPoints, _fTpState, _fPlacementState;
+        private static Core.FastField _fUiNick, _fUiClanTag, _fUiNickColor, _fPiLevel, _fPiClanTag, _fPiUserId, _fPiNickColor;
+        private static Core.FastField _fTacticalPoints, _fTpState, _fPlacementState;
         private static MethodInfo _obscuredToInt;
-        private static FieldInfo _fWpName, _fWpShortName, _fPiBuffs, _fBearPlacement, _fBearWins, _fUsecWins;
+        private static Core.FastField _fWpName, _fWpShortName, _fPiBuffs, _fBearPlacement, _fBearWins, _fUsecWins;
         private static MethodInfo _gameModeInfo, _pointInAction;
-        private static FieldInfo _fIsWalk, _fBotMove, _fTeamChosen;
+        private static Core.FastField _fIsWalk, _fBotMove, _fTeamChosen;
         private static MethodInfo _netPlayerGet, _isRoundedGet, _serverUtcGet;
-        private static FieldInfo _fCanSpawn, _fRespawnTime;
+        private static Core.FastField _fCanSpawn, _fRespawnTime;
 
         private static void InitEx()
         {
@@ -87,7 +87,7 @@ namespace CW.Bots
 
             if (_fPiUserId != null)
             {
-                foreach (var m in _fPiUserId.FieldType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                foreach (var m in _fPiUserId.Field.FieldType.GetMethods(BindingFlags.Public | BindingFlags.Static))
                 {
                     if (m.Name == "op_Implicit" && m.ReturnType == typeof(int)) { _obscuredToInt = m; break; }
                 }
@@ -309,7 +309,7 @@ namespace CW.Bots
 
         internal static IList TacticalPoints(object game)
         {
-            return game == null || _fTacticalPoints == null || !_fTacticalPoints.DeclaringType.IsInstanceOfType(game)
+            return game == null || _fTacticalPoints == null || !_fTacticalPoints.Field.DeclaringType.IsInstanceOfType(game)
                 ? null
                 : _fTacticalPoints.GetValue(game) as IList;
         }

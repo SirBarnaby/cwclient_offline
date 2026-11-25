@@ -17,12 +17,20 @@ namespace CW.Bots.Ai
         internal bool IsAim;
         internal string Name;
         internal object Weapon;
+        /// <summary>Goes through thin cover (from the game's own pierce value for this gun).</summary>
+        internal bool Pierces;
 
         internal bool IsSniper { get { return Nature == WeaponNatures.Sniper; } }
         internal bool IsShotgun { get { return Nature == WeaponNatures.Shotgun; } }
         internal bool IsKnife { get { return Nature == WeaponNatures.Knife; } }
         internal bool IsPistol { get { return Nature == WeaponNatures.Pistol || Nature == WeaponNatures.AutoPistol; } }
         internal bool IsLong { get { return Nature == WeaponNatures.Rifle || Nature == WeaponNatures.Machinegun || Nature == WeaponNatures.Sniper; } }
+
+        private static bool CanPierce(string name)
+        {
+            var facts = WeaponBook.Find(name);
+            return facts != null && facts.Pierce >= WeaponBook.WallbangPierce;
+        }
 
         /// <summary>Reads the gun in hand; what belongs to the gun itself is carried over from last frame's view until the gun changes.</summary>
         internal static WeaponView Read(object server, WeaponView last)
@@ -31,12 +39,14 @@ namespace CW.Bots.Ai
             var weapon = Refl.CurrentWeapon(ammo);
             var ws = Refl.WeaponState(weapon);
             bool same = weapon != null && ReferenceEquals(weapon, last.Weapon);
+            string name = same ? last.Name : Refl.WeaponName(weapon);
             return new WeaponView
             {
                 Weapon = weapon,
+                Pierces = same ? last.Pierces : CanPierce(name),
                 Nature = same ? last.Nature : Refl.WeaponNature(weapon),
                 Range = same ? last.Range : Refl.RangeMax(weapon),
-                Name = same ? last.Name : Refl.WeaponName(weapon),
+                Name = name,
                 Spread = Refl.Accuracy(weapon),
                 SingleShot = Refl.SingleShot(ws),
                 Empty = Refl.WeaponEmpty(weapon),
@@ -111,6 +121,15 @@ namespace CW.Bots.Ai
             WantsAds = WantsScope(w, dist, s.Skill);
 
             if (dist > MaxShootRange(w, s.Skill)) return 0;
+
+            // Spray and pray: the trigger goes down when the crosshair is anywhere near and stays down.
+            if (self.Spraying && !w.SingleShot && !w.IsSniper && !w.IsKnife && w.Nature != WeaponNatures.Pistol)
+            {
+                if (aimError > Mathf.Max(width * 3f, 7f)) { _fireHeld = false; return 0; }
+                _fireHeld = true;
+                Firing = true;
+                return Btn.Fire;
+            }
 
             float discipline = s.BurstDiscipline * b.Mood.DisciplineScale;
             float k = Mathf.Lerp(2.6f, 1.05f, s.Skill) * (1f + p.SprayHappy * 0.5f) * (1f + b.Mood.Tilt * 0.6f);

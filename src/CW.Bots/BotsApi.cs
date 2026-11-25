@@ -11,6 +11,7 @@ namespace CW.Bots
         private static int? _count;
         private static int? _difficulty;
         private static bool? _mixed;
+        private static string _gameLevel;
 
         /// <summary>Bots wanted on the server, 0-30.</summary>
         public static int Count
@@ -19,7 +20,7 @@ namespace CW.Bots
             set { _count = UnityEngine.Mathf.Clamp(value, 0, 30); }
         }
 
-        /// <summary>0 recruit, 1 regular, 2 veteran, 3 elite.</summary>
+        /// <summary>0 recruit, 1 regular, 2 veteran, 3 pro.</summary>
         public static int Difficulty
         {
             get { return _difficulty ?? Plugin.Skill.Value; }
@@ -31,6 +32,57 @@ namespace CW.Bots
         {
             get { return _mixed ?? Plugin.Mixed.Value; }
             set { _mixed = value; }
+        }
+
+        /// <summary>
+        /// How far along their accounts the bots are: "low", "mid", "high", "max" or "mixed" (each bot its own).
+        /// Decides guns, skills, armour and the level on the scoreboard; it has nothing to do with how well they play.
+        /// </summary>
+        public static string GameLevel
+        {
+            get { return _gameLevel ?? Plugin.GameLevel.Value; }
+            set { Core.LevelBand band; if (Core.GameLevel.TryParse(value, out band)) _gameLevel = Core.GameLevel.NameOf(band); }
+        }
+
+        /// <summary>The choices for <see cref="GameLevel"/>, in menu order.</summary>
+        public static string[] GameLevels { get { return new[] { "mixed", "low", "mid", "high", "max" }; } }
+
+        /// <summary>How much of each bot's personality shows, 0 to 1. Applies at once.</summary>
+        public static float Personality
+        {
+            get { return Plugin.Personality.Value; }
+            set
+            {
+                Plugin.Personality.Value = UnityEngine.Mathf.Clamp01(value);
+                if (BotDirector.Instance != null) BotDirector.Instance.SetStrength(Plugin.Personality.Value);
+            }
+        }
+
+        /// <summary>Chance that a full lobby brings a clan stack, 0 to 1.</summary>
+        public static float ClanChance
+        {
+            get { return Plugin.ClanChance.Value; }
+            set { Plugin.ClanChance.Value = UnityEngine.Mathf.Clamp01(value); }
+        }
+
+        /// <summary>Bots get a little sharper or duller with how the human is doing.</summary>
+        public static bool KeepItClose
+        {
+            get { return Plugin.KeepItClose.Value; }
+            set { Plugin.KeepItClose.Value = value; }
+        }
+
+        /// <summary>The move playbook as rows of "name|what it is|recruit|regular|veteran|pro" (chance per opportunity), for a settings page.</summary>
+        public static string[] Playbook
+        {
+            get
+            {
+                var rows = Core.Playbook.Rows;
+                var text = new string[rows.Length];
+                for (int i = 0; i < rows.Length; i++)
+                    text[i] = rows[i].Name + "|" + rows[i].What + "|" + rows[i].Rate[0] + "|" + rows[i].Rate[1] + "|" + rows[i].Rate[2] + "|" + rows[i].Rate[3];
+                return text;
+            }
         }
 
         /// <summary>Bots use chat and team radio.</summary>
@@ -55,7 +107,12 @@ namespace CW.Bots
             _count = null;
             _difficulty = null;
             _mixed = null;
+            string level = _gameLevel;
+            _gameLevel = null;
             var dir = BotDirector.Instance;
+            if (level != null) Plugin.GameLevel.Value = level;
+            Core.LevelBand band;
+            if (dir != null && level != null && Core.GameLevel.TryParse(level, out band) && band != dir.Band) dir.SetBand(band);
             if (dir != null) dir.ApplySettings(count, tier, mixed);
         }
     }

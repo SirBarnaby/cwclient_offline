@@ -22,6 +22,21 @@ namespace CW.Bots
         internal int SkillTier = 1;
         internal bool Mixed;
         internal int KitSeed = 1337;
+        /// <summary>The "bot game level" setting: how far along their accounts the bots are.</summary>
+        internal LevelBand Band = LevelBand.Mixed;
+        /// <summary>The personality strength setting, 0..1.</summary>
+        internal float Strength = Persona.DefaultStrength;
+
+        // The lobby as planned when it first fills: who is coming, and whether a few of them are a clan stack.
+        private readonly Queue<Persona> _drafted = new Queue<Persona>();
+        private readonly HashSet<string> _stackNames = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        private readonly Rng _crowdRng = new Rng((ulong)System.DateTime.Now.Ticks ^ 0x9E3779B97F4A7C15UL);
+        private string _stackTag;
+        private int _stackTeam = -1;
+        private bool _lobbyPlanned;
+
+        /// <summary>The clan tag of the stack on the server this session, or null.</summary>
+        internal string StackTag { get { return _stackTag; } }
 
         private struct Leaving
         {
@@ -37,7 +52,6 @@ namespace CW.Bots
         private readonly List<int> _scratch = new List<int>();
         private float _nextTopUp;
         private float _nextTrim;
-        private float _nextIdleChat = 30f;
         private int _humanTeam = -1;
         private readonly int[] _aliveCount = new int[2];
         private readonly bool[] _lastSaid = new bool[2];
@@ -69,18 +83,110 @@ namespace CW.Bots
             BotBrain b;
             if (!_brains.TryGetValue(group, out b))
             {
-                var taken = new List<string>();
-                foreach (var other in _brains.Values) taken.Add(other.Name);
-                var p = Roster.Draft(SkillTier, Mixed, taken) ?? Persona.Roll(new Rng((ulong)System.DateTime.Now.Ticks ^ (ulong)group), SkillProfile.CentreOf(SkillTier));
-                b = new BotBrain(p, Time.time);
+                if (!_lobbyPlanned && _brains.Count == 0) PlanLobby();
+                Persona p = null;
+                if (_drafted.Count > 0) p = _drafted.Dequeue();
+                if (p == null)
+                {
+                    var taken = new List<string>();
+                    foreach (var other in _brains.Values) taken.Add(other.Name);
+                    p = Roster.Draft(SkillTier, Mixed, taken) ?? Persona.Roll(new Rng((ulong)System.DateTime.Now.Ticks ^ (ulong)group), SkillProfile.CentreOf(SkillTier));
+                }
+                b = new BotBrain(p, Time.time, Strength, Band);
+                if (_stackTag != null && _stackNames.Contains(p.Name))
+                {
+                    b.InStack = true;
+                    b.P.ClanTag = _stackTag;
+                }
                 _brains[group] = b;
                 Roster.SaveIfDirty();
                 var a = AgentByGroup(group);
                 if (a != null) a.Brain = b;
-                Plugin.Log.LogInfo("bot g" + group + " is " + p.Name + " (" + p.Tag + ", " + SkillProfile.NameOf(p.Tier) + " " + p.Skill.ToString("F2") + ", lvl " + p.Level + ")");
+                Plugin.Log.LogInfo("bot g" + group + " is " + (b.P.ClanTag.Length > 0 ? "[" + b.P.ClanTag + "] " : string.Empty) + p.Name + " (" + p.Tag + ", "
+                                   + SkillProfile.NameOf(p.Tier) + " " + p.Skill.ToString("F2") + ", lvl " + b.Level + (b.InStack ? ", clan stack" : string.Empty) + ")");
             }
             Refl.SetProfileIdentity(userInfo, b.P.Name, b.P.ClanTag, NickColour(b.P));
             return b;
+        }
+
+        /// <summary>
+        /// The lobby is about to fill from empty: decide who is coming. Most of the time everyone
+        /// arrives alone; rarely three to five of them are friends with one clan tag who stay on one team.
+        /// </summary>
+        private void PlanLobby()
+        {
+            _lobbyPlanned = true;
+            ReleaseDraft();
+            _stackNames.Clear();
+            _stackTag = null;
+            _stackTeam = -1;
+
+            var lobby = new List<Persona>();
+            for (int i = 0; i < Mathf.Clamp(Wanted, 0, 30); i++)
+            {
+                var p = Roster.Draft(SkillTier, Mixed, null);
+                if (p == null) break;
+                lobby.Add(p);
+            }
+            var plan = Clans.Roll(_crowdRng, lobby, Mathf.Clamp01(Plugin.ClanChance.Value));
+            if (plan != null)
+            {
+                _stackTag = plan.Tag;
+                for (int i = 0; i < plan.Members.Length; i++) _stackNames.Add(lobby[plan.Members[i]].Name);
+                Plugin.Log.LogInfo("a clan stack is joining: [" + plan.Tag + "] x" + plan.Members.Length);
+            }
+            for (int i = 0; i < lobby.Count; i++) _drafted.Enqueue(lobby[i]);
+        }
+
+        /// <summary>People planned for the lobby who never joined go back to the pool.</summary>
+        private void ReleaseDraft()
+        {
+            while (_drafted.Count > 0) Roster.Leave(_drafted.Dequeue().Name);
+        }
+
+        private void ForgetLobbyPlan()
+        {
+            ReleaseDraft();
+            _stackNames.Clear();
+            _stackTag = null;
+            _stackTeam = -1;
+            _lobbyPlanned = false;
+        }
+
+        /// <summary>The team a clan stack plays on: wherever its first member lands, the rest follow.</summary>
+        private bool StackTeam(object bot, out int team)
+        {
+            team = -1;
+            if (_stackTag == null || bot == null || !IsTeamGame) return false;
+            BotBrain b;
+            try { b = BrainFor(Refl.Group(bot)); }
+            catch (System.Exception) { return false; }
+            if (b == null || !b.InStack) return false;
+            if (_stackTeam < 0) _stackTeam = _bearCount <= _usecCount ? 0 : 1;
+            team = _stackTeam;
+            return true;
+        }
+
+        /// <summary>The personality strength setting changed: everyone on the server tones up or down.</summary>
+        internal void SetStrength(float strength)
+        {
+            Strength = Mathf.Clamp01(strength);
+            foreach (var b in _brains.Values) b.Retemper(Strength);
+            _lobbyStamp = -1;
+        }
+
+        /// <summary>The bot game level setting changed: accounts, scoreboard levels and kits follow.</summary>
+        internal void SetBand(LevelBand band)
+        {
+            Band = band;
+            foreach (var kv in _brains) kv.Value.SetBand(band);
+            _kits.Clear();
+            foreach (var a in _agents.Values)
+            {
+                if (a.Brain == null || a.Server == null) continue;
+                try { Refl.SetPlayerIdentity(Refl.PlayerInfo(a.Server), a.Brain.Level, a.Brain.P.ClanTag, NickColour(a.Brain.P)); }
+                catch (System.Exception e) { Telemetry.Error("bot level", e); }
+            }
         }
 
         internal static string NickColour(Persona p)
@@ -96,7 +202,8 @@ namespace CW.Bots
             var b = BrainFor(group);
             ulong basis = b != null ? b.P.Seed : (ulong)group * 7919UL;
             int seed = (int)(Rng.Mix(basis ^ (ulong)(uint)KitSeed) & 0x7fffffff);
-            kit = Loadout.Roll(userInfo, seed, Plugin.SkillCount.Value, Plugin.Grenades.Value, b == null ? null : b.P);
+            var outfit = b != null ? b.Outfit : GameLevel.OutfitFor(GameLevel.LevelFor(Band, basis, 20), basis);
+            kit = Loadout.Roll(userInfo, seed, outfit, Plugin.SkillCount.Value, Plugin.Grenades.Value, b == null ? null : b.P);
             _kits[group] = kit;
             return kit;
         }
@@ -137,8 +244,8 @@ namespace CW.Bots
                 _nextTrim = now + (Wanted == 0 ? 0.25f : (float)(1.2 + _rng.NextDouble() * 2.0));
             }
 
+            if (_bodies.Count == 0 && _brains.Count == 0 && Wanted == 0 && _lobbyPlanned) ForgetLobbyPlan();
             Greetings(now);
-            IdleChat(now);
         }
 
         private BotAgent PickLeaver()
@@ -159,7 +266,7 @@ namespace CW.Bots
         {
             if (a == null || a.QuitScheduled) return;
             // The goodbye goes in before the bot counts as leaving (a leaving bot starts no new lines).
-            if (category != null) Talk.Say(a, category, 10f, false, true, null);
+            if (category != null) Talk.Say(a, category, category == "rage_quit" ? ChatEvent.Outburst : ChatEvent.Status, Fact.None, false, null);
             a.QuitScheduled = true;
             Telemetry.Leaves++;
             _leaving.Add(new Leaving { Agent = a, At = Time.time + delay });
@@ -306,17 +413,19 @@ namespace CW.Bots
                 if (b == null || b.Greeted || a.Server == null) continue;
                 if (now - b.JoinedAt < 3f + (b.P.Seed % 7)) continue;
                 b.Greeted = true;
-                Talk.Say(a, "hello", 0.35f, false, false, null);
-            }
-        }
 
-        private void IdleChat(float now)
-        {
-            if (now < _nextIdleChat || _agents.Count == 0) return;
-            _nextIdleChat = now + 25f + (float)_rng.NextDouble() * 50f;
-            var list = new List<BotAgent>(_agents.Values);
-            var a = list[_rng.Next(list.Count)];
-            if (a.Brain != null && !a.Eyes.HasMemory(10f)) Talk.Say(a, "idle", 0.5f, false, false, null);
+                // What a hello may truthfully mention: its own clan, the stack on the other side, an old score with the human.
+                Fact facts = Fact.None;
+                string name = null;
+                if (b.InStack) facts |= Fact.Clanmate;
+                else if (_stackTag != null && IsTeamGame && _stackTeam >= 0 && a.Team >= 0 && a.Team != _stackTeam) facts |= Fact.Stack;
+                if (b.Raw.Grudge >= 4)
+                {
+                    var human = NearestHuman(a.Position);
+                    if (human != null) { facts |= Fact.Grudge | Fact.Human; name = Refl.Nick(human); }
+                }
+                Talk.Say(a, "hello", ChatEvent.Hello, facts, false, name);
+            }
         }
 
         // ------------------------------------------------------------------ teams and humans
@@ -356,7 +465,7 @@ namespace CW.Bots
                 {
                     if (_aliveCount[t] != 1 || _aliveCount[1 - t] < 2 || _lastSaid[t]) continue;
                     foreach (var a in _agents.Values)
-                        if (a.Alive && a.Team == t) { _lastSaid[t] = true; Talk.Say(a, "team_last", 0.6f, false, false, null); break; }
+                        if (a.Alive && a.Team == t) { _lastSaid[t] = true; Talk.Say(a, "team_last", ChatEvent.Status, Fact.LastAlive, false, null); break; }
                 }
             }
         }
@@ -393,16 +502,6 @@ namespace CW.Bots
             return false;
         }
 
-        /// <summary>One random bot of a team (or anyone, team -1) maybe says a line.</summary>
-        internal void SayRandom(int team, string category, float chance, string otherName)
-        {
-            var pool = new List<BotAgent>();
-            foreach (var a in _agents.Values)
-                if (a.Brain != null && a.Server != null && (team < 0 || a.Team == team)) pool.Add(a);
-            if (pool.Count > 0) Talk.Say(pool[_rng.Next(pool.Count)], category, chance, false, false, otherName);
-        }
-
-        /// <summary>Apply the requested size and difficulty now (console and the sibling's server menu both land here).</summary>
         /// <summary>Lobby size and difficulty; also saves Skill and Mixed to the config.</summary>
         internal void ApplySettings(int count, int tier, bool mixed)
         {
@@ -414,6 +513,7 @@ namespace CW.Bots
             Plugin.Skill.Value = SkillTier;
             Plugin.Mixed.Value = Mixed;
             if (!changed) return;
+            ReleaseDraft();
 
             // A new difficulty swaps people over gradually rather than rewriting who is on the server.
             int swaps = 0;

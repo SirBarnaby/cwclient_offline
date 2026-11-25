@@ -62,6 +62,7 @@ namespace CW.Bots
         private void Awake()
         {
             Instance = this;
+            Mode = Core.ModeTable.For(Core.ModeTable.TeamElimination);
             Talk.Reload();
             Roster.Load();
         }
@@ -125,6 +126,13 @@ namespace CW.Bots
         private void Update()
         {
             if (!Refl.Ready || !Refl.PeerUp) return;
+            long t0 = Perf.Now;
+            try { Tick(); }
+            finally { Perf.AddDirector(Perf.Now - t0); }
+        }
+
+        private void Tick()
+        {
 
             object game = null;
             try
@@ -157,7 +165,7 @@ namespace CW.Bots
             PruneAgents();
             BindBodies(game, slowTick);
             TrackMatch(game, now);
-            if (slowTick) { _nextObjectives = now + 0.5f; RefreshObjectives(game); }
+            if (slowTick) { _nextObjectives = now + 0.5f; RefreshObjectives(game); RefreshMode(game); SaveLearned(false); }
             if (now >= _nextFootsteps) { _nextFootsteps = now + 0.2f; Footsteps(game); }
             UpdateCrowd(now);
             Talk.Update(this);
@@ -165,12 +173,14 @@ namespace CW.Bots
 
         private void LeftServer()
         {
+            SaveLearned(true);
             CancelBakes();
             _agents.Clear();
             _brains.Clear();
             _bodies.Clear();
             _leaving.Clear();
             _departed.Clear();
+            ForgetLobbyPlan();
             _heading.Clear();
             _kits.Clear();
             Talk.Clear();
@@ -190,6 +200,7 @@ namespace CW.Bots
 
         private void OnMapChanged(string map)
         {
+            SaveLearned(true);
             CancelBakes();
             _agents.Clear();
             _heading.Clear();
@@ -217,6 +228,7 @@ namespace CW.Bots
         {
             Grid = grid;
             Query = new NavQuery(grid);
+            LoadLearned(grid);
             _bakedMap = grid.Map;
             foreach (var a in _agents.Values) { a.Destination = -1; a.ClearPath(); a.Replan(); }
 
@@ -346,7 +358,7 @@ namespace CW.Bots
 
         private int _bearCount, _usecCount, _tallyFrame = -1;
 
-        internal int ClaimTeam(object game)
+        internal int ClaimTeam(object game, object bot)
         {
             if (_tallyFrame != Time.frameCount)
             {
@@ -365,6 +377,12 @@ namespace CW.Bots
                         else if (t == 1) _usecCount++;
                     }
                 }
+            }
+            int stack;
+            if (StackTeam(bot, out stack))
+            {
+                if (stack == 0) _bearCount++; else _usecCount++;
+                return stack;
             }
             if (_bearCount <= _usecCount) { _bearCount++; return 0; }
             _usecCount++;
@@ -429,8 +447,6 @@ namespace CW.Bots
 
         private void RefreshObjectives(object game)
         {
-            int oldState = Objectives.SiteState;
-            bool oldBeacon = Objectives.BeaconUp;
             _ownersBefore.Clear();
             foreach (var p in Objectives.Points) _ownersBefore.Add(p.Owner);
             Objectives.Refresh(game);
@@ -447,9 +463,6 @@ namespace CW.Bots
                 int attackers = Objectives.AttackersBear ? 0 : 1;
                 Planter = Nearest(attackers, Objectives.SitePos);
                 if (Objectives.BeaconUp) Defuser = Nearest(1 - attackers, Objectives.BeaconPos);
-                if (!oldBeacon && Objectives.BeaconUp && Planter != null) Talk.Say(Planter, "objective_planted", 0.5f, true, false, null);
-                if (oldState == Refl.PlacementDefusing && Objectives.SiteState != Refl.PlacementDefusing && !Objectives.BeaconUp && Defuser == null)
-                    SayRandom(1 - attackers, "objective_defused", 0.4f, null);
             }
 
             RefreshTeams(game);
@@ -469,7 +482,7 @@ namespace CW.Bots
                 foreach (var a in _agents.Values)
                 {
                     if (!a.Alive || a.Team != owner || (a.Position - pts[i].Pos).sqrMagnitude > (pts[i].Radius + 4f) * (pts[i].Radius + 4f)) continue;
-                    if (!Talk.Say(a, "capture", 0.3f, true, false, null) && IsTeamGame) Talk.Radio(a, RadioCall.GoodWork);
+                    if (IsTeamGame && a.Brain != null && a.Brain.Rng.Chance(0.3f)) Talk.Radio(a, RadioCall.GoodWork);
                     break;
                 }
             }

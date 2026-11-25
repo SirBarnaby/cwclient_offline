@@ -9,7 +9,7 @@ namespace CW.Bots
         internal static readonly string[] Names =
         {
             "bots", "botskill", "botmix", "botchat", "botantics", "botroster", "botspots", "botkits",
-            "navbake", "navinfo", "navdraw", "botdebug", "botreport"
+            "navbake", "navinfo", "navdraw", "navforget", "botdebug", "botreport", "botlevel", "botpersonality", "botmoves", "botperf"
         };
 
         internal static void Run(string cmd, string[] args)
@@ -30,6 +30,11 @@ namespace CW.Bots
                 case "navinfo": NavInfo(dir); break;
                 case "navdraw": NavDraw(args); break;
                 case "botreport": Telemetry.Report(dir); break;
+                case "botlevel": BotLevel(dir, args); break;
+                case "botpersonality": BotPersonality(dir, args); break;
+                case "botmoves": BotMoves(dir); break;
+                case "botperf": Perf.Report(dir); break;
+                case "navforget": Refl.Print("navforget: forgot " + dir.ForgetLearned() + " stretches the bots had learned to avoid on this map"); break;
                 case "botdebug":
                     dir.ShowDebug = args.Length == 0 ? !dir.ShowDebug : args[0] != "0";
                     Refl.Print("botdebug: " + (dir.ShowDebug ? "on" : "off"));
@@ -40,7 +45,8 @@ namespace CW.Bots
         private static string Describe(BotDirector dir)
         {
             return dir.BodyCount + " on server, " + dir.Wanted + " wanted, " + SkillProfile.NameOf(dir.SkillTier)
-                   + (dir.Mixed ? " (mixed)" : string.Empty) + ", chat " + OnOff(Plugin.ChatEnabled.Value) + ", antics " + OnOff(Plugin.Antics.Value);
+                   + (dir.Mixed ? " (mixed)" : string.Empty) + ", accounts " + GameLevel.NameOf(dir.Band)
+                   + ", personality " + dir.Strength.ToString("F2") + (dir.StackTag != null ? ", clan [" + dir.StackTag + "]" : string.Empty) + ", chat " + OnOff(Plugin.ChatEnabled.Value) + ", antics " + OnOff(Plugin.Antics.Value);
         }
 
         private static string OnOff(bool v) { return v ? "on" : "off"; }
@@ -82,7 +88,7 @@ namespace CW.Bots
             int tier;
             if (!int.TryParse(args[0], out tier))
             {
-                tier = -1;
+                tier = args[0] == "elite" ? SkillProfile.TierCount - 1 : -1; // the 2.0 name for pro
                 for (int i = 0; i < SkillProfile.TierCount; i++)
                     if (SkillProfile.NameOf(i) == args[0].ToLowerInvariant()) tier = i;
                 if (tier < 0) { Refl.Print("usage: botskill <0-" + (SkillProfile.TierCount - 1) + "|name> [mixed]"); return; }
@@ -92,6 +98,48 @@ namespace CW.Bots
             dir.ApplySettings(dir.Wanted, tier, mixed);
             Refl.Print("botskill: " + SkillProfile.NameOf(tier) + (mixed ? " (mixed)" : string.Empty) + " - bots who don't fit swap out over the next moments");
         }
+
+        private static void BotLevel(BotDirector dir, string[] args)
+        {
+            LevelBand band;
+            if (args.Length == 0 || !GameLevel.TryParse(args[0], out band))
+            {
+                Refl.Print("botlevel: " + GameLevel.NameOf(dir.Band) + " - usage: botlevel <low|mid|high|max|mixed>");
+                Refl.Print("  account level decides guns, skills and armour, not how well a bot plays (that is botskill)");
+                return;
+            }
+            Plugin.GameLevel.Value = GameLevel.NameOf(band);
+            dir.SetBand(band);
+            Refl.Print("botlevel: " + GameLevel.NameOf(band) + " - levels show now, new kits from the next respawn");
+        }
+
+        private static void BotPersonality(BotDirector dir, string[] args)
+        {
+            float v;
+            if (args.Length == 0 || !float.TryParse(args[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v))
+            {
+                Refl.Print("botpersonality: " + dir.Strength.ToString("F2") + " - usage: botpersonality <0..1> (0 = everyone plays it straight, 1 = full characters)");
+                return;
+            }
+            Plugin.Personality.Value = Mathf.Clamp01(v);
+            dir.SetStrength(Plugin.Personality.Value);
+            Refl.Print("botpersonality: " + dir.Strength.ToString("F2"));
+        }
+
+        /// <summary>The playbook: every move, how often each tier uses it, and how often it has been used this session.</summary>
+        private static void BotMoves(BotDirector dir)
+        {
+            var used = LobbyTotals.Of(dir).Moves;
+            Refl.Print("botmoves: chance per opportunity - recruit / regular / veteran / pro (used this session)");
+            for (int i = 0; i < Playbook.Rows.Length; i++)
+            {
+                var r = Playbook.Rows[i];
+                Refl.Print("  " + r.Name + ": " + Pct(r.Rate[0]) + " / " + Pct(r.Rate[1]) + " / " + Pct(r.Rate[2]) + " / " + Pct(r.Rate[3])
+                           + " x" + dir.Mode.MoveScale[i].ToString("0.##") + " in " + dir.Mode.Name + " (" + used[i] + ") - " + r.What);
+            }
+        }
+
+        private static string Pct(float v) { return v <= 0f ? "never" : (v * 100f).ToString(v < 0.1f ? "0.#" : "0") + "%"; }
 
         private static void Toggle(string[] args, string name, BepInEx.Configuration.ConfigEntry<bool> entry)
         {

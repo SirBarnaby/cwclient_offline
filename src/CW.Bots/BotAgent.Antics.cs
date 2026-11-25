@@ -15,8 +15,6 @@ namespace CW.Bots
         private float _trollActAt;
         private int _trollMode;
         private float _skyShotUntil;
-        private float _sprayUntil;
-        private float _nextSprayRoll;
 
         private void OnEpisodeStarted(BotDirector dir, Episode e)
         {
@@ -25,15 +23,14 @@ namespace CW.Bots
             switch (e)
             {
                 case Episode.CrashOut:
-                    dir.Talk.Say(this, "crash_out", 1.2f, false, true, b.LastKillerName);
+                    dir.Talk.Say(this, "crash_out", ChatEvent.Outburst, Fact.None, false, b.LastKillerName);
                     _knifeRush = b.Rng.Chance(0.3f);
                     break;
                 case Episode.Troll:
-                    dir.Talk.Say(this, "troll_start", 0.9f, false, true, null);
                     _trollMode = b.Rng.Next(3);
                     break;
                 case Episode.Afk:
-                    dir.Talk.Say(this, "afk_start", 1.5f, false, true, null);
+                    dir.Talk.Say(this, "afk_start", ChatEvent.Status, Fact.None, false, null);
                     break;
             }
             Replan();
@@ -47,7 +44,7 @@ namespace CW.Bots
             if (mood.Current == _lastEpisode) return;
             var ended = _lastEpisode;
             _lastEpisode = mood.Current;
-            if (ended == Episode.Afk) dir.Talk.Say(this, "afk_end", 1.5f, false, true, null);
+            if (ended == Episode.Afk) dir.Talk.Say(this, "afk_end", ChatEvent.Status, Fact.None, false, null);
             if (ended == Episode.CrashOut) _knifeRush = false;
             if (mood.WantsToQuit && !QuitScheduled) dir.RageQuit(this);
             Replan();
@@ -57,7 +54,7 @@ namespace CW.Bots
         {
             State = "afk";
             var aim = Brain.Aim;
-            aim.Look(aim.Yaw, 24f, _dt, 0.05f);
+            aim.Look(aim.Yaw, RestPitch, _dt, 0.05f);
             return 0;
         }
 
@@ -66,7 +63,7 @@ namespace CW.Bots
         {
             Brain.Mood.ForceEnd(Time.time);
             var dir = BotDirector.Instance;
-            if (dir != null) dir.Talk.Say(this, "afk_end", 2f, false, true, null);
+            if (dir != null) dir.Talk.Say(this, "afk_end", ChatEvent.Status, Fact.None, false, null);
             _lastEpisode = Episode.None;
         }
 
@@ -99,20 +96,6 @@ namespace CW.Bots
             return buttons;
         }
 
-        /// <summary>Crashing out: sometimes spray the wall the killer is hiding behind.</summary>
-        private int RageSpray(float now)
-        {
-            if (Brain.Mood.Current != Episode.CrashOut) return 0;
-            if (now >= _nextSprayRoll && Eyes.HasMemory(6f) && !Eyes.Visible)
-            {
-                _nextSprayRoll = now + Brain.Rng.Range(2f, 5f);
-                if (Brain.Rng.Chance(0.25f)) _sprayUntil = now + Brain.Rng.Range(0.5f, 1.4f);
-            }
-            if (now >= _sprayUntil) return 0;
-            Brain.Aim.Look(YawTo(Muzzle, Eyes.LastKnown), PitchTo(Muzzle, Eyes.LastKnown), _dt, 1f);
-            return Btn.Fire;
-        }
-
         /// <summary>This bot got a kill: celebrate, relocate, or both.</summary>
         internal void OnGotKill(Vector3 victimAt, bool victimHuman)
         {
@@ -124,7 +107,7 @@ namespace CW.Bots
                 TeabagAt = victimAt;
                 TeabagUntil = now + b.Rng.Range(1.8f, 3.2f);
                 var dir = BotDirector.Instance;
-                if (dir != null) dir.Talk.Say(this, "teabag", 0.5f, false, false, b.LastVictimName);
+                if (dir != null) dir.Talk.Say(this, "teabag", ChatEvent.Outburst, Fact.None, false, b.LastVictimName);
             }
 
             // Good players don't sit in the spot they just gave away.

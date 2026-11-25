@@ -121,15 +121,27 @@ namespace CW.Bots
             Hearing.OnDamaged(attacker, from, damage, sawItComing);
             if (!sawItComing) Eyes.PreferTarget(attacker);
             if (Brain == null) return;
+            if (!sawItComing) Startled(0.35f);
             if (Brain.Aim != null) Brain.Aim.Flinch(Mathf.Clamp(damage * 0.06f, 0.4f, 3f));
             if (Brain.Mood.Current == Episode.Afk) EndAfk();
             if (Brain.Mood.Current == Episode.Troll && !Refl.IsBotPlayer(attacker)) Brain.Mood.ForceEnd(Time.time);
             if (!Refl.IsBotPlayer(attacker)) LastHumanContactAt = Time.time;
         }
 
-        internal int Think(BotDirector dir)
+        /// <summary>
+        /// One frame of this bot. <paramref name="late"/>: the lobby is over its thinking budget for
+        /// this frame, so a bot that is not in a fight and thought last frame keeps last frame's keys
+        /// and view for one more frame. Nobody is put off two frames running.
+        /// </summary>
+        internal int Think(BotDirector dir, bool late)
         {
             if (_lastFrame == Time.frameCount) return _lastButtons;
+            if (late && _wasAlive && _lastFrame == Time.frameCount - 1 && !Eyes.Visible && Brain != null && Brain.Aim != null)
+            {
+                Perf.Skipped();
+                ApplyLook();
+                return _lastButtons;
+            }
             _lastFrame = Time.frameCount;
             _dt = Mathf.Clamp(Time.time - LastTick, 0.001f, 0.1f);
             LastTick = Time.time;
@@ -187,7 +199,7 @@ namespace CW.Bots
             else buttons = Act(dir, now);
 
             ApplyLook();
-            buttons |= StuckLogic(buttons);
+            buttons = StuckLogic(dir, buttons, now);
             buttons |= _aimKey.Drive(Gun.WantsAds && Eyes.Noticed, _weapon.IsAim, Btn.Aim, now);
             buttons |= _walkKey.Drive(WantsWalk && (buttons & MoveMask) != 0, Refl.IsWalking(_moveState), Btn.Walk, now);
             return buttons;
@@ -207,7 +219,7 @@ namespace CW.Bots
             if (!Eyes.Noticed && Plugin.StopToType.Value && dir.Talk.IsTyping(Group, now) && !Hearing.RecentlyHurt(3f))
             {
                 State = "typing";
-                Brain.Aim.Look(Brain.Aim.Yaw, 12f, _dt, 0.1f);
+                Brain.Aim.Look(Brain.Aim.Yaw, RestPitch, _dt, 0.1f);
                 return 0;
             }
 
@@ -232,6 +244,7 @@ namespace CW.Bots
             Gun.Reset();
             ResetMovement();
             dir.NoteSpawn(Team, Position);
+            Startled(1.2f);
         }
 
         private void RollEpisode(BotDirector dir, float now)

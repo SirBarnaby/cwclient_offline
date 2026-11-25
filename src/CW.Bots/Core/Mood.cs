@@ -31,9 +31,12 @@ namespace CW.Bots.Core
         private readonly Dictionary<string, int> _killedBy = new Dictionary<string, int>();
         private readonly Dictionary<string, int> _killed = new Dictionary<string, int>();
         private float _lastEpisodeEnd = -999f;
-        private readonly Persona _p;
+        private Persona _p;
 
         public Mood(Persona p) { _p = p; }
+
+        /// <summary>The same person with the personality turned up or down (the strength setting changed).</summary>
+        public void Rebind(Persona p) { if (p != null) _p = p; }
 
         public float AggressionNow
         {

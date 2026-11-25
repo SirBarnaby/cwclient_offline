@@ -5,11 +5,11 @@ using CW.Bots.Nav;
 using HarmonyLib;
 using UnityEngine;
 
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
 
 namespace CW.Bots
 {
-    [BepInPlugin(Guid, "CW Bots", "2.0.0")]
+    [BepInPlugin(Guid, "CW Bots", "3.0.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal const string Guid = "com.cw.bots";
@@ -29,6 +29,14 @@ namespace CW.Bots
         internal static ConfigEntry<bool> GuardEntities;
         internal static ConfigEntry<bool> UseGrenades;
         internal static ConfigEntry<bool> UseCover;
+        internal static ConfigEntry<string> GameLevel;
+        internal static ConfigEntry<float> Personality;
+        internal static ConfigEntry<float> ClanChance;
+        internal static ConfigEntry<bool> KeepItClose;
+        internal static ConfigEntry<float> ChatAmount;
+        internal static ConfigEntry<bool> WTaskGuns;
+        internal static ConfigEntry<float> ThinkBudgetMs;
+        internal static ConfigEntry<bool> FastReads;
 
         private void Awake()
         {
@@ -42,7 +50,21 @@ namespace CW.Bots
                 "Milliseconds of bake work per frame. Higher bakes faster and stutters more.");
 
             Skill = Config.Bind("bots", "Skill", 1,
-                "Difficulty: 0 recruit, 1 regular, 2 veteran, 3 elite. Bots who fit the level join the server. Change live with 'botskill'.");
+                "How well the bots play: 0 recruit, 1 regular, 2 veteran, 3 pro. Skill shows in movement and game sense far more than in aim: "
+                + "recruits walk in straight lines and spray, pros clear corners, jiggle, prefire and strafe-jump. Change live with 'botskill'.");
+            GameLevel = Config.Bind("bots", "GameLevel", "mixed",
+                "How far along their accounts the bots are, separate from how well they play: low, mid, high, max or mixed. "
+                + "Low levels bring starter guns and few skills; high levels better guns, more skills and armour; max brings W-task guns, "
+                + "FORT armour and a few careerist skills. Mixed gives every bot its own level. Change live with 'botlevel'.");
+            Personality = Config.Bind("bots", "Personality", Core.Persona.DefaultStrength,
+                "How much of each bot's personality shows, 0 to 1. Lower means fewer quirks, tantrums and jokes and a more even lobby; "
+                + "1 is the full 2.0 personalities. Change live with 'botpersonality'.");
+            ClanChance = Config.Bind("bots", "ClanChance", 0.12f,
+                "Chance, when a lobby of six or more fills, that three to five of the bots arrive as a clan: one tag, one team, moving together.");
+            KeepItClose = Config.Bind("bots", "KeepItClose", false,
+                "Nudge the bots' game sense a little by how you are doing, so a one-sided match drifts back toward even. Never touches their aim.");
+            ChatAmount = Config.Bind("bots", "ChatAmount", 1f,
+                "How much bots type without being spoken to: 1 is a normal public server (a few lines a match from a few regulars), 0 means they only answer you.");
             Mixed = Config.Bind("bots", "Mixed", false,
                 "Mixed lobby: everyone from newcomers to elites, centred on the chosen difficulty, like a real public server. Toggle with 'botmix'.");
             ChatEnabled = Config.Bind("bots", "Chat", true,
@@ -54,15 +76,25 @@ namespace CW.Bots
 
             RandomKits = Config.Bind("loadout", "RandomKits", true,
                 "Give each bot its own weapons and skills, matched to its personality, instead of copying the host's suit.");
-            SkillCount = Config.Bind("loadout", "SkillCount", 14,
-                "How many skills each bot rolls, on top of the grenade line. Prerequisites unlock automatically.");
+            SkillCount = Config.Bind("loadout", "SkillCount", -1,
+                "How many skills each bot unlocks. -1 follows the bot's account level (see GameLevel); a number forces that many for everyone.");
             Grenades = Config.Bind("loadout", "Grenades", true,
-                "Always roll the grenade skill line (efd, efd2, efd_throw, ...) so bots carry grenades.");
+                "Bots carry grenades: one at low levels, the full grenade line at high levels.");
+            WTaskGuns = Config.Bind("loadout", "WTaskGuns", true,
+                "Bots with the oldest accounts carry the W-task version of their gun.");
 
             UseGrenades = Config.Bind("combat", "UseGrenades", true,
                 "Bots throw grenades, solving a real ballistic arc for the target. Skilled bots throw more and better.");
             UseCover = Config.Bind("combat", "UseCover", true,
                 "Bots break to cover when reloading, hurt or outgunned, and crouch behind low cover.");
+
+            ThinkBudgetMs = Config.Bind("performance", "ThinkBudgetMs", 2.5f,
+                "Milliseconds of bot thinking allowed per frame before bots that are not in a fight coast on last frame's decision. See 'botperf'.");
+            FastReads = Config.Bind("performance", "FastReads", true,
+                "Read the game's fields through compiled accessors instead of reflection (several times faster). Switch off only to compare.");
+            Core.FastField.Enabled = FastReads.Value;
+            // 2.0 saved SkillCount = 14 as its default; in 3.0 the account level decides unless a number is forced.
+            if (SkillCount.Value == 14) SkillCount.Value = -1;
 
             GuardEntities = Config.Bind("safety", "GuardEntities", true,
                 "Stop one broken player entity from aborting the whole client render loop. "
@@ -83,11 +115,14 @@ namespace CW.Bots
             var dir = go.AddComponent<BotDirector>();
             dir.SkillTier = Mathf.Clamp(Skill.Value, 0, Core.SkillProfile.TierCount - 1);
             dir.Mixed = Mixed.Value;
+            Core.LevelBand band;
+            if (Core.GameLevel.TryParse(GameLevel.Value, out band)) dir.Band = band;
+            dir.Strength = Mathf.Clamp01(Personality.Value);
             go.AddComponent<NavDebug>();
             SelfTest.StartIfRequested(dir);
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
-            Log.LogInfo("CW.Bots 2.0 ready - console: " + string.Join(", ", Commands.Names));
+            Log.LogInfo("CW.Bots 3.0 ready - console: " + string.Join(", ", Commands.Names));
         }
     }
 }

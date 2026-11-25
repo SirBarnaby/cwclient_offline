@@ -17,24 +17,24 @@ namespace CW.Bots
         private static MethodInfo _peerServerGame, _peerClientGame, _peerPeerType, _peerInfo;
         private static MethodInfo _mainIsGameLoaded, _hostMapName, _hostGameMode, _levelLayers;
         private static MethodInfo _serverNetPlayers, _consolePrint;
-        private static FieldInfo _peerSingleton, _mainSingleton;
+        private static Core.FastField _peerSingleton, _mainSingleton;
 
-        private static FieldInfo _fGroup, _fPlayerInfo, _fController, _fBotCmd;
-        private static FieldInfo _fDead, _fPlayerType;
-        private static FieldInfo _fState, _fRootCamera, _fCharController;
-        private static FieldInfo _fEuler, _fIsSeat;
-        private static FieldInfo _fCmdEuler;
-        private static FieldInfo _fBotType;
+        private static Core.FastField _fGroup, _fPlayerInfo, _fController, _fBotCmd;
+        private static Core.FastField _fDead, _fPlayerType;
+        private static Core.FastField _fState, _fRootCamera, _fCharController;
+        private static Core.FastField _fEuler, _fIsSeat;
+        private static Core.FastField _fCmdEuler;
+        private static Core.FastField _fBotType;
         private static MethodInfo _addBot;
 
         internal static Type TSkills, TWeaponInfo, TSkillInfo, TOverviewInfo;
         private static MethodInfo _loadingPlayers, _userInfo, _skillUnlockedSet;
-        private static FieldInfo _fAmmoOwner, _fHearRadius, _fGrenadeCount, _fGrenadeTimer, _fThrowPower;
-        private static FieldInfo _fWeaponsStates, _fSkillsInfos, _fWpUnlocked, _fWpCurrent, _fWpUseType, _fPiSkills, _fSkillReqs;
+        private static Core.FastField _fAmmoOwner, _fHearRadius, _fGrenadeCount, _fGrenadeTimer, _fThrowPower;
+        private static Core.FastField _fWeaponsStates, _fSkillsInfos, _fWpUnlocked, _fWpCurrent, _fWpUseType, _fPiSkills, _fSkillReqs;
         internal static int BotUserId = -999;
 
-        private static FieldInfo _fAmmo, _fAmmoState, _fIsAim, _fWeaponState;
-        private static FieldInfo _fClips, _fBagSize, _fSingleShot, _fNeedReload, _fWeaponNature;
+        private static Core.FastField _fAmmo, _fAmmoState, _fIsAim, _fWeaponState;
+        private static Core.FastField _fClips, _fBagSize, _fSingleShot, _fNeedReload, _fWeaponNature;
         private static MethodInfo _currentWeapon, _weaponEmpty, _curAccuracy, _dmgDistMax, _isTeamGame;
 
         internal static bool Ready { get; private set; }
@@ -153,7 +153,7 @@ namespace CW.Bots
         internal static bool PeerUp { get { return SingletonUp(_peerSingleton); } }
         internal static bool MainUp { get { return SingletonUp(_mainSingleton); } }
 
-        private static bool SingletonUp(FieldInfo f)
+        private static bool SingletonUp(Core.FastField f)
         {
             return f == null || (f.GetValue(null) as UnityEngine.Object) != null;
         }

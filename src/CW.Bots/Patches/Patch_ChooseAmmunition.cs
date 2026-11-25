@@ -32,14 +32,14 @@ namespace CW.Bots.Patches
                 if (kit.Primary != 127)
                 {
                     primaryIndex = kit.Primary;
-                    primaryMod = false;
+                    primaryMod = kit.PrimaryMod;
                     primaryMods = string.Empty;
                 }
 
                 if (kit.Secondary != 127)
                 {
                     secondaryIndex = kit.Secondary;
-                    secondaryMod = false;
+                    secondaryMod = kit.SecondaryMod;
                     secondaryMods = string.Empty;
                 }
             }

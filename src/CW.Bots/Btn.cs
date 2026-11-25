@@ -31,6 +31,9 @@ namespace CW.Bots
             Up | Left
         };
 
+        /// <summary>The keys for one of the eight directions, clockwise from forward.</summary>
+        internal static int Octant(int oct) { return Octants[oct & 7]; }
+
         internal static int Move(float forward, float right)
         {
             if (forward * forward + right * right < 0.0004f) return 0;

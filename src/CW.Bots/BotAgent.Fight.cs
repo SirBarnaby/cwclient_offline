@@ -16,7 +16,6 @@ namespace CW.Bots
         private bool _stopToShoot;
         private float _counterUntil;
         private int _counterKeys;
-        private bool _crouchShoot;
         private float _crouchToggleAt;
         private bool _crouchDown;
         private float _pushUntil;
@@ -26,6 +25,14 @@ namespace CW.Bots
         private bool _onSidearm;
         private bool _knifeRush;
         private readonly Vector3[] _footwork = new Vector3[4];
+
+        // What this person does in this particular fight, rolled against the playbook as it starts.
+        private readonly DuelRhythm _duel = new DuelRhythm();
+        private bool _strafes, _counter, _crouchShoot, _crouchSpam, _spamRolled;
+        private int _beat;
+        private float _retreatUntil;
+        private float _retreatRolledFor = -1f;
+        private bool _repeek;
 
         /// <summary>Some people do not fight back: a trolling bot keeps its truce until it is shot.</summary>
         private bool WillFight()
@@ -67,8 +74,17 @@ namespace CW.Bots
             _engaged = Eyes.Target;
             b.Aim.NewTarget();
             RollAimPart(now);
-            _crouchShoot = b.Rng.Chance(b.Skill.CrouchShoot * (Eyes.Distance > 12f ? 1f : 0.3f));
-            _stopToShoot = RollStopToShoot();
+
+            // One roll per fight for each habit: this person, at this skill, under this much pressure.
+            _duel.Reset();
+            _beat = 0;
+            _strafes = TryMove(dir, Move.StrafeDuel);
+            _crouchShoot = TryMove(dir, Move.CrouchInFight);
+            _counter = _weapon.IsSniper ? b.Skill.Skill > 0.25f : !_weapon.IsShotgun && !_weapon.IsKnife && TryMove(dir, Move.CounterStrafe);
+            _spray = !_weapon.IsSniper && !_weapon.SingleShot && !_weapon.IsKnife && TryMove(dir, Move.SprayAndPray);
+            _spamRolled = false;
+            _crouchSpam = false;
+            _stopToShoot = _counter;
 
             if (dir.IsTeamGame && b.Rng.Chance(0.2f + 0.4f * b.P.Teamwork) && now - dir.LastContactCall(Team) > 8f)
             {
@@ -80,6 +96,7 @@ namespace CW.Bots
         {
             _engaged = null;
             _crouchDown = false;
+            _spray = false;
             if (Brain != null && Brain.Aim != null) Brain.Aim.ErrorScale = Brain.Mood.AimScale;
         }
 
@@ -90,37 +107,49 @@ namespace CW.Bots
             _nextAimPartRoll = now + Brain.Rng.Range(0.8f, 2.2f);
         }
 
-        /// <summary>Does this person stop to shoot (counter-strafe) or run and gun? Rolled per strafe.</summary>
-        private bool RollStopToShoot()
-        {
-            if (_weapon.IsSniper) return Brain.Skill.Skill > 0.25f;
-            if (_weapon.IsShotgun || _weapon.IsKnife) return false;
-            float p = Brain.Skill.CounterStrafe * Brain.Mood.DisciplineScale + (Eyes.Distance > 25f ? 0.2f : 0f);
-            return Brain.Rng.Chance(p);
-        }
-
         private int Footwork(BotDirector dir, float now, float dist, float err, float width)
         {
             var b = Brain;
             bool raging = b.Mood.Current == Episode.CrashOut;
             if (_weapon.IsKnife || (raging && dist < 25f)) return Charge(now, dist);
 
-            if (Plugin.UseCover.Value && dir.Grid != null && !raging && WantsCover())
+            // Hit hard: back off behind something, then come out of the other side.
+            if (!raging && dir.Grid != null && Hearing.HurtAt > _retreatRolledFor + 1.5f && Hearing.RecentlyHurt(0.5f))
+            {
+                _retreatRolledFor = Hearing.HurtAt;
+                if (Plugin.UseCover.Value && TryMove(dir, Move.RetreatRepeek))
+                {
+                    _retreatUntil = now + b.Rng.Range(2.2f, 4f);
+                    _repeek = true;
+                    Cover.Forget();
+                }
+            }
+            bool retreating = now < _retreatUntil;
+            if (_repeek && !retreating)
+            {
+                _repeek = false;
+                _strafeDir = -_strafeDir;
+                _pushUntil = now + b.Rng.Range(1f, 2f);
+            }
+
+            if (Plugin.UseCover.Value && dir.Grid != null && !raging && (retreating || WantsCover()))
             {
                 int c = CoverMove(dir);
                 if (c >= 0) return c;
             }
             else if (Time.time - Cover.CoverPickedAt > 6f) Cover.Forget();
 
-            if (now >= _strafeFlip)
+            // The left-right dance: uneven beats, quick and sometimes faked for the good, long lines
+            // or none at all for the new.
+            int beat = _strafes ? _duel.Tick(b.Rng, b.Skill.Skill, now) : 0;
+            if (beat != _beat)
             {
-                float rhythm = Mathf.Lerp(0.9f, 0.3f, b.Skill.PeekSkill);
-                _strafeFlip = now + rhythm * b.Rng.Range(0.6f, 1.5f);
-                _strafeDir = b.Rng.Chance(0.8f) ? -_strafeDir : _strafeDir;
-                _stopToShoot = RollStopToShoot();
+                _beat = beat;
+                if (beat != 0) _strafeDir = beat;
+                _stopToShoot = _counter && (_weapon.IsSniper || b.Rng.Chance(0.4f + 0.6f * b.Mood.DisciplineScale));
             }
 
-            int crouch = CrouchButtons(now, dist);
+            int crouch = CrouchButtons(dir, now, dist);
             bool aboutToShoot = Gun.Firing || err < width * 2.5f;
 
             if (aboutToShoot && _stopToShoot)
@@ -138,7 +167,7 @@ namespace CW.Bots
                 return crouch;
             }
 
-            int move = StrafeMove(dir, dist);
+            int move = StrafeMove(dir, dist, beat == 0 ? 0f : 1f);
             if (move != 0 && b.P.JumpHabit > 0.3f && now >= _fightHopAt)
             {
                 _fightHopAt = now + b.Rng.Range(0.8f, 3f);
@@ -147,19 +176,25 @@ namespace CW.Bots
             return move | crouch;
         }
 
-        private int CrouchButtons(float now, float dist)
+        private int CrouchButtons(BotDirector dir, float now, float dist)
         {
             var b = Brain;
-            if (b.P.CrouchSpam > 0.35f)
+            // Crouch spam is a close-range thing: rolled the first time the fight gets close.
+            if (!_spamRolled && dist < 12f)
+            {
+                _spamRolled = true;
+                _crouchSpam = TryMove(dir, Move.CrouchSpam);
+            }
+            if (_crouchSpam && dist < 15f)
             {
                 if (now >= _crouchToggleAt)
                 {
-                    _crouchDown = !_crouchDown && b.Rng.Chance(b.P.CrouchSpam);
-                    _crouchToggleAt = now + b.Rng.Range(0.18f, 0.45f);
+                    _crouchDown = !_crouchDown;
+                    _crouchToggleAt = now + b.Rng.Range(0.16f, 0.4f);
                 }
                 if (_crouchDown) return Btn.Sit;
             }
-            return _crouchShoot && Gun.Firing && dist > 10f ? Btn.Sit : 0;
+            return _crouchShoot && Gun.Firing && dist > 6f ? Btn.Sit : 0;
         }
 
         private bool WantsPush(float dist)
@@ -169,13 +204,14 @@ namespace CW.Bots
             if (now >= _nextPushRoll)
             {
                 _nextPushRoll = now + Brain.Rng.Range(1.5f, 4f);
-                float chance = Style.PushChance * (0.4f + Brain.Mood.AggressionNow);
+                float chance = Style.PushChance * (0.4f + Brain.Mood.AggressionNow) * BotDirector.Instance.Mode.Aggression;
                 if (Brain.Rng.Chance(chance)) _pushUntil = now + Brain.Rng.Range(1.5f, 4.5f);
             }
             return now < _pushUntil || dist > Style.IdealMax;
         }
 
-        private int StrafeMove(BotDirector dir, float dist)
+        /// <summary>Keys for this stretch of the fight; <paramref name="strafe"/> 0 keeps the feet out of the sideways dance.</summary>
+        private int StrafeMove(BotDirector dir, float dist, float strafe)
         {
             Vector3 toTarget = Eyes.ChestPoint - Position;
             toTarget.y = 0f;
@@ -184,15 +220,16 @@ namespace CW.Bots
             toTarget /= flat;
 
             float wide = 1f + Brain.P.WideSwing * 0.6f;
-            Vector3 side = new Vector3(-toTarget.z, 0f, toTarget.x) * _strafeDir * wide;
-            float aggression = Mathf.Clamp01(Style.Aggression * 0.5f + Brain.Mood.AggressionNow * 0.5f);
+            Vector3 side = new Vector3(-toTarget.z, 0f, toTarget.x) * _strafeDir * wide * strafe;
+            float aggression = Mathf.Clamp01((Style.Aggression * 0.5f + Brain.Mood.AggressionNow * 0.5f) * dir.Mode.Aggression);
 
             Vector3 primary;
             if (WantsPush(dist)) primary = (toTarget + side * 0.5f).normalized;
             else if (dist < Style.IdealMin) primary = (-toTarget + side * 0.4f).normalized;
+            else if (strafe <= 0f) return 0; // standing its ground at a range it likes
             else primary = (side + toTarget * aggression * 0.6f).normalized;
 
-            if (Hearing.Panicking) primary = (primary + side).normalized;
+            if (Hearing.Panicking && strafe > 0f) primary = (primary + side).normalized;
 
             _footwork[0] = primary;
             _footwork[1] = (primary + side).normalized;

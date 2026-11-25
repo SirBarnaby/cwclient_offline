@@ -142,15 +142,15 @@ namespace CW.Bots.Tests
         [Fact]
         public void EveryModeHasARowAndGunGameHasNoSupports()
         {
-            foreach (int id in new[] { ModeTable.Deathmatch, ModeTable.TargetElimination, ModeTable.TeamDeathmatch, ModeTable.TacticalConquest, ModeTable.GunGame })
+            foreach (int id in new[] { ModeTable.Deathmatch, ModeTable.TeamElimination, ModeTable.TargetDesignation, ModeTable.TacticalConquest, ModeTable.GunGame })
             {
                 var row = ModeTable.For(id);
                 Assert.Equal(id, row.Id);
                 Assert.Equal(Playbook.Rows.Length, row.MoveScale.Length);
             }
             Assert.Equal(0f, ModeTable.For(ModeTable.GunGame).MoveScale[(int)Move.Mortar]);
-            Assert.Equal(ModeTable.TeamDeathmatch, ModeTable.For(777).Id);
-            Assert.True(ModeTable.For(ModeTable.TargetElimination).LifeValue > ModeTable.For(ModeTable.GunGame).LifeValue);
+            Assert.Equal(ModeTable.TeamElimination, ModeTable.For(777).Id);
+            Assert.True(ModeTable.For(ModeTable.TargetDesignation).LifeValue > ModeTable.For(ModeTable.GunGame).LifeValue);
         }
     }
 

@@ -23,6 +23,13 @@ namespace CW.Bots.Ai
             _nextTry = 0f;
         }
 
+        /// <summary>A grenade is in the pouch right now.</summary>
+        internal static bool Carrying(BotAgent self)
+        {
+            var ammo = Refl.Ammo(self.Server);
+            return ammo != null && Refl.GrenadeCount(Refl.AmmoState(ammo)) > 0;
+        }
+
         internal int Update(BotDirector dir, BotAgent self)
         {
             if (_state == 1)
@@ -46,8 +53,9 @@ namespace CW.Bots.Ai
             _nextTry = Time.time + 0.5f;
 
             var skill = self.Brain.Skill;
-            if (!self.Brain.Rng.Chance(0.25f + 0.6f * skill.GrenadeIq)) { _nextTry = Time.time + 2.5f; return 0; }
             if (!ShouldThrow(dir, self)) return 0;
+            // A real chance to throw: whether this person takes it is one row of the playbook.
+            if (!self.TryMove(dir, Core.Move.Grenade)) { _nextTry = Time.time + 2.5f; return 0; }
 
             // Good throwers are accurate; newcomers lob them roughly in the right direction.
             float sloppy = 1f - skill.GrenadeIq;

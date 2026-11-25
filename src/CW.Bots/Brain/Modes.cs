@@ -16,7 +16,7 @@ namespace CW.Bots.Brain
         internal const int Deathmatch = 0, TeamElimination = 1, TargetDesignation = 2, TacticalConquest = 3, GunGame = 100;
 
         private static bool _bound;
-        private static MemberInfo _isGunGame, _mode, _levels;
+        private static MemberInfo _isGunGame, _mode, _levels, _sourceMovement;
         private static MethodInfo _gunLevel;
 
         /// <summary>Fired with (playerId, oldLevel, newLevel) when CW.Kex reports a gun game level change.</summary>
@@ -39,6 +39,16 @@ namespace CW.Bots.Brain
         }
 
         internal static bool IsGunGame { get { return Current == GunGame; } }
+
+        /// <summary>CW Kex's Source movement is switched on (false without CW Kex).</summary>
+        internal static bool SourceMovement
+        {
+            get
+            {
+                Bind();
+                return _sourceMovement != null && Read<bool>(_sourceMovement);
+            }
+        }
 
         /// <summary>Number of gun game levels (CW.Kex default 32).</summary>
         internal static int GunLevels
@@ -97,6 +107,7 @@ namespace CW.Bots.Brain
             _isGunGame = Member(t, "IsGunGame");
             _mode = Member(t, "Mode");
             _levels = Member(t, "GunGameLevels");
+            _sourceMovement = Member(t, "SourceMovement");
             _gunLevel = t.GetMethod("GunLevel", F, null, new[] { typeof(int) }, null);
 
             var ev = t.GetEvent("GunLevelChanged", F);
