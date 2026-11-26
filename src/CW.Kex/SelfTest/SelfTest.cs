@@ -245,6 +245,7 @@ namespace CW.Kex.SelfTest
                 yield break;
             }
             Check("gun game active on the server", GunGameServer.Active);
+            Line(GuiProbe.Describe());
             Line("renderer: " + SystemInfo.graphicsDeviceVersion + " on " + SystemInfo.graphicsDeviceName + ", " + Screen.width + "x" + Screen.height);
             int errorsAtLoad = Diagnostics.GameLogMirror.Count;
             yield return Wait(2f);
@@ -267,13 +268,15 @@ namespace CW.Kex.SelfTest
             if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
             Line(Hud());
+            Line(GuiProbe.Describe());
             yield return Shot("05-in-match");
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
             int held = GunGameServer.HeldGun(me);
             Check("spawned holding the path's first gun (" + GunGameServer.GunName(expected) + ")", held == expected);
-            if (held != expected) Line("in hand: " + (held < 0 ? "nothing" : GunGameServer.GunName(held)));
+            if (held != expected) Line("in hand: " + (held < 0 ? "nothing" : GunGameServer.GunName(held)) + "; " + GunState(me));
+            Line(GuiProbe.Describe());
             if (GunGameServer.HeldGun(me) == expected && me.Ammo != null)
             {
                 me.Ammo.ToggleTo(WeaponEquipedState.Secondary);
@@ -291,7 +294,7 @@ namespace CW.Kex.SelfTest
                 expected = GunGameServer.GunAt(4);
                 held = GunGameServer.HeldGun(me);
                 Check("level 5 swaps to " + GunGameServer.GunName(expected) + " in place", held == expected);
-                if (held != expected) Line("in hand: " + (held < 0 ? "nothing" : GunGameServer.GunName(held)));
+                if (held != expected) Line("in hand: " + (held < 0 ? "nothing" : GunGameServer.GunName(held)) + "; " + GunState(me));
                 yield return Shot("06-level-five");
             }
             else Check("level change accepted", false);
@@ -337,6 +340,15 @@ namespace CW.Kex.SelfTest
             if (leaveErrors > 0) Line("newest game error: " + Diagnostics.GameLogMirror.LastText);
             yield return Wait(2f);
             yield return Shot("08-back-in-menu");
+            if (Fx.Hdr.HdrOutput.Active)
+            {
+                Fx.Hdr.HdrOutput.Preview = 1;
+                yield return Wait(0.3f);
+                yield return Shot("08b-menu-hdr-frame");
+                Fx.Hdr.HdrOutput.Preview = 0;
+                Line("HDR output at the end: " + Fx.Hdr.HdrOutput.Describe());
+            }
+            Fx.Hdr.HdrOutput.TestNits = null;
 
             Finish();
         }
@@ -372,6 +384,28 @@ namespace CW.Kex.SelfTest
             Check("HDR rendering runs", Fx.Hdr.HdrPipeline.Active);
             yield return Shot("11-hdr");
             yield return ViewTour("21-hdr-view", 6);
+
+            if (Fx.Dx11.ShaderPack.OnDirect3D11)
+            {
+                // HDR on the display. The test cannot see an HDR screen, so it checks that frames reach
+                // the 16-bit swap chain and photographs the frame it sends, with paper white as white.
+                KexConfig.HdrDisplay.Value = 1;
+                Fx.Hdr.HdrOutput.TestNits = new[] { 200, 1000, 200 };
+                yield return Wait(3f);
+                int sent = Fx.Hdr.HdrOutput.Presented();
+                yield return Wait(2f);
+                sent = Fx.Hdr.HdrOutput.Presented() - sent;
+                Line("HDR output: " + Fx.Hdr.HdrOutput.Describe());
+                Line(GuiProbe.Describe());
+                Check("the HDR frame reaches its own swap chain (" + sent + " frames in 2 s)", Fx.Hdr.HdrOutput.Active && sent > 20);
+                yield return Alive();
+                yield return Shot("22-hdr-display-engine-picture");
+                Fx.Hdr.HdrOutput.Preview = 1;
+                yield return Wait(0.3f);
+                yield return Shot("23-hdr-display-frame");
+                Fx.Hdr.HdrOutput.Preview = 0;
+                yield return ViewTour("24-hdr-display-view", 6, true);
+            }
 
             KexConfig.Weather.Value = "storm";
             KexConfig.ScreenDrops.Value = true;
@@ -438,6 +472,13 @@ namespace CW.Kex.SelfTest
                 BotsLink.Console("split 2");
                 yield return Wait(6f);
                 yield return Shot("15-split-two");
+                if (Fx.Hdr.HdrOutput.Active)
+                {
+                    Fx.Hdr.HdrOutput.Preview = 2;
+                    yield return Wait(0.3f);
+                    yield return Shot("15b-split-two-hdr-frame-marked");
+                    Fx.Hdr.HdrOutput.Preview = 0;
+                }
                 BotsLink.Console("split 4");
                 yield return Wait(6f);
                 yield return Shot("16-split-four");
@@ -460,7 +501,7 @@ namespace CW.Kex.SelfTest
         /// a picture. Two runs on different renderers can then be laid side by side, and the frame
         /// rate of each view is a like-for-like number.
         /// </summary>
-        private static IEnumerator ViewTour(string name, int views)
+        private static IEnumerator ViewTour(string name, int views, bool hdrFrame = false)
         {
             Camera cam = Camera.main;
             var points = new List<SpawnPoint>();
@@ -490,7 +531,7 @@ namespace CW.Kex.SelfTest
                 toSun = -l.transform.forward;
             }
 
-            var view = cam.gameObject.AddComponent<ViewOverride>();
+            var view = cam.gameObject.AddComponent<TourView>();
             for (int i = 0; i < views && MatchRunning(); i++)
             {
                 Transform at = points[i * points.Count / views].transform;
@@ -509,51 +550,18 @@ namespace CW.Kex.SelfTest
                 yield return Wait(3f);
                 Line(name + "-" + (i + 1) + " from " + eye.ToString("F1") + " looking " + look.ToString("F2") + ": " + Diagnostics.FrameClock.End());
                 yield return Shot(name + "-" + (i + 1));
+                if (hdrFrame && (i == 0 || i == views - 1))
+                {
+                    // The frame sent to the display; what is brighter than paper white is tinted magenta.
+                    Fx.Hdr.HdrOutput.Preview = 2;
+                    yield return Wait(0.3f);
+                    yield return Shot(name + "-" + (i + 1) + "-frame-marked");
+                    Fx.Hdr.HdrOutput.Preview = 0;
+                }
             }
             view.On = false;
             yield return null;
             UnityEngine.Object.Destroy(view);
-        }
-
-        /// <summary>Holds the camera it sits on at a given place while that camera draws, and lets it go after the frame.</summary>
-        private sealed class ViewOverride : MonoBehaviour
-        {
-            internal Vector3 Position;
-            internal Quaternion Rotation;
-            internal bool On;
-            private Vector3 _localPosition;
-            private Quaternion _localRotation;
-            private bool _held;
-
-            private void OnPreCull()
-            {
-                if (!On || _held) return;
-                _localPosition = transform.localPosition;
-                _localRotation = transform.localRotation;
-                transform.position = Position;
-                transform.rotation = Rotation;
-                _held = true;
-            }
-
-            private IEnumerator Start()
-            {
-                var endOfFrame = new WaitForEndOfFrame();
-                while (true)
-                {
-                    yield return endOfFrame;
-                    Release();
-                }
-            }
-
-            private void OnDisable() { Release(); }
-
-            private void Release()
-            {
-                if (!_held) return;
-                transform.localPosition = _localPosition;
-                transform.localRotation = _localRotation;
-                _held = false;
-            }
         }
 
         /// <summary>Respawns the player if they died, so the next picture is of the match and not of the respawn screen.</summary>
@@ -852,6 +860,23 @@ namespace CW.Kex.SelfTest
         }
 
         /// <summary>Why the game's own HUD (crosshair, ammo, health, radar) is or is not on the picture.</summary>
+        /// <summary>Why the held-gun check sees what it sees (no tamper-checked getter is read).</summary>
+        private static string GunState(ClientNetPlayer me)
+        {
+            try
+            {
+                if (me == null) return "no local player";
+                var ammo = me.Ammo;
+                if (ammo == null) return "local player has no ammunition object";
+                if (ammo.state == null) return "ammunition has no state";
+                return "equipped " + ammo.state.equiped + ", primary " + (ammo.cPrimary != null ? "made (index " + ammo.state.primaryIndex + ")" : "not made")
+                     + ", secondary " + (ammo.cSecondary != null ? "made (index " + ammo.state.secondaryIndex + ")" : "not made")
+                     + ", dead flag " + (me.playerInfo != null ? me.playerInfo.dead.ToString() : "?")
+                     + ", local player object " + me.name + (me.gameObject.activeInHierarchy ? string.Empty : " (inactive)");
+            }
+            catch (Exception e) { return "gun state: " + e.GetType().Name + ": " + e.Message; }
+        }
+
         private static string Hud()
         {
             try
@@ -1025,5 +1050,96 @@ namespace CW.Kex.SelfTest
         internal volatile int Blocks;
 
         private void OnAudioFilterRead(float[] data, int channels) { Blocks++; }
+    }
+
+    /// <summary>Holds the camera it sits on at a given place while that camera draws, and lets it go after the frame.</summary>
+    internal sealed class TourView : MonoBehaviour
+    {
+        internal Vector3 Position;
+        internal Quaternion Rotation;
+        internal bool On;
+        private Vector3 _localPosition;
+        private Quaternion _localRotation;
+        private bool _held;
+
+        private void OnPreCull()
+        {
+            if (!On || _held) return;
+            _localPosition = transform.localPosition;
+            _localRotation = transform.localRotation;
+            transform.position = Position;
+            transform.rotation = Rotation;
+            _held = true;
+        }
+
+        private IEnumerator Start()
+        {
+            var endOfFrame = new WaitForEndOfFrame();
+            while (true)
+            {
+                yield return endOfFrame;
+                Release();
+            }
+        }
+
+        private void OnDisable() { Release(); }
+
+        private void Release()
+        {
+            if (!_held) return;
+            transform.localPosition = _localPosition;
+            transform.localRotation = _localRotation;
+            _held = false;
+        }
+    }
+
+    /// <summary>Looks at the GUI's draw pass from inside: where it draws to and with what state, and which cameras drew before it.</summary>
+    internal sealed class GuiProbe : MonoBehaviour
+    {
+        private static GuiProbe _one;
+        private int _repaints, _offScreen;
+        private string _target = "the screen", _state = "not drawn yet";
+
+        internal static string Describe()
+        {
+            if (_one == null)
+            {
+                var go = new GameObject("CW Kex GUI probe");
+                DontDestroyOnLoad(go);
+                _one = go.AddComponent<GuiProbe>();
+                return "gui probe started; " + Cameras();
+            }
+            return "gui: " + _one._repaints + " draw passes seen, " + _one._offScreen + " of them not to the screen (last target: " + _one._target + "), " + _one._state + "; " + Cameras();
+        }
+
+        private static string Cameras()
+        {
+            var sb = new System.Text.StringBuilder("cameras:");
+            Camera[] all = Camera.allCameras;
+            System.Array.Sort(all, delegate(Camera a, Camera b) { return a.depth.CompareTo(b.depth); });
+            foreach (Camera c in all)
+            {
+                int effects = 0;
+                foreach (MonoBehaviour m in c.GetComponents<MonoBehaviour>())
+                    if (m != null && m.enabled && m.GetType().GetMethod("OnRenderImage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) != null) effects++;
+                sb.Append(" [").Append(c.name).Append(" depth ").Append(c.depth).Append(", clear ").Append(c.clearFlags)
+                  .Append(c.targetTexture != null ? ", to a texture" : string.Empty).Append(c.hdr ? ", hdr" : string.Empty)
+                  .Append(", ").Append(effects).Append(" effects, rect ").Append(c.pixelRect.width).Append('x').Append(c.pixelRect.height).Append(']');
+            }
+            return sb.ToString();
+        }
+
+        private void OnGUI()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            _repaints++;
+            RenderTexture rt = RenderTexture.active;
+            if (rt != null)
+            {
+                _offScreen++;
+                _target = "render texture " + rt.name + " " + rt.width + "x" + rt.height;
+            }
+            _state = "colour " + GUI.color + ", enabled " + GUI.enabled + ", depth " + GUI.depth + ", matrix " + (GUI.matrix == Matrix4x4.identity ? "plain" : "changed");
+        }
     }
 }

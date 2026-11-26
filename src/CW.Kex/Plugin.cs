@@ -48,6 +48,7 @@ namespace CW.Kex
             Log.LogInfo("CW Kex " + Version + " ready: " + ok + " patch groups" + (failed > 0 ? ", " + failed + " FAILED" : string.Empty));
 
             Fx.Dx11.ShaderPack.Init(harmony);
+            Fx.Hdr.HdrOutput.Init();
 
             if (Diagnostics.HiddenWindow.RequestedByArgument) Diagnostics.HiddenWindow.Activate("-kexhidden");
             gameObject.AddComponent<KexRunner>();
@@ -57,6 +58,7 @@ namespace CW.Kex
         {
             Audio.SecondSpeaker.Shutdown();
             Fx.FxHost.Shutdown();
+            Fx.Hdr.HdrOutput.Shutdown();
         }
     }
 }

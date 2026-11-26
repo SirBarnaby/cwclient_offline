@@ -8,8 +8,8 @@ namespace CW.Kex.Fx.Hdr
     /// the finished frame is brought back to the screen through a tone curve, with bloom around
     /// whatever was brighter than white and an exposure that follows what you look at, as an eye does.
     ///
-    /// This is HDR in how the picture is made. The monitor still gets an ordinary signal: Direct3D 9
-    /// cannot send HDR10.
+    /// This is HDR in how the picture is made. On Direct3D 9 the monitor still gets an ordinary
+    /// signal. On Direct3D 11 <see cref="HdrOutput"/> can send the highlights to an HDR display.
     /// </summary>
     internal static class HdrPipeline
     {
@@ -26,7 +26,8 @@ namespace CW.Kex.Fx.Hdr
 
         internal static void Tick()
         {
-            bool want = KexConfig.Hdr.Value && FxHost.InMatch;
+            // HDR on the display needs the HDR picture to draw from, whatever the rendering switch says.
+            bool want = (KexConfig.Hdr.Value || HdrOutput.Active) && FxHost.InMatch;
             if (want && !SystemInfo.supportsImageEffects)
             {
                 want = false;
@@ -128,6 +129,7 @@ namespace CW.Kex.Fx.Hdr
         internal static readonly bool FloatBuffers = SystemInfo.supportsImageEffects && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf);
 
         private Material _tone, _bright, _add, _copy;
+        private Camera _camera;
         private Texture2D _probe;
         private float _exposure = 1.15f, _nextMeter;
 
@@ -139,6 +141,9 @@ namespace CW.Kex.Fx.Hdr
             _copy = FxMaterials.Scale();
             _probe = new Texture2D(1, 1, TextureFormat.ARGB32, false);
             _probe.hideFlags = HideFlags.HideAndDontSave;
+            _camera = GetComponent<Camera>();
+            var tee = GetComponent<SdrTee>();
+            if (tee != null) Destroy(tee); // this component leaves the copy for the HDR frame itself
         }
 
         private void OnDisable()
@@ -189,17 +194,27 @@ namespace CW.Kex.Fx.Hdr
             // The frame through the tone curve: x = picture * exposure / 2, shown as 2x - x*x.
             float half = Mathf.Clamp01(exposure * 0.5f);
             _tone.color = new Color(half, half, half, 1f);
-            Graphics.Blit(source, destination, _tone);
+            // For an HDR display the finished picture is also kept, so it goes through a buffer of its own.
+            bool display = HdrOutput.Active;
+            RenderTexture to = display ? RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32) : destination;
+            Graphics.Blit(source, to, _tone);
 
             if (near != null)
             {
                 float a = 0.55f * bloom, b = 0.45f * bloom;
                 _add.color = new Color(a, a, a, 0f);
-                Graphics.Blit(near, destination, _add);
+                Graphics.Blit(near, to, _add);
                 _add.color = new Color(b, b * 0.96f, b * 0.9f, 0f);
-                Graphics.Blit(far, destination, _add);
+                Graphics.Blit(far, to, _add);
                 RenderTexture.ReleaseTemporary(near);
                 RenderTexture.ReleaseTemporary(far);
+            }
+            if (display)
+            {
+                Graphics.Blit(to, destination);
+                HdrOutput.SceneFrom(_camera, to);
+                if (FloatBuffers) HdrOutput.HighlightsFrom(_camera, source, half * 2f);
+                RenderTexture.ReleaseTemporary(to);
             }
         }
 

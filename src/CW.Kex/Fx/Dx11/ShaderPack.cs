@@ -37,6 +37,11 @@ namespace CW.Kex.Fx.Dx11
         internal static int ShadersSwapped { get; private set; }
         internal static float WorstScanMs { get; private set; }
 
+        /// <summary>The slowest pass that found nothing to hand over (the steady cost while playing), and how many passes ran.</summary>
+        internal static float WorstIdleScanMs { get; private set; }
+        internal static int Scans { get; private set; }
+        private static float _scanMsTotal;
+
         /// <summary>Pack shaders the engine refused; empty when all is well.</summary>
         internal static readonly List<string> Refused = new List<string>();
 
@@ -61,9 +66,19 @@ namespace CW.Kex.Fx.Dx11
         private static float _nextScan;
         private static int _warmAt;
 
+        /// <summary>Test switch on the command line: -kexpack=off, nohooks (no script hooks), noctor (no material hook) or noscan.</summary>
+        private static string _switch = string.Empty;
+
         internal static void Init(Harmony harmony)
         {
             if (!OnDirect3D11) return;
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a.StartsWith("-kexpack=", StringComparison.OrdinalIgnoreCase)) _switch = a.Substring(9).ToLowerInvariant();
+            if (_switch == "off")
+            {
+                Plugin.Log.LogInfo("Direct3D 11: shader pack switched off on the command line");
+                return;
+            }
             _dir = Path.Combine(Path.Combine(Path.GetDirectoryName(typeof(ShaderPack).Assembly.Location), "CWKex"), "d3d11");
             string index = Path.Combine(_dir, "index.tsv");
             if (!File.Exists(index))
@@ -96,10 +111,13 @@ namespace CW.Kex.Fx.Dx11
         {
             var ctorFix = new HarmonyMethod(typeof(ShaderPack).GetMethod("FirstArgument", BindingFlags.Static | BindingFlags.NonPublic));
             var fieldFix = new HarmonyMethod(typeof(ShaderPack).GetMethod("FixFields", BindingFlags.Static | BindingFlags.NonPublic));
-            Try("materials made in code", delegate
-            {
-                harmony.Patch(typeof(Material).GetConstructor(new[] { typeof(Shader) }), ctorFix);
-            });
+            if (_switch != string.Empty) Plugin.Log.LogInfo("Direct3D 11: test switch -kexpack=" + _switch);
+            if (_switch != "noctor")
+                Try("materials made in code", delegate
+                {
+                    harmony.Patch(typeof(Material).GetConstructor(new[] { typeof(Shader) }), ctorFix);
+                });
+            if (_switch == "nohooks") return;
             Type effects = AccessTools.TypeByName("PostEffectsBase");
             if (effects != null)
             {
@@ -229,10 +247,11 @@ namespace CW.Kex.Fx.Dx11
             List<Variant> native;
             Native.TryGetValue(original.name, out native);
             bool supported = original.isSupported;
-            if (supported && native != null)
+            if (supported)
             {
-                // Some bundles carry a build of this shader that does have Direct3D 11 programs. A
-                // shader without a fallback only says "supported" when it is such a build.
+                // A shader without a fallback only says "supported" when it has Direct3D 11 programs
+                // of its own: the engine's built-in one of the same name, or a newer build from
+                // another bundle. Those are left alone.
                 bool anyFallback = false;
                 foreach (Variant v in pack) anyFallback |= v.HasFallback;
                 if (!anyFallback) return null;
@@ -310,8 +329,9 @@ namespace CW.Kex.Fx.Dx11
         /// <summary>Every material in memory that still draws with an original gets the Direct3D 11 shader.</summary>
         internal static void Scan()
         {
-            if (!Active) return;
+            if (!Active || _switch == "noscan") return;
             float start = Time.realtimeSinceStartup;
+            int before = MaterialsSwapped + VariantsMade;
             try
             {
                 UnityEngine.Object[] all = Resources.FindObjectsOfTypeAll(typeof(Material));
@@ -335,6 +355,9 @@ namespace CW.Kex.Fx.Dx11
             }
             float ms = (Time.realtimeSinceStartup - start) * 1000f;
             if (ms > WorstScanMs) WorstScanMs = ms;
+            if (MaterialsSwapped + VariantsMade == before && ms > WorstIdleScanMs) WorstIdleScanMs = ms;
+            Scans++;
+            _scanMsTotal += ms;
         }
 
         /// <summary>Loads the pack a shader a frame while the menu is up, then keeps new materials in step.</summary>
@@ -343,7 +366,7 @@ namespace CW.Kex.Fx.Dx11
             if (!Active) return;
             if (_warmAt < WarmQueue.Count)
             {
-                float until = Time.realtimeSinceStartup + (Main.IsGameLoaded ? 0.002f : 0.012f);
+                float until = Time.realtimeSinceStartup + (FxHost.InMatch ? 0.002f : 0.012f);
                 while (_warmAt < WarmQueue.Count && Time.realtimeSinceStartup < until) Make(WarmQueue[_warmAt++]);
                 if (_warmAt == WarmQueue.Count)
                     Plugin.Log.LogInfo("Direct3D 11: " + VariantsMade + " of " + WarmQueue.Count + " pack shaders loaded" + (Refused.Count > 0 ? ", " + Refused.Count + " refused" : string.Empty));
@@ -355,8 +378,9 @@ namespace CW.Kex.Fx.Dx11
 
         internal static string Describe()
         {
-            return VariantsMade + " pack shaders loaded, " + ShadersSwapped + " game shaders and " + MaterialsSwapped + " materials handed over, slowest material pass "
-                 + WorstScanMs.ToString("F1") + " ms" + (Refused.Count > 0 ? ", refused: " + string.Join(", ", Refused.ToArray()) : string.Empty);
+            return VariantsMade + " pack shaders loaded, " + ShadersSwapped + " game shaders and " + MaterialsSwapped + " materials handed over, " + Scans + " material passes averaging "
+                 + (Scans > 0 ? _scanMsTotal / Scans : 0f).ToString("F2") + " ms (slowest " + WorstScanMs.ToString("F1") + " ms, slowest with nothing to do "
+                 + WorstIdleScanMs.ToString("F1") + " ms)" + (Refused.Count > 0 ? ", refused: " + string.Join(", ", Refused.ToArray()) : string.Empty);
         }
     }
 }

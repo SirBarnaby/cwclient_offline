@@ -80,6 +80,13 @@ namespace CW.Kex
         internal static ConfigEntry<bool> HdrMuzzleFlash;
         internal static ConfigEntry<bool> HdrSunGlow;
         internal static ConfigEntry<int> PhysXEffects;
+
+        // Renderer and HDR display (Settings > CW Kex > Display).
+        internal static ConfigEntry<string> Renderer;
+        internal static ConfigEntry<int> HdrDisplay;
+        internal static ConfigEntry<int> HdrPeak;
+        internal static ConfigEntry<int> HdrPaperWhite;
+        internal static ConfigEntry<int> HdrUi;
         internal static ConfigEntry<bool> PhysXCasings;
 
         // Split-screen: an output of their own for players two to four (the rest of split-screen is CW.Bots').
@@ -164,6 +171,13 @@ namespace CW.Kex
             HdrSunGlow = cfg.Bind(gr, "HdrSunGlow", true, "The sun glows in the sky and hides behind buildings.");
             PhysXEffects = cfg.Bind(gr, "PhysXEffects", 0, "PhysX effects: 0 off, 1 low, 2 high. Chips from bullet hits, bouncing brass, rubble from explosions.");
             PhysXCasings = cfg.Bind(gr, "PhysXCasings", true, "Empty cases drop from the gun and ring on the floor.");
+
+            const string ds = "Display";
+            Renderer = cfg.Bind(ds, "Renderer", "Direct3D9", "Direct3D9 or Direct3D11. Read by \"Play Contract Wars.cmd\" when the game starts; Direct3D11 is needed for HDR output.");
+            HdrDisplay = cfg.Bind(ds, "HdrDisplay", 0, "HDR output to the display (Direct3D 11 only): 0 automatic (on when Windows has HDR on for the display), 1 on, 2 off.");
+            HdrPeak = cfg.Bind(ds, "HdrPeakNits", 0, "Peak brightness in nits (400-4000); 0 uses what the display reports.");
+            HdrPaperWhite = cfg.Bind(ds, "HdrPaperWhiteNits", 200, "Paper white in nits (80-500): how bright plain white in the scene is. Highlights rise from here to the peak.");
+            HdrUi = cfg.Bind(ds, "HdrUiNits", 200, "Menu and HUD brightness in nits (80-500).");
 
             const string ss = "Split-screen";
             SplitSpeaker2 = cfg.Bind(ss, "Player2Speaker", string.Empty, "Output device player two hears the match on; empty shares player one's.");

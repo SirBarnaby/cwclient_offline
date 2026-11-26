@@ -1,0 +1,130 @@
+// CW Kex's own Direct3D 11 programs for HDR output. build_fx.py compiles the HLSL between
+// <<< and >>> and writes the finished shader text next to the converted game shaders.
+Shader "Hidden/CWKex/HdrOut" {
+SubShader {
+ ZTest Always ZWrite Off Cull Off Fog { Mode Off }
+
+ // 0: the highlights. The SDR picture bends everything brighter than scene white over into white
+ // (u - u*u/4, flat from u = 2). On an HDR display the same light goes on rising instead, up to
+ // what the peak allows. This pass writes the difference between the two, in the display's gamma
+ // encoding with 1 = paper white; added to the finished SDR picture it gives the HDR one.
+ // _KexA: exposure, knee, top (peak over paper white, gamma encoded), unused.
+ Pass {
+Program "vp" { @VS }
+Program "fp" { @PS delta
+SetTexture 0 [_MainTex] 2D 0
+ConstBuffer "$Globals" 32
+Vector 0 [_KexA]
+Vector 16 [_KexB]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float3 u = max(_MainTex.Sample(s0, uv).rgb, 0) * _KexA.x;
+    float3 sdr = u < 2 ? u - u * u * 0.25 : 1;
+    float3 hdr = u < 1 ? u - u * u * 0.25 : 0.25 + 0.5 * u;
+    float knee = _KexA.y, top = max(_KexA.z, knee + 0.001);
+    float3 over = max(hdr - knee, 0);
+    float3 shoulder = top - (top - knee) * exp(-over / (top - knee));
+    hdr = hdr > knee ? shoulder : hdr;
+    return float4(max(hdr - sdr, 0), 1);
+}
+>>>
+}
+ }
+
+ // 1: the finished SDR picture, the highlights and the GUI layer into the frame for the display:
+ // linear light, 1 = 80 nits (scRGB).
+ // _KexA: paper white / 80, GUI brightness over paper white (gamma encoded), peak / 80, unused.
+ Pass {
+Program "vp" { @VS }
+Program "fp" { @PS compose
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_KexGui] 2D 1
+SetTexture 2 [_KexLight] 2D 2
+ConstBuffer "$Globals" 32
+Vector 0 [_KexA]
+Vector 16 [_KexB]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _KexGui : register(t1); SamplerState s1 : register(s1);
+Texture2D _KexLight : register(t2); SamplerState s2 : register(s2);
+cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float3 scene = saturate(_MainTex.Sample(s0, uv).rgb) + max(_KexLight.Sample(s2, uv).rgb, 0);
+    float4 gui = _KexGui.Sample(s1, uv);
+    // The GUI layer was blended into an empty picture: its colour is already times its alpha,
+    // and its alpha came out squared.
+    float a = sqrt(saturate(gui.a));
+    float3 c = scene * (1 - a) + gui.rgb * _KexA.y;
+    float3 lin = pow(max(c, 0), 2.2) * _KexA.x;
+    return float4(min(lin, _KexA.z), 1);
+}
+>>>
+}
+ }
+
+ // 2: the GUI layer onto the game's own (SDR) picture, so screenshots and the plain window stay whole.
+ Pass {
+  Blend One OneMinusSrcAlpha
+Program "vp" { @VS }
+Program "fp" { @PS guiover
+SetTexture 0 [_MainTex] 2D 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float4 gui = _MainTex.Sample(s0, uv);
+    return float4(gui.rgb, sqrt(saturate(gui.a)));
+}
+>>>
+}
+ }
+
+ // 3: the display frame back as an SDR picture (paper white = white, brighter parts clip), to look at in tests.
+ // _KexA.x: paper white / 80. _KexA.w: 1 marks what is brighter than paper white in magenta steps.
+ Pass {
+Program "vp" { @VS }
+Program "fp" { @PS preview
+SetTexture 0 [_MainTex] 2D 0
+ConstBuffer "$Globals" 32
+Vector 0 [_KexA]
+Vector 16 [_KexB]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float3 lin = max(_MainTex.Sample(s0, uv).rgb, 0) / _KexA.x;
+    float3 sdr = pow(saturate(lin), 1 / 2.2);
+    float top = max(lin.r, max(lin.g, lin.b));
+    // Twice paper white is half magenta, four times and more is full magenta.
+    float mark = saturate(log2(max(top, 1)) * 0.5) * _KexA.w;
+    return float4(lerp(sdr, float3(1, 0, 1), mark), 1);
+}
+>>>
+}
+ }
+ // 4: takes the highlights away wherever a later camera drew something in front (the gun and the
+ // hands). Drawn with that camera's depth buffer: a sheet at the far plane that only passes where
+ // something nearer is already there.
+ Pass {
+  ZTest Greater
+Program "vp" { @VSFAR }
+Program "fp" { @PS erase
+<<<
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    return float4(0, 0, 0, 0);
+}
+>>>
+}
+ }
+}
+Fallback Off
+}

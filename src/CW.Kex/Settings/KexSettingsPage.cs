@@ -90,7 +90,8 @@ namespace CW.Kex.Settings
                 case 2: Sound(gui); break;
                 case 3: Weather(gui); break;
                 case 4: HdrAndPhysX(gui); break;
-                case 5: SplitScreen(gui); break;
+                case 5: Display(gui); break;
+                case 6: SplitScreen(gui); break;
                 default: Controls(gui); break;
             }
 
@@ -189,6 +190,42 @@ namespace CW.Kex.Settings
             Header(gui, "PHYSX");
             Choice(gui, Text.PhysX, KexConfig.PhysXEffects, Text.OffLowHigh);
             Check(gui, Text.PhysXCasings, KexConfig.PhysXCasings, KexConfig.PhysXEffects.Value > 0);
+        }
+
+        /// <summary>Which renderer the game starts with, and HDR on the display.</summary>
+        private static void Display(MainGUI gui)
+        {
+            Header(gui, Text.RendererHeader);
+            bool eleven = string.Equals(KexConfig.Renderer.Value, "Direct3D11", StringComparison.OrdinalIgnoreCase);
+            string[] renderers = Text.RendererNames;
+            int picked = Mathf.RoundToInt(Slider(gui, Text.Renderer, eleven ? 1f : 0f, 0f, 1f, renderers[eleven ? 1 : 0], 110f));
+            if (picked != (eleven ? 1 : 0)) KexConfig.Renderer.Value = picked == 1 ? "Direct3D11" : "Direct3D9";
+            bool running11 = Fx.Dx11.ShaderPack.OnDirect3D11;
+            string running = SystemInfo.graphicsDeviceVersion ?? string.Empty;
+            int cut = running.IndexOf('[');
+            if (cut > 0) running = running.Substring(0, cut).Trim();
+            Note(gui, Text.RendererNote(running, (picked == 1) != running11), 2);
+
+            Header(gui, Text.HdrDisplayHeader);
+            gui.color = new Color(1f, 1f, 1f, running11 ? 1f : 0.45f);
+            Choice(gui, Text.HdrDisplay, KexConfig.HdrDisplay, Text.AutoOnOff);
+            string status = Fx.Hdr.HdrOutput.Status;
+            if (!string.IsNullOrEmpty(status)) Note(gui, status, 2);
+            int peak = KexConfig.HdrPeak.Value;
+            int shownPeak = Fx.Hdr.HdrOutput.DisplayPeak > 0 ? Fx.Hdr.HdrOutput.DisplayPeak : 1000;
+            int newPeak = Mathf.RoundToInt(Slider(gui, Text.HdrPeak, peak < 400 ? 350f : peak, 350f, 4000f, peak < 400 ? Text.HdrPeakAuto(shownPeak) : peak + Text.Nits, 120f) / 50f) * 50;
+            if (newPeak < 400) newPeak = 0;
+            if (newPeak != peak && running11) KexConfig.HdrPeak.Value = newPeak;
+            SlideInt(gui, Text.HdrPaper, KexConfig.HdrPaperWhite, 80, 500, 10, running11);
+            SlideInt(gui, Text.HdrUi, KexConfig.HdrUi, 80, 500, 10, running11);
+            gui.color = Color.white;
+            Note(gui, Text.HdrDisplayNote, 3);
+        }
+
+        private static void SlideInt(MainGUI gui, string text, ConfigEntry<int> entry, int min, int max, int snap, bool live)
+        {
+            int v = Mathf.RoundToInt(Slider(gui, text, entry.Value, min, max, entry.Value + Text.Nits, 90f) / snap) * snap;
+            if (live && v != entry.Value) entry.Value = Mathf.Clamp(v, min, max);
         }
 
         private static void SplitScreen(MainGUI gui)

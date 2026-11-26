@@ -114,8 +114,8 @@ namespace CW.Kex
         internal static string KexSettingsTitle => T("CW KEX", "CW KEX");
         internal static string Back => T("BACK", "НАЗАД");
         internal static string[] KexGroups => Ru
-            ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "РАЗДЕЛЁННЫЙ ЭКРАН", "УПРАВЛЕНИЕ ИГРОКОВ" }
-            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR & PHYSX", "SPLIT-SCREEN", "PLAYER CONTROLS" };
+            ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "ЭКРАН", "РАЗДЕЛЁННЫЙ ЭКРАН", "УПРАВЛЕНИЕ ИГРОКОВ" }
+            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR & PHYSX", "DISPLAY", "SPLIT-SCREEN", "PLAYER CONTROLS" };
         internal static string Seconds => T(" s", " с");
         internal static string Minutes => T(" min", " мин");
         internal static string Volume => T("Volume", "Громкость");
@@ -156,6 +156,32 @@ namespace CW.Kex
         internal static string HdrBloom => T("Bloom", "Свечение");
         internal static string HdrMuzzle => T("Gunfire lights the world", "Выстрелы освещают мир");
         internal static string HdrSunGlow => T("Sun glow", "Сияние солнца");
+
+        // Settings > CW Kex > Display.
+        internal static string RendererHeader => T("RENDERER", "РЕНДЕРЕР");
+        internal static string Renderer => T("Renderer", "Рендерер");
+        internal static string[] RendererNames => new[] { "Direct3D 9", "Direct3D 11" };
+        internal static string RendererNote(string running, bool changed) => changed
+            ? T("Now running: " + running + ". The change applies the next time the game is started with Play Contract Wars.",
+                "Сейчас: " + running + ". Изменение вступит в силу при следующем запуске через Play Contract Wars.")
+            : T("Now running: " + running + ".", "Сейчас: " + running + ".");
+        internal static string HdrDisplayHeader => T("HDR DISPLAY", "HDR-ДИСПЛЕЙ");
+        internal static string HdrDisplay => T("HDR output", "Вывод HDR");
+        internal static string[] AutoOnOff => Ru ? new[] { "Авто", "Вкл.", "Выкл." } : new[] { "Auto", "On", "Off" };
+        internal static string HdrPeak => T("Peak brightness", "Пиковая яркость");
+        internal static string HdrPaper => T("Paper white", "Яркость белого");
+        internal static string HdrUi => T("Menu and HUD brightness", "Яркость меню и интерфейса");
+        internal static string Nits => T(" nits", " нит");
+        internal static string HdrPeakAuto(int nits) => T("Display (" + nits + ")", "Дисплей (" + nits + ")");
+        internal static string HdrDisplayNote => T("Paper white is how bright plain white is. Highlights rise from there up to the peak. Needs Direct3D 11 and HDR switched on in Windows.",
+                                                   "Яркость белого: насколько ярок обычный белый. Блики поднимаются от неё до пика. Нужны Direct3D 11 и включённый HDR в Windows.");
+        internal static string HdrOutNeedsDx11 => T("HDR output needs the Direct3D 11 renderer.", "Для вывода HDR нужен рендерер Direct3D 11.");
+        internal static string HdrOutNoDll => T("HDR output is not available: CWKexHdr.dll is missing or did not load.", "Вывод HDR недоступен: CWKexHdr.dll не найден или не загрузился.");
+        internal static string HdrOutWindowsOff => T("Off: Windows has HDR switched off for this display.", "Выкл.: в Windows HDR для этого дисплея отключён.");
+        internal static string HdrOutOn(int peak, bool displayHdr) => displayHdr
+            ? T("On: highlights up to " + peak + " nits.", "Вкл.: блики до " + peak + " нит.")
+            : T("On, but Windows has HDR off for this display: the picture is the normal one.", "Вкл., но HDR в Windows для дисплея отключён: картинка обычная.");
+        internal static string HdrOutFailed(string why) => T("HDR output could not start (" + why + ").", "Вывод HDR не запустился (" + why + ").");
         internal static string PhysX => T("PhysX effects", "Эффекты PhysX");
         internal static string PhysXCasings => T("Shell casings", "Гильзы");
 

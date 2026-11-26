@@ -20,6 +20,7 @@ namespace CW.Kex
         {
             Diagnostics.FrameClock.Tick();
             Fx.Dx11.ShaderPack.Tick();
+            Fx.Hdr.HdrOutput.Tick();
             BotsLink.Tick();
             CreateGameWindow.Tick();
             Players.PlayerTabs.Tick();

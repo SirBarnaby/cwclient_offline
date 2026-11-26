@@ -113,6 +113,13 @@ namespace CW.Kex.Diagnostics
             }
         }
 
+        /// <summary>The game's own window (zero if it cannot be found).</summary>
+        internal static IntPtr GameWindow()
+        {
+            try { return FindGameWindow(); }
+            catch (Exception) { return IntPtr.Zero; }
+        }
+
         // The game's own window: Unity's window class in this process.
         private static IntPtr FindGameWindow()
         {
