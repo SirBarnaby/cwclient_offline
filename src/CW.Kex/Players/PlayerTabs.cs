@@ -53,12 +53,12 @@ namespace CW.Kex.Players
 
         internal static bool Busy { get { return _step != Step.Idle; } }
 
-        /// <summary>The tabs exist in the offline (standalone) game, in the main menu, outside a match.</summary>
+        /// <summary>The tabs exist in the offline (standalone) game, in the main menu once START was pressed, outside a match.</summary>
         private static bool Offered
         {
             get
             {
-                try { return CVars.IsStandaloneRealm && LoadProfile.profileLoaded && !Main.IsGameLoaded && !Peer.Dedicated; }
+                try { return CVars.IsStandaloneRealm && LoadProfile.profileLoaded && !LoadProfile.splashScreenOn && !Main.IsGameLoaded && !Peer.Dedicated; }
                 catch (Exception) { return false; }
             }
         }
@@ -120,6 +120,7 @@ namespace CW.Kex.Players
             // The weapon-set tabs sit at (211, 9) inside the menu window; ours stand on top of them.
             float y = Mathf.Max(0f, menu.y + 9f - idle.height - 3f);
             bool locked = Busy || gui.windowID != gui.FocusedWindow;
+            gui.color = new Color(1f, 1f, 1f, Mathf.Clamp01(gui.visibility));
 
             gui.BeginGroup(new Rect(menu.x + 211f, y, step * 4, idle.height + 12), locked);
             for (int i = 0; i < 4; i++)
