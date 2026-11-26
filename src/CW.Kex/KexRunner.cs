@@ -16,8 +16,12 @@ namespace CW.Kex
             Fx.Dx11.ShaderPack.LevelLoaded();
         }
 
+        // -kexmute on the command line: unattended test runs at night stay silent.
+        private static readonly bool Mute = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-kexmute") >= 0;
+
         private void LateUpdate()
         {
+            if (Mute && AudioListener.volume != 0f) AudioListener.volume = 0f;
             try { Fx.Dx11.ShaderPack.Fog(); }
             catch (System.Exception e)
             {
