@@ -94,6 +94,85 @@ def properties_of(text):
     return sorted(set(re.findall(r'^\s*(\w+)\s*\(', m.group(1), re.M))) if m else []
 
 
+# Fallbacks the player resolves itself: shaders that ship inside the engine. Every other fallback
+# names another shader of the game, which the engine cannot look up for a shader made from text
+# (its log says "fallback shader ... not found"), so those are written into the shader instead.
+ENGINE_FALLBACKS = {'Diffuse', 'Specular', 'VertexLit', 'Reflective/VertexLit', 'Reflective/Bumped Diffuse',
+                    'Self-Illumin/VertexLit', 'Transparent/Cutout/Diffuse', 'Transparent/Cutout/VertexLit',
+                    'Transparent/Diffuse', 'Transparent/VertexLit', 'Nature/Terrain/Diffuse',
+                    'Hidden/TerrainEngine/Splatmap/Lightmap-AddPass'}
+
+
+def _match(text, i):
+    """Index of the brace that closes the one at i (quoted text is skipped)."""
+    depth = 0
+    while True:
+        c = text[i]
+        if c == '"':
+            i = text.index('"', i + 1)
+        elif c == '{':
+            depth += 1
+        elif c == '}':
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+
+
+def outline(text):
+    """The top-level SubShader blocks of a shader text and its Fallback line: ([(start, end)], (start, end, name) or None)."""
+    subs, fallback = [], None
+    i = text.index('{', text.index('"', 8) + 1) + 1
+    while i < len(text):
+        c = text[i]
+        if c == '"':
+            i = text.index('"', i + 1) + 1
+        elif c == '{':
+            i = _match(text, i) + 1
+        elif text.startswith('SubShader', i) and not text[i - 1].isalnum():
+            e = _match(text, text.index('{', i)) + 1
+            subs.append((i, e))
+            i = e
+        elif text.startswith('Fallback', i) and not text[i - 1].isalnum():
+            e = text.find('\n', i)
+            e = len(text) if e < 0 else e
+            fallback = (i, e, text[i + 8:e].strip().strip('"'))
+            i = e
+        else:
+            i += 1
+    return subs, fallback
+
+
+def only_d3d11(text):
+    """A game shader that already has Direct3D 11 programs, with the programs of the other renderers left out."""
+    res, pos = [], 0
+    for b in parse_blocks(text):
+        res.append(text[pos:b.start])
+        pos = b.end
+        res.append('Program "%s" {\n' % b.kind)
+        for s in b.of('d3d11'):
+            res.append('SubProgram "d3d11 " {\n%s\n"%s\n%s"\n}\n' % ('\n'.join(s.header), s.profile, s.body))
+        res.append('}')
+    res.append(text[pos:])
+    return ''.join(res)
+
+
+def inline_fallbacks(name, texts, done, chain=()):
+    """The text of shader `name` with every fallback to another game shader written out as sub shaders."""
+    if name in done:
+        return done[name]
+    text = texts[name]
+    subs, fallback = outline(text)
+    if fallback and fallback[2] in texts and fallback[2] not in ENGINE_FALLBACKS and fallback[2] not in chain and fallback[2] != name:
+        inner = inline_fallbacks(fallback[2], texts, done, chain + (name,))
+        isubs, ifallback = outline(inner)
+        add = ''.join(inner[a:b] + '\n' for a, b in isubs)
+        tail = 'Fallback "%s"' % ifallback[2] if ifallback and ifallback[2] != 'Off' else 'Fallback Off'
+        text = text[:fallback[0]] + add + tail + text[fallback[1]:]
+    done[name] = text
+    return text
+
+
 def convert(text, sha, work, jobs, report):
     """Returns a function that, once the jobs are compiled, gives the Direct3D 11 shader text."""
     blocks = parse_blocks(text)
@@ -215,18 +294,61 @@ def main():
             continue
         finishers[sha] = (text, convert(text, sha, work, jobs, report))
     compiled, errors = compile_jobs(jobs, work)
-    index = []
     rows = list(natives)
     total_missing = 0
+    made = {}  # sha -> (name, Direct3D 11 text)
     for sha, (text, finish) in sorted(finishers.items()):
         new_text, missing = finish(compiled)
         total_missing += missing
-        name = re.match(r'Shader "([^"]*)"', text).group(1)
-        open(os.path.join(out_dir, sha + '.shader'), 'w', encoding='latin1', newline='\n').write(new_text)
+        made[sha] = (re.match(r'Shader "([^"]*)"', text).group(1), new_text)
         rows.append(row(text, sha + '.shader', sha))
-    # name, file ("-": the game's own build of it already has Direct3D 11 programs), has a fallback,
-    # bundles it is in, passes, property names. CW Kex reads this to pick the right build of a shader.
+
+    # What a fallback or dependency name stands for: the pack's build of that shader (the one in
+    # most bundles when there are several), else the game's own build when that has Direct3D 11
+    # programs or needs none.
+    by_name = {}
+    for sha, (name, new_text) in made.items():
+        score = len(bundles.get(sha, {}).get('bundles', []))
+        if name not in by_name or score > by_name[name][0]:
+            by_name[name] = (score, new_text)
+    texts = {name: t for name, (score, t) in by_name.items()}
+    game = {}
+    for fn in sorted(os.listdir(src_dir)):
+        text = open(os.path.join(src_dir, fn), encoding='latin1').read()
+        name = re.match(r'Shader "([^"]*)"', text).group(1)
+        if name not in texts and ('SubProgram "d3d11 ' in text or 'SubProgram "' not in text):
+            game.setdefault(name, (fn.split('.')[0], only_d3d11(text)))
+    for name, (sha, text) in game.items():
+        texts[name] = text
+    done = {}
+    inlined = 0
+    needs = {}
+    extra = {}
+    for sha, (name, new_text) in sorted(made.items()):
+        texts_for = dict(texts)
+        texts_for[name] = new_text
+        out = inline_fallbacks(name, texts_for, {k: v for k, v in done.items() if k != name})
+        inlined += out != new_text
+        if texts.get(name) is new_text:
+            done[name] = out
+        # Shaders this one names as a dependency (terrain extra layers, tree billboards). CW Kex
+        # loads those first; the ones the game already has for Direct3D 11 come along as "+" rows.
+        deps = [d for d in re.findall(r'^\s*Dependency\s+"\w+"\s*=\s*"([^"]*)"', new_text, re.M) if d in texts and d != name]
+        needs[sha] = deps
+        for d in deps:
+            if d in game:
+                extra[d] = game[d]
+        open(os.path.join(out_dir, sha + '.shader'), 'w', encoding='latin1', newline='\n').write(out)
+    for name, (sha, text) in sorted(extra.items()):
+        open(os.path.join(out_dir, sha + '.shader'), 'w', encoding='latin1', newline='\n').write(inline_fallbacks(name, texts, done))
+        rows.append('\t'.join([name, '+' + sha + '.shader', '0', '0', '0', '']))
+    rows = [r + '\t' + '|'.join(needs.get(r.split('\t')[1].split('.')[0], [])) for r in rows]
+    # name, file ("-": the game's own build of it already has Direct3D 11 programs; "+file": the
+    # game's own Direct3D 11 build, shipped only so that a pack shader's dependency can find it),
+    # has a fallback, bundles it is in, passes, property names, dependencies ("|" between names).
+    # CW Kex reads this to pick the right build of a shader.
     open(os.path.join(out_dir, 'index.tsv'), 'w', newline='\n').write('\n'.join(sorted(rows)) + '\n')
+    print('%d fallbacks written out, %d dependency shaders added' % (inlined, len(extra)))
     print('%d shaders, %d programs, %d compiled, %d missing' % (len(finishers), len(jobs), len(compiled), total_missing))
     for r in sorted(set(report))[:60]:
         print('  not translated:', r)

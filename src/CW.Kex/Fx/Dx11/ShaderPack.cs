@@ -25,6 +25,7 @@ namespace CW.Kex.Fx.Dx11
             internal bool HasFallback;
             internal int Bundles;
             internal string[] Props;
+            internal string[] Needs;
             internal Shader Made;
             internal bool Tried;
         }
@@ -56,6 +57,9 @@ namespace CW.Kex.Fx.Dx11
 
         private static readonly Dictionary<string, List<Variant>> Pack = new Dictionary<string, List<Variant>>();
         private static readonly Dictionary<string, List<Variant>> Native = new Dictionary<string, List<Variant>>();
+
+        /// <summary>The game's own Direct3D 11 shaders that a pack shader names as a dependency (terrain layers five and up).</summary>
+        private static readonly Dictionary<string, Variant> Helpers = new Dictionary<string, Variant>();
         private static readonly Dictionary<int, Shader> Map = new Dictionary<int, Shader>();
         private static readonly HashSet<int> Ours = new HashSet<int>();
         private static readonly List<Material> Keep = new List<Material>();
@@ -64,6 +68,7 @@ namespace CW.Kex.Fx.Dx11
         private static string _dir;
         private static bool _busy;
         private static float _nextScan;
+        private static float _busyUntil;
         private static int _warmAt;
 
         /// <summary>Test switch on the command line: -kexpack=off, nohooks (no script hooks), noctor (no material hook) or noscan.</summary>
@@ -93,6 +98,13 @@ namespace CW.Kex.Fx.Dx11
                 var v = new Variant { Name = f[0], File = f[1], HasFallback = f[2] == "1" };
                 int.TryParse(f[3], out v.Bundles);
                 v.Props = f[5].Length == 0 ? new string[0] : f[5].Split(',');
+                v.Needs = f.Length > 6 && f[6].Length > 0 ? f[6].Split('|') : new string[0];
+                if (v.File.StartsWith("+", StringComparison.Ordinal))
+                {
+                    v.File = v.File.Substring(1);
+                    Helpers[v.Name] = v;
+                    continue;
+                }
                 Dictionary<string, List<Variant>> into = v.File == "-" ? Native : Pack;
                 List<Variant> list;
                 if (!into.TryGetValue(v.Name, out list)) into[v.Name] = list = new List<Variant>();
@@ -297,6 +309,14 @@ namespace CW.Kex.Fx.Dx11
         {
             if (v.Tried) return v.Made;
             v.Tried = true;
+            // A shader this one names as a dependency has to exist before it is made.
+            foreach (string need in v.Needs)
+            {
+                List<Variant> list;
+                Variant helper;
+                if (Pack.TryGetValue(need, out list)) Make(list[0]);
+                else if (Helpers.TryGetValue(need, out helper)) Make(helper);
+            }
             try
             {
                 string text = File.ReadAllText(Path.Combine(_dir, v.File));
@@ -355,9 +375,55 @@ namespace CW.Kex.Fx.Dx11
             }
             float ms = (Time.realtimeSinceStartup - start) * 1000f;
             if (ms > WorstScanMs) WorstScanMs = ms;
-            if (MaterialsSwapped + VariantsMade == before && ms > WorstIdleScanMs) WorstIdleScanMs = ms;
+            if (MaterialsSwapped + VariantsMade == before)
+            {
+                if (ms > WorstIdleScanMs) WorstIdleScanMs = ms;
+            }
+            else _busyUntil = Time.realtimeSinceStartup + 15f;
             Scans++;
             _scanMsTotal += ms;
+        }
+
+        /// <summary>
+        /// A level has just loaded and the loading screen is still up: the rest of the pack is made
+        /// now, so that no shader is built while playing, and the level's materials are handed over.
+        /// </summary>
+        internal static void LevelLoaded()
+        {
+            if (!Active) return;
+            if (MatchComing()) FinishWarm();
+            _busyUntil = Time.realtimeSinceStartup + 15f;
+            Scan();
+        }
+
+        /// <summary>A match is being hosted or joined: the loading screen is up or about to be.</summary>
+        private static bool MatchComing()
+        {
+            try { return Peer.Info != null; }
+            catch (Exception) { return false; }
+        }
+
+        private static void FinishWarm()
+        {
+            if (_warmAt >= WarmQueue.Count) return;
+            float start = Time.realtimeSinceStartup;
+            int had = VariantsMade;
+            while (_warmAt < WarmQueue.Count) Make(WarmQueue[_warmAt++]);
+            Plugin.Log.LogInfo("Direct3D 11: " + (VariantsMade - had) + " pack shaders finished behind the loading screen in "
+                               + ((Time.realtimeSinceStartup - start) * 1000f).ToString("F0") + " ms; " + VariantsMade + " of " + WarmQueue.Count + " loaded"
+                               + (Refused.Count > 0 ? ", " + Refused.Count + " refused" : string.Empty));
+        }
+
+        /// <summary>True when a shader the engine made from text can afterwards be found by its name (decides how dependencies resolve).</summary>
+        internal static string NameLookup()
+        {
+            foreach (Variant v in WarmQueue)
+            {
+                if (v.Made == null || Native.ContainsKey(v.Name)) continue;
+                Shader found = Shader.Find(v.Name);
+                return "\"" + v.Name + "\" by name: " + (found == null ? "not found" : found == v.Made ? "the pack's" : "another one");
+            }
+            return "no pack shader to look up";
         }
 
         /// <summary>Loads the pack a shader a frame while the menu is up, then keeps new materials in step.</summary>
@@ -366,13 +432,16 @@ namespace CW.Kex.Fx.Dx11
             if (!Active) return;
             if (_warmAt < WarmQueue.Count)
             {
-                float until = Time.realtimeSinceStartup + (FxHost.InMatch ? 0.002f : 0.012f);
+                if (MatchComing()) FinishWarm();
+                float until = Time.realtimeSinceStartup + 0.012f;
+                bool any = _warmAt < WarmQueue.Count;
                 while (_warmAt < WarmQueue.Count && Time.realtimeSinceStartup < until) Make(WarmQueue[_warmAt++]);
-                if (_warmAt == WarmQueue.Count)
+                if (any && _warmAt == WarmQueue.Count)
                     Plugin.Log.LogInfo("Direct3D 11: " + VariantsMade + " of " + WarmQueue.Count + " pack shaders loaded" + (Refused.Count > 0 ? ", " + Refused.Count + " refused" : string.Empty));
             }
             if (Time.realtimeSinceStartup < _nextScan) return;
-            _nextScan = Time.realtimeSinceStartup + 0.5f;
+            // Often while things are still arriving (a level, a new gun, a joining player), seldom otherwise.
+            _nextScan = Time.realtimeSinceStartup + (Time.realtimeSinceStartup < _busyUntil ? 0.5f : 2f);
             Scan();
         }
 
@@ -380,7 +449,7 @@ namespace CW.Kex.Fx.Dx11
         {
             return VariantsMade + " pack shaders loaded, " + ShadersSwapped + " game shaders and " + MaterialsSwapped + " materials handed over, " + Scans + " material passes averaging "
                  + (Scans > 0 ? _scanMsTotal / Scans : 0f).ToString("F2") + " ms (slowest " + WorstScanMs.ToString("F1") + " ms, slowest with nothing to do "
-                 + WorstIdleScanMs.ToString("F1") + " ms)" + (Refused.Count > 0 ? ", refused: " + string.Join(", ", Refused.ToArray()) : string.Empty);
+                 + WorstIdleScanMs.ToString("F1") + " ms), " + NameLookup() + (Refused.Count > 0 ? ", refused: " + string.Join(", ", Refused.ToArray()) : string.Empty);
         }
     }
 }

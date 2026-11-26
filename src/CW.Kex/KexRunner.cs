@@ -13,26 +13,52 @@ namespace CW.Kex
 
         private void OnLevelWasLoaded(int level)
         {
-            Fx.Dx11.ShaderPack.Scan();
+            Fx.Dx11.ShaderPack.LevelLoaded();
         }
+
+        /// <summary>
+        /// The chores, in order. Each runs on its own: one that fails is reported (once per kind of
+        /// failure) and the rest still run. In the first 1.3 test build a failing first chore kept
+        /// every later one from running until a match had loaded, and the match then had no HUD.
+        /// </summary>
+        private static readonly System.Action[] Chores =
+        {
+            Diagnostics.FrameClock.Tick,
+            Fx.Dx11.ShaderPack.Tick,
+            Fx.Hdr.HdrOutput.Tick,
+            BotsLink.Tick,
+            CreateGameWindow.Tick,
+            Players.PlayerTabs.Tick,
+            Players.PlayerStore.Tick,
+            GunGame.GunGameServer.Tick,
+            Audio.SecondSpeaker.Tick,
+            Audio.SecondSpeakerPreview.Tick,
+            Effects.EffectsLink.Tick,
+            Net.HostNet.Tick,
+            GunGame.SwapCarry.Tick,
+            SelfTest.SelfTest.Tick,
+            Diagnostics.HiddenWindow.Tick,
+        };
+
+        private static readonly string[] LastFailure = new string[Chores.Length];
+
+        /// <summary>How many times a chore has failed since the game started (the self-test reports it).</summary>
+        internal static int Failures { get; private set; }
 
         private void Update()
         {
-            Diagnostics.FrameClock.Tick();
-            Fx.Dx11.ShaderPack.Tick();
-            Fx.Hdr.HdrOutput.Tick();
-            BotsLink.Tick();
-            CreateGameWindow.Tick();
-            Players.PlayerTabs.Tick();
-            Players.PlayerStore.Tick();
-            GunGame.GunGameServer.Tick();
-            Audio.SecondSpeaker.Tick();
-            Audio.SecondSpeakerPreview.Tick();
-            Effects.EffectsLink.Tick();
-            Net.HostNet.Tick();
-            GunGame.SwapCarry.Tick();
-            SelfTest.SelfTest.Tick();
-            Diagnostics.HiddenWindow.Tick();
+            for (int i = 0; i < Chores.Length; i++)
+            {
+                try { Chores[i](); }
+                catch (System.Exception e)
+                {
+                    Failures++;
+                    string what = e.GetType().Name + ": " + e.Message;
+                    if (LastFailure[i] == what) continue;
+                    LastFailure[i] = what;
+                    Plugin.Log.LogError(Chores[i].Method.DeclaringType.Name + "." + Chores[i].Method.Name + " failed: " + e);
+                }
+            }
         }
     }
 }
