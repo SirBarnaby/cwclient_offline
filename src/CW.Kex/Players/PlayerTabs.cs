@@ -41,6 +41,7 @@ namespace CW.Kex.Players
         private static string _ownerLoginPref, _ownerPasswordPref;
         private static int _ownerSavePref;
 
+        private static bool _drawFailed;
         private static Step _step = Step.Idle;
         private static int _target;
         private static float _deadline, _nextKeep;
@@ -108,7 +109,9 @@ namespace CW.Kex.Players
             MainGUI gui = __instance;
             if (!Offered || gui.TabSetButton == null || gui.TabSetButton.Length < 5 || gui.lastUpper.Count != 0) return;
             if (gui.League != null && gui.League.Enabled) return;
-            KexWidgets.DrawSafely(gui, "player tabs", delegate { Draw(gui); });
+            if (_drawFailed) return;
+            // After one failure the tabs stay away for the session, so the menu itself is never in danger.
+            if (!KexWidgets.DrawSafely(gui, "player tabs", delegate { Draw(gui); })) _drawFailed = true;
         }
 
         private static void Draw(MainGUI gui)
