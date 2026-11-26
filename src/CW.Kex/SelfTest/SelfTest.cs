@@ -412,7 +412,7 @@ namespace CW.Kex.SelfTest
             Camera cam = Camera.main;
             if (cam == null) return "no camera";
             RaycastHit hit;
-            return Physics.Raycast(cam.transform.position, Vector3.up, out hit, 40f, Fx.FxHost.SolidMask)
+            return Fx.FxHost.MapRay(cam.transform.position, Vector3.up, 40f, out hit)
                 ? hit.collider.name + " at " + hit.distance.ToString("F1") + " m (layer " + LayerMask.LayerToName(hit.collider.gameObject.layer) + ")"
                 : "open sky";
         }
@@ -747,13 +747,25 @@ namespace CW.Kex.SelfTest
         {
             yield return new WaitForEndOfFrame();
             string file = Path.Combine(_dir, name + ".png");
-            Application.CaptureScreenshot(file);
+            // The finished frame is read back from the game's own drawing surface. Application.CaptureScreenshot
+            // is not used: with the game in a window parked off screen it crashed the game at the first picture.
+            string problem = null;
+            try
+            {
+                var picture = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+                picture.ReadPixels(new Rect(0f, 0f, Screen.width, Screen.height), 0, 0);
+                picture.Apply();
+                byte[] png = picture.EncodeToPNG();
+                UnityEngine.Object.Destroy(picture);
+                File.WriteAllBytes(file, png);
+            }
+            catch (Exception e) { problem = e.GetType().Name + ": " + e.Message; }
             yield return Wait(1.5f);
             // A locked or sleeping screen loses the game's Direct3D device: nothing is drawn, so
-            // nothing can be photographed, while the rest of the test still runs.
-            Line(File.Exists(file)
-                ? "screenshot " + name + ".png"
-                : "screenshot " + name + ".png not saved (the PC screen is probably locked or off, so the game draws nothing)");
+            // the picture is black or missing, while the rest of the test still runs.
+            Line(problem == null && File.Exists(file)
+                ? "screenshot " + name + ".png (" + Screen.width + "x" + Screen.height + ")"
+                : "screenshot " + name + ".png not saved (" + (problem ?? "no file was written") + ")");
         }
 
         private static bool Check(string what, bool ok)

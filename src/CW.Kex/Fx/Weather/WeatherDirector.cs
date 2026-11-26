@@ -139,7 +139,8 @@ namespace CW.Kex.Fx.Weather
         private static void MeasureSky(Vector3 eye, float dt)
         {
             _skyRay = (_skyRay + 1) % SkyRays.Length;
-            SkyOpen[_skyRay] = !Physics.Raycast(eye, SkyRays[_skyRay], 40f, FxHost.SolidMask);
+            RaycastHit roof;
+            SkyOpen[_skyRay] = !FxHost.MapRay(eye, SkyRays[_skyRay], 40f, out roof);
             int open = 0;
             for (int i = 0; i < SkyOpen.Length; i++)
                 if (SkyOpen[i]) open++;

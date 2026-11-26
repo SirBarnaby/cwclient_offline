@@ -42,6 +42,28 @@ namespace CW.Kex.Fx
         internal static int SolidMask { get; private set; }
 
         /// <summary>
+        /// The nearest piece of the map a ray meets, looking through soldiers. Their hit boxes are in the
+        /// walls' layer, and the player's own head box sits right at the eye, so a plain ray from the eye
+        /// stops there and never reaches a roof or the sky.
+        /// </summary>
+        internal static bool MapRay(Vector3 from, Vector3 direction, float reach, out RaycastHit nearest)
+        {
+            nearest = default(RaycastHit);
+            bool found = false;
+            RaycastHit[] hits = Physics.RaycastAll(from, direction, reach, SolidMask);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider c = hits[i].collider;
+                // The game names each hit box after its bone: NPC_Head, NPC_Spine1, NPC_L Thigh and so on.
+                if (c == null || c.name.StartsWith("NPC_", StringComparison.Ordinal)) continue;
+                if (found && hits[i].distance >= nearest.distance) continue;
+                nearest = hits[i];
+                found = true;
+            }
+            return found;
+        }
+
+        /// <summary>
         /// The views of split-screen players two to four (null where there is none). Rain, drops on
         /// the lens and HDR are given to each of them as well as to the player's own view.
         /// </summary>
