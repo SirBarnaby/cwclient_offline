@@ -23,7 +23,8 @@
 #      copies report.txt, the logs and the PNGs to <OutDir>, and puts the saved screen mode back.
 #
 # With -Desktop <name> the game does not start on the desktop you are looking at. The script makes a
-# second, private desktop in the same Windows session (CreateDesktop) and starts the launcher on it,
+# second, private desktop in the same Windows session (CreateDesktop) and starts the launcher on it
+# (CreateProcess with STARTUPINFO.lpDesktop; WMI does not apply a desktop on this PC),
 # so every window of the game, of its server and of BepInEx's log console is created there: nothing
 # appears on any monitor or in the taskbar, and nothing can take the keyboard or the mouse, because
 # only the desktop in front receives input. The game still renders; the self-test reads its pictures
@@ -87,6 +88,43 @@ public static class WinWatch {
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr security);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool CloseDesktop(IntPtr desk);
     [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desk, EnumProc cb, IntPtr l);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public int cb; public string lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public uint dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    // Starts a command line on a desktop ("WinSta0\name") with a hidden first window and a console of its
+    // own, inheriting no handles. First outside the calling job (CREATE_BREAKAWAY_FROM_JOB); if Windows
+    // refuses that, inside it. Returns the pid, or 0 with both error codes. WMI cannot do this: on this PC
+    // Win32_ProcessStartup.WinstationDesktop is accepted and then not applied (measured 26 Nov).
+    public static uint StartOnDesktop(string desktop, string commandLine, string workDir, out bool brokeAway, out int breakawayError, out int error) {
+        const uint CREATE_NEW_CONSOLE = 0x10, CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
+        var si = new STARTUPINFO();
+        si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+        si.lpDesktop = desktop;
+        si.dwFlags = 1;      // STARTF_USESHOWWINDOW
+        si.wShowWindow = 0;  // SW_HIDE
+        PROCESS_INFORMATION pi;
+        brokeAway = true; breakawayError = 0; error = 0;
+        if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, CREATE_NEW_CONSOLE | CREATE_BREAKAWAY_FROM_JOB, IntPtr.Zero, workDir, ref si, out pi)) {
+            breakawayError = Marshal.GetLastWin32Error();
+            brokeAway = false;
+            if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, CREATE_NEW_CONSOLE, IntPtr.Zero, workDir, ref si, out pi)) {
+                error = Marshal.GetLastWin32Error();
+                return 0;
+            }
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return pi.dwProcessId;
+    }
 
     // Every top-level window on a private desktop that belongs to one of the given processes.
     public static List<IntPtr> WindowsOnDesktop(IntPtr desk, uint[] pids) {
@@ -235,15 +273,24 @@ try {
         # GENERIC_ALL on a new desktop of this session's window station; the handle is kept until the end.
         $deskHandle = [WinWatch]::CreateDesktopW($Desktop, [IntPtr]::Zero, [IntPtr]::Zero, 0, [uint32]0x10000000, [IntPtr]::Zero)
         if ($deskHandle -eq [IntPtr]::Zero) { throw ('private desktop could not be made, error ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error()) }
-        $startup.WinstationDesktop = 'WinSta0\' + $Desktop
         Note ("private desktop WinSta0\{0} made; the game starts on it" -f $Desktop)
     }
     $extra = if ($GameArgs) { ' ' + $GameArgs } else { '' }
     $cmdLine = 'cmd.exe /c ""' + $launcher + '" -kexhidden' + $extra + ' < NUL"'
     Note ('command line: ' + $cmdLine)
-    $res = ([wmiclass]'Win32_Process').Create($cmdLine, $game, $startup)
-    Note ("launched: ReturnValue {0}, launcher pid {1}" -f $res.ReturnValue, $res.ProcessId)
-    if ($res.ReturnValue -ne 0) { throw 'launch failed' }
+    if ($Desktop) {
+        # Not through WMI: it does not apply WinstationDesktop here, the game would open on the normal desktop.
+        $brokeAway = $false; $breakawayError = 0; $startError = 0
+        $launcherPid = [WinWatch]::StartOnDesktop('WinSta0\' + $Desktop, $cmdLine, $game, [ref]$brokeAway, [ref]$breakawayError, [ref]$startError)
+        if (-not $launcherPid) { throw ("launch on the private desktop failed: CreateProcess error {0} with CREATE_BREAKAWAY_FROM_JOB, error {1} without" -f $breakawayError, $startError) }
+        if ($brokeAway) { Note ("launched with CreateProcess on WinSta0\{0}, CREATE_BREAKAWAY_FROM_JOB accepted (not tied to the calling job): launcher pid {1}" -f $Desktop, $launcherPid) }
+        else { Note ("launched with CreateProcess on WinSta0\{0}, inside the calling job (CREATE_BREAKAWAY_FROM_JOB refused, error {1}): launcher pid {2}" -f $Desktop, $breakawayError, $launcherPid) }
+    }
+    else {
+        $res = ([wmiclass]'Win32_Process').Create($cmdLine, $game, $startup)
+        Note ("launched: ReturnValue {0}, launcher pid {1}" -f $res.ReturnValue, $res.ProcessId)
+        if ($res.ReturnValue -ne 0) { throw 'launch failed' }
+    }
     $launchAt = $sw.Elapsed.TotalSeconds
 
     # --- watch
