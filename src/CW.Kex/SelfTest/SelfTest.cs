@@ -245,6 +245,7 @@ namespace CW.Kex.SelfTest
                 yield break;
             }
             Check("gun game active on the server", GunGameServer.Active);
+            Line("renderer: " + SystemInfo.graphicsDeviceVersion + " on " + SystemInfo.graphicsDeviceName + ", " + Screen.width + "x" + Screen.height);
             int errorsAtLoad = Diagnostics.GameLogMirror.Count;
             yield return Wait(2f);
             ContinueFromLoading();
@@ -298,7 +299,9 @@ namespace CW.Kex.SelfTest
             // 6. Movement and bots over half a minute.
             Step("play 30 s");
             Line("source movement " + (Movement.SourceMovement.Enabled ? "on" : "off") + ", view roll " + (Movement.ViewRoll.Enabled ? "on" : "off"));
+            Diagnostics.FrameClock.Begin();
             yield return Wait(30f);
+            Line("frames while playing: " + Diagnostics.FrameClock.End());
             yield return Shot("07-after-30s");
             Line("players in match after 30 s: " + RealPlayers());
             foreach (var p in Peer.ClientGame.AllPlayers)
@@ -354,6 +357,12 @@ namespace CW.Kex.SelfTest
             yield return Alive();
             yield return Wait(1f);
             yield return Shot("10-plain");
+            if (Fx.Dx11.ShaderPack.Active)
+            {
+                Line("Direct3D 11: " + Fx.Dx11.ShaderPack.Describe());
+                Check("the engine accepted every Direct3D 11 shader of the pack", Fx.Dx11.ShaderPack.Refused.Count == 0);
+            }
+            yield return ViewTour("20-view", 6);
             Line("smooth hosting " + (KexConfig.SmoothHosting.Value ? "on" : "off") + ": own view sent " + OwnSendRate() + " times a second, shown " + CVars.p_interpolateTime.ToString("F3") + " s late");
 
             KexConfig.Hdr.Value = true;
@@ -362,6 +371,7 @@ namespace CW.Kex.SelfTest
             yield return Wait(4f);
             Check("HDR rendering runs", Fx.Hdr.HdrPipeline.Active);
             yield return Shot("11-hdr");
+            yield return ViewTour("21-hdr-view", 6);
 
             KexConfig.Weather.Value = "storm";
             KexConfig.ScreenDrops.Value = true;
@@ -442,6 +452,108 @@ namespace CW.Kex.SelfTest
             KexConfig.PhysXEffects.Value = 0;
             BotsLink.Console("botstart");
             yield return Wait(1f);
+        }
+
+        /// <summary>
+        /// The same fixed views of the map on every run, whatever the player's soldier is doing: the
+        /// main camera is put at spawn points (sorted, so the order never changes) for the length of
+        /// a picture. Two runs on different renderers can then be laid side by side, and the frame
+        /// rate of each view is a like-for-like number.
+        /// </summary>
+        private static IEnumerator ViewTour(string name, int views)
+        {
+            Camera cam = Camera.main;
+            var points = new List<SpawnPoint>();
+            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(typeof(SpawnPoint))) points.Add((SpawnPoint)o);
+            if (cam == null || points.Count == 0)
+            {
+                Line("view tour skipped: " + (cam == null ? "no main camera" : "the map has no spawn points"));
+                yield break;
+            }
+            points.Sort(delegate(SpawnPoint a, SpawnPoint b)
+            {
+                Vector3 p = a.transform.position, q = b.transform.position;
+                int c = p.x.CompareTo(q.x);
+                if (c == 0) c = p.z.CompareTo(q.z);
+                return c != 0 ? c : p.y.CompareTo(q.y);
+            });
+            Vector3 middle = Vector3.zero;
+            foreach (SpawnPoint sp in points) middle += sp.transform.position;
+            middle /= points.Count;
+            Vector3 toSun = Vector3.up;
+            float brightest = 0f;
+            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(typeof(Light)))
+            {
+                var l = (Light)o;
+                if (l.type != LightType.Directional || !l.enabled || l.intensity <= brightest) continue;
+                brightest = l.intensity;
+                toSun = -l.transform.forward;
+            }
+
+            var view = cam.gameObject.AddComponent<ViewOverride>();
+            for (int i = 0; i < views && MatchRunning(); i++)
+            {
+                Transform at = points[i * points.Count / views].transform;
+                Vector3 eye = at.position + Vector3.up * 1.7f;
+                Vector3 flat = middle - eye;
+                flat.y = 0f;
+                Vector3 look;
+                if (i == views - 1) look = (toSun + Vector3.down * 0.15f).normalized;       // the sky, sun in view
+                else if (i % 2 == 0 && flat.sqrMagnitude > 4f) look = flat.normalized;      // across the map
+                else look = at.forward;                                                      // the way a spawning player faces
+                view.Position = eye;
+                view.Rotation = Quaternion.LookRotation(look, Vector3.up);
+                view.On = true;
+                yield return Wait(1.5f);
+                Diagnostics.FrameClock.Begin();
+                yield return Wait(3f);
+                Line(name + "-" + (i + 1) + " from " + eye.ToString("F1") + " looking " + look.ToString("F2") + ": " + Diagnostics.FrameClock.End());
+                yield return Shot(name + "-" + (i + 1));
+            }
+            view.On = false;
+            yield return null;
+            UnityEngine.Object.Destroy(view);
+        }
+
+        /// <summary>Holds the camera it sits on at a given place while that camera draws, and lets it go after the frame.</summary>
+        private sealed class ViewOverride : MonoBehaviour
+        {
+            internal Vector3 Position;
+            internal Quaternion Rotation;
+            internal bool On;
+            private Vector3 _localPosition;
+            private Quaternion _localRotation;
+            private bool _held;
+
+            private void OnPreCull()
+            {
+                if (!On || _held) return;
+                _localPosition = transform.localPosition;
+                _localRotation = transform.localRotation;
+                transform.position = Position;
+                transform.rotation = Rotation;
+                _held = true;
+            }
+
+            private IEnumerator Start()
+            {
+                var endOfFrame = new WaitForEndOfFrame();
+                while (true)
+                {
+                    yield return endOfFrame;
+                    Release();
+                }
+            }
+
+            private void OnDisable() { Release(); }
+
+            private void Release()
+            {
+                if (!_held) return;
+                transform.localPosition = _localPosition;
+                transform.localRotation = _localRotation;
+                _held = false;
+            }
         }
 
         /// <summary>Respawns the player if they died, so the next picture is of the match and not of the respawn screen.</summary>

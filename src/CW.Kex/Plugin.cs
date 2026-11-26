@@ -14,7 +14,7 @@ namespace CW.Kex
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.cw.kex";
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -46,6 +46,8 @@ namespace CW.Kex
             }
             FailedPatches = failed;
             Log.LogInfo("CW Kex " + Version + " ready: " + ok + " patch groups" + (failed > 0 ? ", " + failed + " FAILED" : string.Empty));
+
+            Fx.Dx11.ShaderPack.Init(harmony);
 
             if (Diagnostics.HiddenWindow.RequestedByArgument) Diagnostics.HiddenWindow.Activate("-kexhidden");
             gameObject.AddComponent<KexRunner>();

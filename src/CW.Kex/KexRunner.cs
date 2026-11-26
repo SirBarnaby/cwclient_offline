@@ -11,8 +11,15 @@ namespace CW.Kex
             SelfTest.SelfTest.StartIfRequested(this);
         }
 
+        private void OnLevelWasLoaded(int level)
+        {
+            Fx.Dx11.ShaderPack.Scan();
+        }
+
         private void Update()
         {
+            Diagnostics.FrameClock.Tick();
+            Fx.Dx11.ShaderPack.Tick();
             BotsLink.Tick();
             CreateGameWindow.Tick();
             Players.PlayerTabs.Tick();

@@ -1,0 +1,362 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CW.Kex.Fx.Dx11
+{
+    /// <summary>
+    /// The game's own shaders were built for Direct3D 9 only. Started on Direct3D 11 the engine
+    /// finds no program for them and draws with its plain fallbacks instead: no bump or shine on the
+    /// world, white patches on soldiers and weapons, bloom, anti-aliasing and colour correction off.
+    ///
+    /// CW Kex ships a Direct3D 11 version of every one of those shaders (tools/d3d11 translates the
+    /// Direct3D 9 programs the game already has, instruction for instruction). On Direct3D 11 this
+    /// class loads them and hands them to whatever uses the originals: materials from the game's
+    /// bundles, materials made in code, and the post effects. On Direct3D 9 it does nothing at all.
+    /// </summary>
+    internal static class ShaderPack
+    {
+        private sealed class Variant
+        {
+            internal string Name, File;
+            internal bool HasFallback;
+            internal int Bundles;
+            internal string[] Props;
+            internal Shader Made;
+            internal bool Tried;
+        }
+
+        /// <summary>The game runs on Direct3D 11 and the pack is in place.</summary>
+        internal static bool Active { get; private set; }
+
+        internal static int VariantsMade { get; private set; }
+        internal static int MaterialsSwapped { get; private set; }
+        internal static int ShadersSwapped { get; private set; }
+        internal static float WorstScanMs { get; private set; }
+
+        /// <summary>Pack shaders the engine refused; empty when all is well.</summary>
+        internal static readonly List<string> Refused = new List<string>();
+
+        internal static bool OnDirect3D11
+        {
+            get
+            {
+                string v = SystemInfo.graphicsDeviceVersion;
+                return v != null && v.StartsWith("Direct3D 11", StringComparison.Ordinal);
+            }
+        }
+
+        private static readonly Dictionary<string, List<Variant>> Pack = new Dictionary<string, List<Variant>>();
+        private static readonly Dictionary<string, List<Variant>> Native = new Dictionary<string, List<Variant>>();
+        private static readonly Dictionary<int, Shader> Map = new Dictionary<int, Shader>();
+        private static readonly HashSet<int> Ours = new HashSet<int>();
+        private static readonly List<Material> Keep = new List<Material>();
+        private static readonly Dictionary<Type, FieldInfo[]> ShaderFields = new Dictionary<Type, FieldInfo[]>();
+        private static readonly List<Variant> WarmQueue = new List<Variant>();
+        private static string _dir;
+        private static bool _busy;
+        private static float _nextScan;
+        private static int _warmAt;
+
+        internal static void Init(Harmony harmony)
+        {
+            if (!OnDirect3D11) return;
+            _dir = Path.Combine(Path.Combine(Path.GetDirectoryName(typeof(ShaderPack).Assembly.Location), "CWKex"), "d3d11");
+            string index = Path.Combine(_dir, "index.tsv");
+            if (!File.Exists(index))
+            {
+                Plugin.Log.LogWarning("Direct3D 11: the shader pack is missing (" + index + "); the game's own shaders stay on their fallbacks");
+                return;
+            }
+            foreach (string line in File.ReadAllLines(index))
+            {
+                string[] f = line.Split('\t');
+                if (f.Length < 6) continue;
+                var v = new Variant { Name = f[0], File = f[1], HasFallback = f[2] == "1" };
+                int.TryParse(f[3], out v.Bundles);
+                v.Props = f[5].Length == 0 ? new string[0] : f[5].Split(',');
+                Dictionary<string, List<Variant>> into = v.File == "-" ? Native : Pack;
+                List<Variant> list;
+                if (!into.TryGetValue(v.Name, out list)) into[v.Name] = list = new List<Variant>();
+                list.Add(v);
+                if (v.File != "-") WarmQueue.Add(v);
+            }
+            WarmQueue.Sort(delegate(Variant a, Variant b) { return b.Bundles.CompareTo(a.Bundles); });
+            Active = true;
+            Patch(harmony);
+            Plugin.Log.LogInfo("Direct3D 11: shader pack with " + WarmQueue.Count + " shaders");
+        }
+
+        // ---------------------------------------------------------------- hooks
+
+        private static void Patch(Harmony harmony)
+        {
+            var ctorFix = new HarmonyMethod(typeof(ShaderPack).GetMethod("FirstArgument", BindingFlags.Static | BindingFlags.NonPublic));
+            var fieldFix = new HarmonyMethod(typeof(ShaderPack).GetMethod("FixFields", BindingFlags.Static | BindingFlags.NonPublic));
+            Try("materials made in code", delegate
+            {
+                harmony.Patch(typeof(Material).GetConstructor(new[] { typeof(Shader) }), ctorFix);
+            });
+            Type effects = AccessTools.TypeByName("PostEffectsBase");
+            if (effects != null)
+            {
+                foreach (string name in new[] { "CheckShaderAndCreateMaterial", "CreateMaterial" })
+                {
+                    MethodInfo m = effects.GetMethod(name, new[] { typeof(Shader), typeof(Material) });
+                    if (m == null) continue;
+                    Try("post effects (" + name + ")", delegate { harmony.Patch(m, ctorFix); });
+                }
+            }
+
+            // Scripts that keep a shader in a field and ask it "are you supported?" when they start.
+            int hooked = 0;
+            foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string an = a.GetName().Name;
+                if (!an.StartsWith("Assembly-", StringComparison.Ordinal)) continue;
+                Type[] types;
+                try { types = a.GetTypes(); }
+                catch (ReflectionTypeLoadException e) { types = e.Types; }
+                foreach (Type t in types)
+                {
+                    if (t == null || t.IsAbstract && t.IsSealed || !typeof(MonoBehaviour).IsAssignableFrom(t) || t.ContainsGenericParameters) continue;
+                    if (FieldsOf(t).Length == 0) continue;
+                    foreach (string name in new[] { "Awake", "Start", "OnEnable" })
+                    {
+                        MethodInfo m = t.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                        if (m == null || m.IsAbstract) continue;
+                        try
+                        {
+                            harmony.Patch(m, fieldFix);
+                            hooked++;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning("Direct3D 11: " + t.Name + "." + name + " not hooked: " + e.Message);
+                        }
+                    }
+                }
+            }
+            Plugin.Log.LogInfo("Direct3D 11: " + hooked + " script start methods hand over their shaders");
+        }
+
+        private static void Try(string what, Action patch)
+        {
+            try { patch(); }
+            catch (Exception e)
+            {
+                Plugin.FailedPatches++;
+                Plugin.Log.LogError("Direct3D 11: hook for " + what + " failed: " + e);
+            }
+        }
+
+        private static void FirstArgument(ref Shader __0)
+        {
+            if (!Active || _busy || __0 == null) return;
+            Shader r = For(__0);
+            if (r != null) __0 = r;
+        }
+
+        private static void FixFields(object __instance)
+        {
+            if (!Active || __instance == null) return;
+            try
+            {
+                foreach (FieldInfo f in FieldsOf(__instance.GetType()))
+                {
+                    if (f.FieldType == typeof(Shader))
+                    {
+                        var s = f.GetValue(__instance) as Shader;
+                        if (s == null) continue;
+                        Shader r = For(s);
+                        if (r != null) f.SetValue(__instance, r);
+                    }
+                    else
+                    {
+                        var list = f.GetValue(__instance) as Shader[];
+                        if (list == null) continue;
+                        for (int i = 0; i < list.Length; i++)
+                        {
+                            if (list[i] == null) continue;
+                            Shader r = For(list[i]);
+                            if (r != null) list[i] = r;
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Direct3D 11: shaders of " + __instance.GetType().Name + " not handed over: " + e.Message);
+            }
+        }
+
+        private static FieldInfo[] FieldsOf(Type type)
+        {
+            FieldInfo[] found;
+            if (ShaderFields.TryGetValue(type, out found)) return found;
+            var list = new List<FieldInfo>();
+            for (Type t = type; t != null && t != typeof(MonoBehaviour); t = t.BaseType)
+                foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    if (f.FieldType == typeof(Shader) || f.FieldType == typeof(Shader[])) list.Add(f);
+            return ShaderFields[type] = list.ToArray();
+        }
+
+        // ---------------------------------------------------------------- the swap
+
+        /// <summary>The Direct3D 11 shader to use in place of <paramref name="original"/>, or null to leave it.</summary>
+        internal static Shader For(Shader original)
+        {
+            int id = original.GetInstanceID();
+            Shader made;
+            if (Map.TryGetValue(id, out made)) return made;
+            if (Ours.Contains(id)) return Map[id] = null;
+            made = null;
+            List<Variant> pack;
+            if (Pack.TryGetValue(original.name, out pack))
+            {
+                Variant v = Choose(original, pack);
+                if (v != null) made = Make(v);
+                if (made != null) ShadersSwapped++;
+            }
+            return Map[id] = made;
+        }
+
+        private static Variant Choose(Shader original, List<Variant> pack)
+        {
+            List<Variant> native;
+            Native.TryGetValue(original.name, out native);
+            bool supported = original.isSupported;
+            if (supported && native != null)
+            {
+                // Some bundles carry a build of this shader that does have Direct3D 11 programs. A
+                // shader without a fallback only says "supported" when it is such a build.
+                bool anyFallback = false;
+                foreach (Variant v in pack) anyFallback |= v.HasFallback;
+                if (!anyFallback) return null;
+            }
+            if (pack.Count == 1 && (native == null || !supported)) return pack[0];
+
+            Material probe = null;
+            _busy = true;
+            try { probe = new Material(original); }
+            catch (Exception) { /* chosen by spread below */ }
+            finally { _busy = false; }
+            Variant best = null;
+            int bestScore = -1;
+            bool bestNative = false;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                List<Variant> list = pass == 0 ? pack : native;
+                if (list == null || pass == 1 && !supported) continue;
+                foreach (Variant v in list)
+                {
+                    int score = Mathf.Min(v.Bundles, 900);
+                    if (probe != null)
+                    {
+                        bool all = true;
+                        foreach (string p in v.Props) if (!probe.HasProperty(p)) { all = false; break; }
+                        if (!all) continue;
+                        score += v.Props.Length * 1000;
+                    }
+                    if (score > bestScore || score == bestScore && bestNative && pass == 0)
+                    {
+                        best = v;
+                        bestScore = score;
+                        bestNative = pass == 1;
+                    }
+                }
+            }
+            if (probe != null) UnityEngine.Object.Destroy(probe);
+            if (best == null) return pack[0];
+            return bestNative ? null : best;
+        }
+
+        private static Shader Make(Variant v)
+        {
+            if (v.Tried) return v.Made;
+            v.Tried = true;
+            try
+            {
+                string text = File.ReadAllText(Path.Combine(_dir, v.File));
+#pragma warning disable 618 // a material from shader text is how Unity 4 takes a shader at run time
+                var holder = new Material(text);
+#pragma warning restore 618
+                holder.hideFlags = HideFlags.HideAndDontSave;
+                Shader s = holder.shader;
+                if (s == null) throw new InvalidOperationException("the engine made no shader from it");
+                s.hideFlags = HideFlags.HideAndDontSave;
+                Keep.Add(holder);
+                Ours.Add(s.GetInstanceID());
+                if (!s.isSupported)
+                {
+                    Refused.Add(v.Name);
+                    Plugin.Log.LogWarning("Direct3D 11: the engine does not accept the pack's \"" + v.Name + "\" (" + v.File + ")");
+                    return null;
+                }
+                v.Made = s;
+                VariantsMade++;
+            }
+            catch (Exception e)
+            {
+                Refused.Add(v.Name);
+                Plugin.Log.LogWarning("Direct3D 11: \"" + v.Name + "\" (" + v.File + ") did not load: " + e.Message);
+            }
+            return v.Made;
+        }
+
+        /// <summary>Every material in memory that still draws with an original gets the Direct3D 11 shader.</summary>
+        internal static void Scan()
+        {
+            if (!Active) return;
+            float start = Time.realtimeSinceStartup;
+            try
+            {
+                UnityEngine.Object[] all = Resources.FindObjectsOfTypeAll(typeof(Material));
+                for (int i = 0; i < all.Length; i++)
+                {
+                    var m = all[i] as Material;
+                    if (m == null) continue;
+                    Shader s = m.shader;
+                    if (s == null) continue;
+                    Shader r = For(s);
+                    if (r == null) continue;
+                    int queue = m.renderQueue;
+                    m.shader = r;
+                    if (m.renderQueue != queue) m.renderQueue = queue;
+                    MaterialsSwapped++;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Direct3D 11: material pass failed: " + e.Message);
+            }
+            float ms = (Time.realtimeSinceStartup - start) * 1000f;
+            if (ms > WorstScanMs) WorstScanMs = ms;
+        }
+
+        /// <summary>Loads the pack a shader a frame while the menu is up, then keeps new materials in step.</summary>
+        internal static void Tick()
+        {
+            if (!Active) return;
+            if (_warmAt < WarmQueue.Count)
+            {
+                float until = Time.realtimeSinceStartup + (Main.IsGameLoaded ? 0.002f : 0.012f);
+                while (_warmAt < WarmQueue.Count && Time.realtimeSinceStartup < until) Make(WarmQueue[_warmAt++]);
+                if (_warmAt == WarmQueue.Count)
+                    Plugin.Log.LogInfo("Direct3D 11: " + VariantsMade + " of " + WarmQueue.Count + " pack shaders loaded" + (Refused.Count > 0 ? ", " + Refused.Count + " refused" : string.Empty));
+            }
+            if (Time.realtimeSinceStartup < _nextScan) return;
+            _nextScan = Time.realtimeSinceStartup + 0.5f;
+            Scan();
+        }
+
+        internal static string Describe()
+        {
+            return VariantsMade + " pack shaders loaded, " + ShadersSwapped + " game shaders and " + MaterialsSwapped + " materials handed over, slowest material pass "
+                 + WorstScanMs.ToString("F1") + " ms" + (Refused.Count > 0 ? ", refused: " + string.Join(", ", Refused.ToArray()) : string.Empty);
+        }
+    }
+}
