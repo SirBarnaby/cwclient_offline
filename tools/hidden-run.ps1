@@ -22,6 +22,14 @@
 #   6. Notes whether the three plugin settings files still match -CfgBefore (nothing is restored),
 #      copies report.txt, the logs and the PNGs to <OutDir>, and puts the saved screen mode back.
 #
+# With -Desktop <name> the game does not start on the desktop you are looking at. The script makes a
+# second, private desktop in the same Windows session (CreateDesktop) and starts the launcher on it,
+# so every window of the game, of its server and of BepInEx's log console is created there: nothing
+# appears on any monitor or in the taskbar, and nothing can take the keyboard or the mouse, because
+# only the desktop in front receives input. The game still renders; the self-test reads its pictures
+# back from the frame. The private desktop goes away when the script ends.
+# -GameArgs adds arguments for the game itself, for example -force-d3d11.
+#
 # No game or BepInEx file is changed. No elevation. Run it as a background job:
 #   powershell -File hidden-run.ps1 -OutDir C:\...\run10-logs\run-x -CfgBefore C:\...\cfg-before
 param(
@@ -29,7 +37,9 @@ param(
     [string]$CfgBefore,          # folder with copies of com.cw.kex.cfg, com.cw.bots.cfg, com.cw.clientemu.cfg
     [int]$MaxMinutes = 15,
     [switch]$StartMinimised,     # start the game with "start /min" through hidden-launch.cmd (see 3)
-    [switch]$NoWindowedPreset    # leave the game's saved screen mode alone before the launch
+    [switch]$NoWindowedPreset,   # leave the game's saved screen mode alone before the launch
+    [string]$Desktop,            # name of a private desktop to run the game on (see above); empty = the usual desktop
+    [string]$GameArgs            # extra arguments for the game, e.g. "-force-d3d11"
 )
 
 $game = 'C:\Users\barna\ReverseEngineering\cwclient'
@@ -74,6 +84,18 @@ public static class WinWatch {
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
     [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr security);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool CloseDesktop(IntPtr desk);
+    [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desk, EnumProc cb, IntPtr l);
+
+    // Every top-level window on a private desktop that belongs to one of the given processes.
+    public static List<IntPtr> WindowsOnDesktop(IntPtr desk, uint[] pids) {
+        var list = new List<IntPtr>();
+        EnumProc cb = (h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Array.IndexOf(pids, p) >= 0) list.Add(h); return true; };
+        EnumDesktopWindows(desk, cb, IntPtr.Zero);
+        GC.KeepAlive(cb);
+        return list;
+    }
 
     public static uint PidOf(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
     public static string ClassOf(IntPtr h) { var sb = new StringBuilder(128); GetClassNameW(h, sb, sb.Capacity); return sb.ToString(); }
@@ -127,6 +149,7 @@ $vx = [WinWatch]::GetSystemMetrics(76); $vy = [WinWatch]::GetSystemMetrics(77)
 $vw = [WinWatch]::GetSystemMetrics(78); $vh = [WinWatch]::GetSystemMetrics(79)
 
 if (Get-Process CWClient -ErrorAction SilentlyContinue) { Note 'ABORT: CWClient.exe is already running'; return }
+$serverWasRunning = [bool](Get-Process 'CW.Server' -ErrorAction SilentlyContinue)
 
 # The launcher for -StartMinimised. It is the owner's two launchers in one file, kept out of the
 # game folder, with "start /min" for the game.
@@ -186,6 +209,7 @@ Note ("virtual screen {0},{1} {2}x{3}; screen prefs before: {4}x{5} fullscreen={
 ($saved | ConvertTo-Json) | Set-Content (Join-Path $OutDir 'screen-prefs-before.json') -Encoding utf8
 
 $onScreenMs = 0.0; $fgMs = 0.0; $moves = 0; $firstSeenAt = $null; $limitHit = $false
+$deskHandle = [IntPtr]::Zero; $deskSaid = @{}
 try {
     if (-not $NoWindowedPreset) {
         Set-ItemProperty $prefsKey -Name $prefNames.Fullscreen -Value 0 -Type DWord
@@ -207,7 +231,16 @@ try {
     }
     $startup = ([wmiclass]'Win32_ProcessStartup').CreateInstance()
     $startup.ShowWindow = 0
-    $cmdLine = 'cmd.exe /c ""' + $launcher + '" -kexhidden < NUL"'
+    if ($Desktop) {
+        # GENERIC_ALL on a new desktop of this session's window station; the handle is kept until the end.
+        $deskHandle = [WinWatch]::CreateDesktopW($Desktop, [IntPtr]::Zero, [IntPtr]::Zero, 0, [uint32]0x10000000, [IntPtr]::Zero)
+        if ($deskHandle -eq [IntPtr]::Zero) { throw ('private desktop could not be made, error ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error()) }
+        $startup.WinstationDesktop = 'WinSta0\' + $Desktop
+        Note ("private desktop WinSta0\{0} made; the game starts on it" -f $Desktop)
+    }
+    $extra = if ($GameArgs) { ' ' + $GameArgs } else { '' }
+    $cmdLine = 'cmd.exe /c ""' + $launcher + '" -kexhidden' + $extra + ' < NUL"'
+    Note ('command line: ' + $cmdLine)
     $res = ([wmiclass]'Win32_Process').Create($cmdLine, $game, $startup)
     Note ("launched: ReturnValue {0}, launcher pid {1}" -f $res.ReturnValue, $res.ProcessId)
     if ($res.ReturnValue -ne 0) { throw 'launch failed' }
@@ -291,6 +324,17 @@ try {
         }
         if (-not $placeSaid -and $null -ne [WinWatch]::Placed) { $placeSaid = $true; Note ('WATCHER ' + [WinWatch]::Placed) }
 
+        # On a private desktop: note each window of the game once, as proof of where it lives.
+        if ($deskHandle -ne [IntPtr]::Zero -and $gamePids.Count -gt 0) {
+            foreach ($h in [WinWatch]::WindowsOnDesktop($deskHandle, [uint32[]]$gamePids)) {
+                if ($deskSaid[$h]) { continue }
+                $deskSaid[$h] = $true
+                $r = New-Object WinWatch+RECT
+                [void][WinWatch]::GetWindowRect($h, [ref]$r)
+                Note ("on the private desktop: game window {0} [{1}] {2}x{3}" -f $h, [WinWatch]::ClassOf($h), ($r.R - $r.L), ($r.B - $r.T))
+            }
+        }
+
         if ($anyOnScreen) { $onScreenMs += $dt }
         if ($fgIsGame) { $fgMs += $dt }
         if ($fgIsGame -ne $fgWasGame) {
@@ -310,7 +354,8 @@ try {
         if (($now - $launchAt) -gt ($MaxMinutes * 60)) {
             $limitHit = $true
             Note "HARD LIMIT of $MaxMinutes min reached: asking the game to close"
-            foreach ($h in [WinWatch]::WindowsOf([uint32[]]$gamePids)) { if ([WinWatch]::ClassOf($h) -eq 'UnityWndClass') { [void][WinWatch]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } }
+            $toClose = if ($deskHandle -ne [IntPtr]::Zero) { [WinWatch]::WindowsOnDesktop($deskHandle, [uint32[]]$gamePids) } else { [WinWatch]::WindowsOf([uint32[]]$gamePids) }
+            foreach ($h in $toClose) { if ([WinWatch]::ClassOf($h) -eq 'UnityWndClass') { [void][WinWatch]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } }
             Start-Sleep -Seconds 20
             $left = @([Diagnostics.Process]::GetProcessesByName('CWClient'))
             if ($left.Count -gt 0) { Note 'still running after WM_CLOSE: ending CWClient.exe'; $left | ForEach-Object { try { $_.Kill() } catch { Note ("kill failed: " + $_.Exception.Message) } } }
@@ -357,6 +402,23 @@ finally {
         Note ("screen prefs restored: {0}x{1} fullscreen={2}" -f $check.($prefNames.Width), $check.($prefNames.Height), $check.($prefNames.Fullscreen))
     }
     else { Note 'screen prefs NOT restored: CWClient.exe is still running' }
+
+    # --- the self-test flag must never wait for the owner's own next launch
+    $flag = Join-Path $game 'BepInEx\config\kex-selftest.flag'
+    if (Test-Path $flag) { Remove-Item $flag -Force; Note 'the self-test flag was still there (the game never took it): removed' }
+
+    # --- a private desktop: nothing may be left running where nobody can see it
+    if ($deskHandle -ne [IntPtr]::Zero) {
+        Start-Sleep -Seconds 3
+        $names = if ($serverWasRunning) { @('CWClient') } else { @('CWClient', 'CW.Server') }
+        foreach ($name in $names) {
+            foreach ($p in @([Diagnostics.Process]::GetProcessesByName($name))) {
+                Note ("still running after the run, ending it: {0} pid {1}" -f $name, $p.Id)
+                try { $p.Kill() } catch { Note ("kill failed: " + $_.Exception.Message) }
+            }
+        }
+        Note ("private desktop closed: " + [WinWatch]::CloseDesktop($deskHandle))
+    }
 
     Note ("SUMMARY game window on a monitor for {0:F0} ms, a game window had focus for {1:F0} ms, watcher moves {2}, first seen on screen at {3:F1} s, limit hit {4}" -f $onScreenMs, $fgMs, $moves, $firstSeenAt, $limitHit)
     Note 'DONE'
