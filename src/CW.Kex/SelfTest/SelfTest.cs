@@ -57,6 +57,8 @@ namespace CW.Kex.SelfTest
             Application.runInBackground = true;
             // The test flips settings to show them; none of that is written to the player's settings file.
             Plugin.Instance.Config.SaveOnConfigSet = false;
+            try { _settingsBefore = File.ReadAllBytes(Plugin.Instance.Config.ConfigFilePath); }
+            catch (IOException) { _settingsBefore = null; }
             if (KexConfig.SelfTestHideWindow.Value) Diagnostics.HiddenWindow.Activate("self-test");
             _deadline = Time.realtimeSinceStartup + WholeLimit;
             Step("start");
@@ -237,6 +239,7 @@ namespace CW.Kex.SelfTest
             Check("loading card closed after READY", LoadingCardGone());
             if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
+            Line(Hud());
             yield return Shot("05-in-match");
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
@@ -250,7 +253,7 @@ namespace CW.Kex.SelfTest
                 yield return Wait(1.5f);
                 Check("sidearm key keeps the gun in hand", GunGameServer.HeldGun(me) == expected);
             }
-            Line("players in match: " + Peer.ClientGame.AllPlayers.Count);
+            Line("players in match: " + RealPlayers());
 
             // 5. Level up in place.
             Step("level up");
@@ -271,10 +274,10 @@ namespace CW.Kex.SelfTest
             Line("source movement " + (Movement.SourceMovement.Enabled ? "on" : "off") + ", view roll " + (Movement.ViewRoll.Enabled ? "on" : "off"));
             yield return Wait(30f);
             yield return Shot("07-after-30s");
-            Line("players in match after 30 s: " + Peer.ClientGame.AllPlayers.Count);
+            Line("players in match after 30 s: " + RealPlayers());
             foreach (var p in Peer.ClientGame.AllPlayers)
             {
-                if (p == null || p.playerInfo == null) continue;
+                if (p == null || p.playerInfo == null || Decoy(p)) continue;
                 Line("  " + p.playerInfo.Nick + ": level " + (GunGameServer.LevelOf(p.ID) + 1));
             }
 
@@ -351,7 +354,7 @@ namespace CW.Kex.SelfTest
             yield return Wait(0.5f);
             Camera cam = Camera.main;
             RaycastHit hit;
-            if (cam != null && Physics.Raycast(cam.transform.position, cam.transform.forward + Vector3.down * 0.25f, out hit, 40f, Fx.FxHost.SolidMask))
+            if (cam != null && Fx.FxHost.MapRay(cam.transform.position, (cam.transform.forward + Vector3.down * 0.25f).normalized, 40f, out hit))
             {
                 for (int i = 0; i < 6; i++) Fx.FxHost.OnImpact(hit.point + UnityEngine.Random.insideUnitSphere * 0.3f, hit.normal);
                 Fx.FxHost.OnExplosion(hit.point + hit.normal * 0.2f, 5f);
@@ -368,11 +371,30 @@ namespace CW.Kex.SelfTest
             AudioListener.volume = 0f;
             AudioListener.pause = false;
             KexConfig.SteamAudio.Value = true;
+            // A sound of the test's own, silent, with a counter on it: tells a sound engine that is
+            // standing still from a reverb that is not being fed.
+            var probeObject = new GameObject("CW Kex self-test sound probe");
+            var probeSource = probeObject.AddComponent<AudioSource>();
+            probeSource.clip = AudioClip.Create("silence", 4410, 1, 44100, false, false);
+            probeSource.loop = true;
+            probeSource.volume = 0f;
+            var probe = probeObject.AddComponent<SoundProbe>();
+            probeSource.Play();
+            double clock = AudioSettings.dspTime;
             yield return Wait(12f);
+            double ran = AudioSettings.dspTime - clock;
+            int probeBlocks = probe.Blocks;
+            UnityEngine.Object.Destroy(probeObject);
             AudioListener.pause = wasPaused;
             AudioListener.volume = wasVolume;
             Line("reverb: " + Fx.Audio.Reverb.Status);
-            Check("Steam Audio reverb started", Fx.Audio.Reverb.Status != null && Fx.Audio.Reverb.Status.IndexOf("ring", StringComparison.Ordinal) >= 0);
+            Line("reverb: " + Fx.Audio.Reverb.Describe() + "; sound clock ran " + ran.ToString("F1") + " s of 12, the test's own sound got " + probeBlocks + " blocks"
+                 + ", output " + AudioSettings.outputSampleRate + " Hz, " + AudioSettings.driverCaps + ", was paused " + wasPaused + ", volume " + wasVolume.ToString("F2"));
+            bool ringing = Fx.Audio.Reverb.Status != null && Fx.Audio.Reverb.Status.IndexOf("ring", StringComparison.Ordinal) >= 0;
+            if (!ringing && ran < 1.0 && probeBlocks == 0)
+                Line("SKIP Steam Audio reverb: the game's sound engine stands still while its window is hidden, so this can only be checked with the game in front");
+            else
+                Check("Steam Audio reverb started", ringing);
             KexConfig.SteamAudio.Value = false;
 
             if (BotsLink.Available)
@@ -691,6 +713,21 @@ namespace CW.Kex.SelfTest
             SpectactorGUI.I.timeFirstSpawn = Time.realtimeSinceStartup + 0.3f;
         }
 
+        /// <summary>Why the game's own HUD (crosshair, ammo, health, radar) is or is not on the picture.</summary>
+        private static string Hud()
+        {
+            try
+            {
+                var battle = Forms.Get(typeof(BattleScreenGUI)) as Form;
+                var radar = Forms.Get(typeof(RadarGUI)) as Form;
+                return "hud: \"Hide interface\" setting " + (Main.UserInfo.settings.graphics.HideInterface ? "ON" : "off")
+                       + ", battle screen " + (battle == null ? "missing" : "visibility " + battle.visibility.ToString("F2"))
+                       + ", radar " + (radar == null ? "missing" : "visibility " + radar.visibility.ToString("F2"))
+                       + ", match state " + Peer.ClientGame.MatchState + ", hardcore " + Peer.HardcoreMode;
+            }
+            catch (Exception e) { return "hud: " + e.GetType().Name + ": " + e.Message; }
+        }
+
         private static bool LoadingCardGone()
         {
             var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
@@ -722,12 +759,30 @@ namespace CW.Kex.SelfTest
             catch { return false; }
         }
 
+        /// <summary>
+        /// The game keeps a handful of made-up entries in its own player list ("Player_123456789[70]",
+        /// see EntityNetPlayer); they are nobody, so the test does not count them.
+        /// </summary>
+        private static bool Decoy(EntityNetPlayer p)
+        {
+            string nick = p.playerInfo == null ? null : p.playerInfo.Nick;
+            return nick != null && nick.StartsWith("Player_", StringComparison.Ordinal) && nick.EndsWith("]", StringComparison.Ordinal);
+        }
+
+        private static int RealPlayers()
+        {
+            int n = 0;
+            foreach (var p in Peer.ClientGame.AllPlayers)
+                if (p != null && !Decoy(p)) n++;
+            return n;
+        }
+
         private static void Players()
         {
             int alive = 0, total = 0;
             foreach (var p in Peer.ClientGame.AllPlayers)
             {
-                if (p == null) continue;
+                if (p == null || Decoy(p)) continue;
                 total++;
                 if (p.playerInfo != null && !p.playerInfo.dead) alive++;
             }
@@ -787,10 +842,33 @@ namespace CW.Kex.SelfTest
             }
         }
 
+        private static byte[] _settingsBefore;
+
+        /// <summary>
+        /// The player's settings file as it was before the test. Pressing Create saves the create game
+        /// window's choices like any click would; the test's choices are not the player's.
+        /// </summary>
+        private static void PutSettingsBack()
+        {
+            if (_settingsBefore == null) return;
+            try
+            {
+                string path = Plugin.Instance.Config.ConfigFilePath;
+                byte[] now = File.Exists(path) ? File.ReadAllBytes(path) : new byte[0];
+                bool same = now.Length == _settingsBefore.Length;
+                for (int i = 0; same && i < now.Length; i++) same = now[i] == _settingsBefore[i];
+                if (same) return;
+                File.WriteAllBytes(path, _settingsBefore);
+                Line("settings file put back as it was before the test");
+            }
+            catch (IOException e) { Line("settings file not put back: " + e.Message); }
+        }
+
         private static void Finish()
         {
             if (_finished) return;
             _finished = true;
+            PutSettingsBack();
             Line("done: " + _pass + " passed, " + _fail + " failed");
             Plugin.Instance.StartCoroutine(Quit());
         }
@@ -801,5 +879,13 @@ namespace CW.Kex.SelfTest
             while (Time.realtimeSinceStartup < end) yield return null;
             Application.Quit();
         }
+    }
+
+    /// <summary>Counts the blocks of sound Unity hands to a filter (the self-test's own silent sound).</summary>
+    internal sealed class SoundProbe : MonoBehaviour
+    {
+        internal volatile int Blocks;
+
+        private void OnAudioFilterRead(float[] data, int channels) { Blocks++; }
     }
 }

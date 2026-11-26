@@ -216,7 +216,7 @@ namespace CW.Kex.Fx.Audio
                 _probeAt = (_probeAt + 1) % ProbeRays;
                 var dir = new Vector3(Directions[i * 3], Directions[i * 3 + 1], Directions[i * 3 + 2]);
                 RaycastHit hit;
-                Distances[i] = Physics.Raycast(ear, dir, out hit, RoomAcoustics.Reach, FxHost.SolidMask) ? hit.distance : -1f;
+                Distances[i] = FxHost.MapRay(ear, dir, RoomAcoustics.Reach, out hit) ? hit.distance : -1f;
             }
             if (_probeAt < ProbePerFrame) _room = RoomAcoustics.Estimate(Directions, Distances, WallAbsorption);
         }
@@ -307,10 +307,22 @@ namespace CW.Kex.Fx.Audio
 
         // ------------------------------------------------------------------ the sound thread
 
+        /// <summary>How many blocks of sound Unity has handed over so far (for the self-test).</summary>
+        internal static int Blocks;
+
+        /// <summary>Where the filter sits and whether it can hear, in one line (for the self-test).</summary>
+        internal static string Describe()
+        {
+            if (_listener == null) return "no listener taken yet";
+            return "listener \"" + _listener.name + "\" (" + (_listener.enabled ? "on" : "off") + ", object " + (_listener.gameObject.activeInHierarchy ? "active" : "inactive")
+                   + "), filter " + (_filter == null ? "missing" : (_filter.enabled ? "on" : "off")) + ", " + Blocks + " blocks so far";
+        }
+
         internal static void Process(float[] data, int channels)
         {
             int frames = data.Length / Math.Max(1, channels);
             _seenFrames = frames;
+            Blocks++;
             SteamReverb core = _core;
             if (core == null) return;
 

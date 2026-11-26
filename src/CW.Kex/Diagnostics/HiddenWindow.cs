@@ -63,6 +63,7 @@ namespace CW.Kex.Diagnostics
             _sizeAsks++;
             // The change lands at the end of the frame; look every frame for a moment, to move the window away at once.
             _watchClosely = Time.realtimeSinceStartup + 2f;
+            _next = 0f;
             bool was = Screen.fullScreen;
             Screen.SetResolution(WindowWidth, WindowHeight, false);
             Plugin.Log.LogInfo("hidden window: " + (was ? "fullscreen off, " : "was " + Screen.width + "x" + Screen.height + ", ") + WindowWidth + "x" + WindowHeight + " window");

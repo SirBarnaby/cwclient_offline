@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CW.Kex.Fx
@@ -44,23 +45,49 @@ namespace CW.Kex.Fx
         /// <summary>
         /// The nearest piece of the map a ray meets, looking through soldiers. Their hit boxes are in the
         /// walls' layer, and the player's own head box sits right at the eye, so a plain ray from the eye
-        /// stops there and never reaches a roof or the sky.
+        /// stops there and never reaches a wall, a roof or the sky.
         /// </summary>
         internal static bool MapRay(Vector3 from, Vector3 direction, float reach, out RaycastHit nearest)
         {
-            nearest = default(RaycastHit);
+            // Most rays meet the map first: one cast, nothing to sort.
+            if (!Physics.Raycast(from, direction, out nearest, reach, SolidMask)) return false;
+            if (!IsSoldier(nearest.collider)) return true;
+
             bool found = false;
             RaycastHit[] hits = Physics.RaycastAll(from, direction, reach, SolidMask);
             for (int i = 0; i < hits.Length; i++)
             {
-                Collider c = hits[i].collider;
-                // The game names each hit box after its bone: NPC_Head, NPC_Spine1, NPC_L Thigh and so on.
-                if (c == null || c.name.StartsWith("NPC_", StringComparison.Ordinal)) continue;
+                if (IsSoldier(hits[i].collider)) continue;
                 if (found && hits[i].distance >= nearest.distance) continue;
                 nearest = hits[i];
                 found = true;
             }
             return found;
+        }
+
+        /// <summary>The same along the line from one point to another.</summary>
+        internal static bool MapLine(Vector3 from, Vector3 to, out RaycastHit nearest)
+        {
+            Vector3 along = to - from;
+            float length = along.magnitude;
+            if (length < 0.001f) { nearest = default(RaycastHit); return false; }
+            return MapRay(from, along / length, length, out nearest);
+        }
+
+        // The game names each hit box after its bone: NPC_Head, NPC_Spine1, NPC_L Thigh and so on.
+        // Remembered per collider, so a name is read once and not for every ray.
+        private static readonly Dictionary<int, bool> SoldierBoxes = new Dictionary<int, bool>();
+
+        private static bool IsSoldier(Collider c)
+        {
+            if (c == null) return true;
+            int id = c.GetInstanceID();
+            bool soldier;
+            if (SoldierBoxes.TryGetValue(id, out soldier)) return soldier;
+            if (SoldierBoxes.Count > 4000) SoldierBoxes.Clear();
+            soldier = c.name.StartsWith("NPC_", StringComparison.Ordinal);
+            SoldierBoxes[id] = soldier;
+            return soldier;
         }
 
         /// <summary>

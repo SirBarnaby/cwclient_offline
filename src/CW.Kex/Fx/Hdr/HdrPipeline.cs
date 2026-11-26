@@ -232,30 +232,34 @@ namespace CW.Kex.Fx.Hdr
         }
 
         /// <summary>
-        /// Reads how bright the frame is on average (shrunk to one pixel) and moves the exposure toward
-        /// what makes that a middle grey. Getting used to the dark is slow, to the light quick.
+        /// Reads how bright the frame is on average and moves the exposure toward what makes that a
+        /// middle grey. Getting used to the dark is slow, to the light quick.
         /// </summary>
         private void Meter(RenderTexture source)
         {
-            RenderTexture a = RenderTexture.GetTemporary(64, 64, 0);
-            RenderTexture b = RenderTexture.GetTemporary(8, 8, 0);
-            RenderTexture c = RenderTexture.GetTemporary(1, 1, 0);
             // Half brightness on the way down, so light up to twice white still counts.
             _copy.color = new Color(0.5f, 0.5f, 0.5f, 1f);
-            Graphics.Blit(source, a, _copy);
-            Graphics.Blit(a, b);
-            Graphics.Blit(b, c);
-            RenderTexture.active = c;
+            RenderTexture from = RenderTexture.GetTemporary(64, 64, 0);
+            Graphics.Blit(source, from, _copy);
+            // Halved step by step: each step is the mean of four, so the last pixel is the mean of the
+            // whole frame. (One big jump would read only the middle of the screen, and a dark hill
+            // there would burn out a bright sky around it.)
+            for (int size = 32; size >= 1; size /= 2)
+            {
+                RenderTexture to = RenderTexture.GetTemporary(size, size, 0);
+                Graphics.Blit(from, to);
+                RenderTexture.ReleaseTemporary(from);
+                from = to;
+            }
+            RenderTexture.active = from;
             _probe.ReadPixels(new Rect(0f, 0f, 1f, 1f), 0, 0, false);
             _probe.Apply(false);
             RenderTexture.active = null;
-            RenderTexture.ReleaseTemporary(a);
-            RenderTexture.ReleaseTemporary(b);
-            RenderTexture.ReleaseTemporary(c);
+            RenderTexture.ReleaseTemporary(from);
 
             Color p = _probe.GetPixel(0, 0);
             float luminance = Mathf.Max(0.02f, (p.r * 0.3f + p.g * 0.59f + p.b * 0.11f) * 2f);
-            float target = Mathf.Clamp(0.34f / luminance, 0.8f, 1.9f);
+            float target = Mathf.Clamp(0.34f / luminance, 0.8f, 1.6f);
             float rate = target > _exposure ? 0.12f : 0.4f;
             _exposure = Mathf.Lerp(_exposure, target, rate);
         }

@@ -133,11 +133,12 @@ namespace CW.Kex.Fx.Audio
             if (dist < NearSkip || dist > s.maxDistance + 5f) return;
 
             RaycastHit near, far;
-            if (!Physics.Linecast(from, to, out near, FxHost.SolidMask)) return;
-            // The last stretch before the sound belongs to whatever makes it (a player's own body).
+            // Through soldiers: the listener's own head box is at the ear, and a body is not a wall.
+            if (!FxHost.MapLine(from, to, out near)) return;
+            // The last stretch before the sound belongs to whatever makes it.
             if (near.distance > dist - 0.6f) return;
             float thickness = 1f;
-            if (Physics.Linecast(to, from, out far, FxHost.SolidMask))
+            if (FxHost.MapLine(to, from, out far))
                 thickness = Mathf.Max(0f, dist - near.distance - far.distance);
             t.Target = Mathf.Lerp(ThinWall, ThickWall, Mathf.Clamp01(thickness / 1.2f));
         }

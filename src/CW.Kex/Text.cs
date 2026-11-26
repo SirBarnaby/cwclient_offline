@@ -111,7 +111,7 @@ namespace CW.Kex
 
         // The CW Kex settings page.
         internal static string KexSettingsButton => "CW KEX";
-        internal static string KexSettingsTitle => T("CW KEX SETTINGS", "НАСТРОЙКИ CW KEX");
+        internal static string KexSettingsTitle => T("CW KEX", "CW KEX");
         internal static string Back => T("BACK", "НАЗАД");
         internal static string[] KexGroups => Ru
             ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "РАЗДЕЛЁННЫЙ ЭКРАН" }
