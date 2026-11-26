@@ -20,6 +20,7 @@ namespace CW.Bots.Split
         private static int _frame = -1;
         private static PlayerInput _now;
         private static BotAgent.ToggleKey _aimKey;
+        private const int NextWeapon = 131072;
 
         /// <summary>The bots' own clients fill an input buffer through the same method; they are left alone.</summary>
         internal static bool BotReading;
@@ -51,6 +52,8 @@ namespace CW.Bots.Split
                 // Movement and actions are the same bits the keys set. Crouch, aim and walk go through as the
                 // keys themselves would, so the game's own hold or toggle settings decide what they do.
                 bits = i.Buttons & ~Btn.Sit;
+                // The swap button is the game's own "next weapon" (what the mouse wheel sends), so it goes both ways.
+                if ((bits & Btn.Secondary) != 0) bits = (bits & ~Btn.Secondary) | NextWeapon;
                 if (i.CrouchHeld) bits |= Btn.Sit;
                 bits |= k.HoldAim ? (i.WantsAim ? Btn.Aim : 0) : _aimKey.Drive(i.WantsAim, IsAiming(), Btn.Aim, Time.time);
                 if (k.HoldWalk && i.WantsWalk) bits |= Btn.Walk;
