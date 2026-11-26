@@ -146,6 +146,32 @@ namespace CW.Kex.SelfTest
             Check("CREATE GAME button patched into the main menu", info != null && info.Transpilers.Count > 0);
             yield return Shot("01-main-menu");
 
+            // 1b. The player tabs: over to player two and back.
+            Step("player tabs");
+            var tabs = Harmony.GetPatchInfo(AccessTools.Method(typeof(MainGUI), "InterfaceGUI"));
+            Check("player tabs patched into the main menu", tabs != null && tabs.Postfixes.Count > 0);
+            string ownerNick = Main.UserInfo.nick, ownerLogin = PlayerPrefs.GetString("Login");
+            int ownerId = (int)Main.UserInfo.userID;
+            if (Check("the switch to player two starts", CW.Kex.Players.PlayerTabs.Begin(2)))
+            {
+                until = Time.realtimeSinceStartup + 40f;
+                while (CW.Kex.Players.PlayerTabs.Busy && Time.realtimeSinceStartup < until) yield return Wait(0.2f);
+                yield return Wait(1.5f);
+                Check("player two's own profile is in the menu (" + Main.UserInfo.nick + ", account " + (int)Main.UserInfo.userID + ")",
+                      !CW.Kex.Players.PlayerTabs.Busy && CW.Kex.Players.PlayerTabs.Current == 2 && Main.UserInfo.ProfileLoaded && (int)Main.UserInfo.userID != ownerId);
+                Check("player two's weapon setups loaded", CreateGameWindow.WeaponDataReady());
+                yield return Shot("01b-player-two");
+                yield return Wait(2.5f);
+                Check("the remembered sign-in is still player one's", PlayerPrefs.GetString("Login") == ownerLogin);
+                CW.Kex.Players.PlayerTabs.Begin(1);
+                until = Time.realtimeSinceStartup + 40f;
+                while (CW.Kex.Players.PlayerTabs.Busy && Time.realtimeSinceStartup < until) yield return Wait(0.2f);
+                yield return Wait(1.5f);
+                Check("back on player one (" + Main.UserInfo.nick + ", account " + (int)Main.UserInfo.userID + ")",
+                      CW.Kex.Players.PlayerTabs.Current == 1 && (int)Main.UserInfo.userID == ownerId && Main.UserInfo.nick == ownerNick);
+                yield return Shot("01c-player-one-again");
+            }
+
             // 2. Settings rows.
             Step("settings");
             EventFactory.Call("ShowSettings", null);
