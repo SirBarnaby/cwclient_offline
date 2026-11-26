@@ -32,6 +32,8 @@ namespace CW.Kex.Effects
 
             // Weather is the host's choice, made in the create game window.
             Fx.Weather.WeatherDirector.Wanted = hosting ? KexConfig.Weather.Value : "clear";
+            try { FxHost.Ear = global::Audio.Listener; }
+            catch (Exception) { FxHost.Ear = null; }
             FxHost.Tick(inMatch, inMatch ? Camera.main : null, Time.frameCount - _armsFrame < 30 ? _arms : null);
         }
 

@@ -31,6 +31,10 @@ namespace CW.Kex.Net
             {
                 Apply();
             }
+            catch (NullReferenceException)
+            {
+                // The game's own objects are not up yet (first seconds after launch): nothing is hosted.
+            }
             catch (Exception e)
             {
                 if (!_said) { _said = true; Plugin.Log.LogWarning("smooth hosting: " + e.Message); }

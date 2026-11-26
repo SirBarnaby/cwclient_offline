@@ -341,6 +341,7 @@ namespace CW.Kex.SelfTest
             yield return Wait(10f);
             yield return Alive();
             Check("rain is falling (" + Fx.Weather.WeatherDirector.Amount.ToString("F2") + ", open sky " + Fx.Weather.WeatherDirector.OpenSky.ToString("F2") + ")", Fx.Weather.WeatherDirector.Amount > 0.9f);
+            Line("frame rate " + (1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)).ToString("F0") + ", above the player: " + Overhead());
             yield return Shot("12-storm");
             yield return Wait(14f);
             yield return Alive();
@@ -360,8 +361,16 @@ namespace CW.Kex.SelfTest
             }
             else Line("debris: nothing solid in front of the camera to hit");
 
+            // The game pauses its sound while its window is not the one in use. For this check the
+            // sound engine runs, at no volume, so nothing is heard over the player's own work.
+            bool wasPaused = AudioListener.pause;
+            float wasVolume = AudioListener.volume;
+            AudioListener.volume = 0f;
+            AudioListener.pause = false;
             KexConfig.SteamAudio.Value = true;
-            yield return Wait(10f);
+            yield return Wait(12f);
+            AudioListener.pause = wasPaused;
+            AudioListener.volume = wasVolume;
             Line("reverb: " + Fx.Audio.Reverb.Status);
             Check("Steam Audio reverb started", Fx.Audio.Reverb.Status != null && Fx.Audio.Reverb.Status.IndexOf("ring", StringComparison.Ordinal) >= 0);
             KexConfig.SteamAudio.Value = false;
@@ -396,6 +405,16 @@ namespace CW.Kex.SelfTest
                 TrySpawn();
                 yield return Wait(2f);
             }
+        }
+
+        private static string Overhead()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return "no camera";
+            RaycastHit hit;
+            return Physics.Raycast(cam.transform.position, Vector3.up, out hit, 40f, Fx.FxHost.SolidMask)
+                ? hit.collider.name + " at " + hit.distance.ToString("F1") + " m (layer " + LayerMask.LayerToName(hit.collider.gameObject.layer) + ")"
+                : "open sky";
         }
 
         private static string OwnSendRate()
@@ -629,6 +648,13 @@ namespace CW.Kex.SelfTest
             Line("title screen: START pressed");
         }
 
+        private static bool HasDeathmatch(Map map)
+        {
+            foreach (var m in map.Modes)
+                if (m == GameMode.Deathmatch) return true;
+            return false;
+        }
+
         private static int DeathmatchMap()
         {
             var maps = Globals.I.maps;
@@ -636,10 +662,13 @@ namespace CW.Kex.SelfTest
             for (int i = 0; i < maps.Length; i++)
                 if (OfflineMaps.Playable(maps[i].Name)) playable.Add(maps[i].Name);
             Line("maps that load offline: " + (playable.Count == 0 ? "none" : string.Join(", ", playable.ToArray())));
+            // An open-air map first, so the weather has a sky to fall from.
+            string[] outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange_dm" };
+            foreach (string want in outdoors)
+                for (int i = 0; i < maps.Length; i++)
+                    if (maps[i].Name == want && OfflineMaps.Playable(want) && HasDeathmatch(maps[i])) return i;
             for (int i = 0; i < maps.Length; i++)
-                if (OfflineMaps.Playable(maps[i].Name))
-                    foreach (var m in maps[i].Modes)
-                        if (m == GameMode.Deathmatch) return i;
+                if (OfflineMaps.Playable(maps[i].Name) && HasDeathmatch(maps[i])) return i;
             return 0;
         }
 

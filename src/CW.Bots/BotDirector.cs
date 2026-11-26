@@ -329,13 +329,44 @@ namespace CW.Bots
 
         // ------------------------------------------------------------------ bodies and teams
 
+        /// <summary>
+        /// Forgets bots that are gone. A bot that has merely stopped thinking for a while (held by
+        /// 'botstop', a long hitch while a map loads, waiting dead for the next round) is still on
+        /// the server and stays known: forgetting it would bring a replacement in beside it.
+        /// </summary>
         private void PruneAgents()
         {
             if (_agents.Count == 0) return;
             _dead.Clear();
             foreach (var kv in _agents)
                 if (kv.Value.LastTick > 0f && Time.time - kv.Value.LastTick > 3f) _dead.Add(kv.Key);
-            for (int i = 0; i < _dead.Count; i++) Forget(_dead[i]);
+            if (_dead.Count == 0) return;
+            HashSet<int> present = GroupsOnServer();
+            for (int i = 0; i < _dead.Count; i++)
+                if (present == null || !present.Contains(_dead[i])) Forget(_dead[i]);
+        }
+
+        private readonly HashSet<int> _present = new HashSet<int>();
+
+        /// <summary>The groups of everyone on the server or still loading in; null when the game cannot say.</summary>
+        internal HashSet<int> GroupsOnServer()
+        {
+            object game = CachedGame;
+            if (game == null) return null;
+            try
+            {
+                _present.Clear();
+                var list = Refl.ServerPlayers(game);
+                if (list != null)
+                    for (int i = 0; i < list.Count; i++)
+                        if (list[i] != null) _present.Add(Refl.Group(list[i]));
+                var loading = Refl.LoadingPlayers(game);
+                if (loading != null)
+                    for (int i = 0; i < loading.Count; i++)
+                        if (loading[i] != null) _present.Add(Refl.Group(loading[i]));
+                return _present;
+            }
+            catch (System.Exception) { return null; }
         }
 
         /// <summary>Matches bodies to agents; player ids are re-read on the slow tick or when a body changes.</summary>

@@ -404,7 +404,11 @@ namespace CW.Bots
             _scratch.Clear();
             foreach (var kv in _bodies)
                 if (!_agents.ContainsKey(kv.Key) && now - kv.Value > 25f) _scratch.Add(kv.Key);
-            for (int i = 0; i < _scratch.Count; i++) Forget(_scratch[i]);
+            if (_scratch.Count == 0) return;
+            // Only bodies the server no longer has: one that is slow to load or held still is not lost.
+            HashSet<int> present = GroupsOnServer();
+            for (int i = 0; i < _scratch.Count; i++)
+                if (present == null || !present.Contains(_scratch[i])) Forget(_scratch[i]);
         }
 
         private void Greetings(float now)

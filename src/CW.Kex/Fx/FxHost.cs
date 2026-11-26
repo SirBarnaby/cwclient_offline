@@ -20,6 +20,21 @@ namespace CW.Kex.Fx
         /// <summary>The root of the player's first-person arms and gun; null when they have none (dead, menus).</summary>
         internal static Transform Arms { get; private set; }
 
+        /// <summary>
+        /// The listener the game says it hears through (it keeps several and switches between them);
+        /// null when the plugin cannot tell.
+        /// </summary>
+        internal static AudioListener Ear;
+
+        /// <summary>The listener sound is heard through right now: the game's own if known, else the first one switched on.</summary>
+        internal static AudioListener FindListener()
+        {
+            if (Ear != null && Ear.enabled && Ear.gameObject.activeInHierarchy) return Ear;
+            foreach (AudioListener l in (AudioListener[])UnityEngine.Object.FindObjectsOfType(typeof(AudioListener)))
+                if (l.enabled && l.gameObject.activeInHierarchy) return l;
+            return null;
+        }
+
         /// <summary>Counts up once for every match entered, so effects can tell a new map from the old one.</summary>
         internal static int MatchSerial { get; private set; }
 

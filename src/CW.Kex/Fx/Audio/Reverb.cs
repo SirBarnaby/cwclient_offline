@@ -155,13 +155,14 @@ namespace CW.Kex.Fx.Audio
 
         private static bool AttachToListener()
         {
-            if (_listener != null && _filter != null && _listener.enabled && _listener.gameObject.activeInHierarchy) return true;
-            if (Time.realtimeSinceStartup < _nextListenerSearch) return false;
+            bool current = _listener != null && _filter != null && _listener.enabled && _listener.gameObject.activeInHierarchy;
+            // The game moves its hearing between listeners (menu, player, spectator): follow it.
+            if (current && (FxHost.Ear == null || FxHost.Ear == _listener || !FxHost.Ear.enabled)) return true;
+            if (Time.realtimeSinceStartup < _nextListenerSearch) return current;
             _nextListenerSearch = Time.realtimeSinceStartup + 1f;
 
-            AudioListener found = null;
-            foreach (AudioListener l in (AudioListener[])UnityEngine.Object.FindObjectsOfType(typeof(AudioListener)))
-                if (l.enabled && l.gameObject.activeInHierarchy) { found = l; break; }
+            AudioListener found = FxHost.FindListener();
+            if (found == _listener && current) return true;
             if (found == null) { Status = "waiting for the game's listener"; return false; }
             if (_filter != null && _filter.gameObject != found.gameObject)
             {

@@ -82,9 +82,9 @@ namespace CW.Kex.Fx.Audio
             if (_ear != null && _ear.gameObject.activeInHierarchy) return true;
             if (Time.realtimeSinceStartup < _nextEar) return false;
             _nextEar = Time.realtimeSinceStartup + 1f;
-            foreach (AudioListener l in (AudioListener[])Object.FindObjectsOfType(typeof(AudioListener)))
-                if (l.enabled && l.gameObject.activeInHierarchy) { _ear = l.transform; return true; }
-            return false;
+            AudioListener found = FxHost.FindListener();
+            _ear = found != null ? found.transform : null;
+            return _ear != null;
         }
 
         private static void Sweep()
