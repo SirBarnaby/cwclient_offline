@@ -2,7 +2,7 @@
 // the frame ever being read back to the processor (that read made the graphics card finish all
 // queued work, a hitch four times a second). build_fx.py compiles the HLSL between <<< and >>>.
 Shader "Hidden/CWKex/HdrCam" {
-Properties { _MainTex ("", 2D) = "white" {} _KexPrev ("", 2D) = "white" {} _KexExposure ("", 2D) = "white" {} }
+Properties { _MainTex ("", 2D) = "white" {} _KexPrev ("", 2D) = "white" {} _KexExposure ("", 2D) = "white" {} _KexA ("", Vector) = (1,0,0,0) _KexB ("", Vector) = (0,0,0,0) }
 SubShader {
  ZTest Always ZWrite Off Cull Off Fog { Mode Off }
 
