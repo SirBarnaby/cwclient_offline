@@ -71,14 +71,20 @@ namespace CW.Kex.Fx.Dx11
         private static float _busyUntil;
         private static int _warmAt;
 
-        /// <summary>Test switch on the command line: -kexpack=off, nohooks (no script hooks), noctor (no material hook) or noscan.</summary>
+        /// <summary>
+        /// Test switches on the command line: -kexpack=off, nohooks (no script hooks), noctor (no material hook)
+        /// or noscan; -kexfog=off leaves fog out of the pack's programs.
+        /// </summary>
         private static string _switch = string.Empty;
 
         internal static void Init(Harmony harmony)
         {
             if (!OnDirect3D11) return;
             foreach (string a in Environment.GetCommandLineArgs())
+            {
                 if (a.StartsWith("-kexpack=", StringComparison.OrdinalIgnoreCase)) _switch = a.Substring(9).ToLowerInvariant();
+                if (a.Equals("-kexfog=off", StringComparison.OrdinalIgnoreCase)) _fogOff = true;
+            }
             if (_switch == "off")
             {
                 Plugin.Log.LogInfo("Direct3D 11: shader pack switched off on the command line");
@@ -443,6 +449,44 @@ namespace CW.Kex.Fx.Dx11
             // Often while things are still arriving (a level, a new gun, a joining player), seldom otherwise.
             _nextScan = Time.realtimeSinceStartup + (Time.realtimeSinceStartup < _busyUntil ? 0.5f : 2f);
             Scan();
+        }
+
+        private static bool _fogOff;
+        private static Vector4 _fogParams = new Vector4(-1f, 0f, 0f, 0f);
+        private static Color _fogColor;
+
+        /// <summary>
+        /// The scene's fog for the pack's programs, which work fog out themselves (their passes say
+        /// "Fog { Mode Off }"): colour in _KexFogColor and, in _KexFogParams, x and y the exponential
+        /// and squared-exponential densities in powers of two, z and w the linear slope and offset.
+        /// All zeros is no fog. Runs after every Update, so it sees the weather's values for this frame.
+        /// </summary>
+        internal static void Fog()
+        {
+            if (!Active) return;
+            Vector4 p = Vector4.zero;
+            if (RenderSettings.fog && !_fogOff)
+            {
+                switch (RenderSettings.fogMode)
+                {
+                    case FogMode.Exponential: p.x = RenderSettings.fogDensity / 0.6931472f; break;
+                    case FogMode.ExponentialSquared: p.y = RenderSettings.fogDensity / 0.8325546f; break;
+                    default:
+                        float range = RenderSettings.fogEndDistance - RenderSettings.fogStartDistance;
+                        if (Mathf.Abs(range) > 0.0001f)
+                        {
+                            p.z = -1f / range;
+                            p.w = RenderSettings.fogEndDistance / range - 1f;
+                        }
+                        break;
+                }
+            }
+            Color c = RenderSettings.fogColor;
+            if (p == _fogParams && c == _fogColor) return;
+            _fogParams = p;
+            _fogColor = c;
+            Shader.SetGlobalVector("_KexFogParams", p);
+            Shader.SetGlobalColor("_KexFogColor", c);
         }
 
         internal static string Describe()

@@ -89,6 +89,27 @@ def alpha_test_of(text, block):
     return m.group(1), m.group(2).strip('[]')
 
 
+def fog_of(text, pass_start):
+    """How a pass is fogged: None (not at all), 'global' (the scene's fog colour) or its own (r, g, b)."""
+    if pass_start < 0:
+        return None
+    body = text[pass_start:_match(text, text.index('{', pass_start)) + 1]
+    body = re.sub(r'^Program "(?:vp|fp)" \{.*?^\}', '', body, flags=re.S | re.M)
+    found = re.findall(r'^\s*Fog\s*\{([^}]*)\}', body, re.M)
+    if not found:
+        sub = text.rfind('SubShader', 0, pass_start)
+        first_pass = re.search(r'^\s*(Pass|UsePass|GrabPass)\b', text[sub:], re.M)
+        found = re.findall(r'^\s*Fog\s*\{([^}]*)\}', text[sub:sub + first_pass.start()] if first_pass else '', re.M)
+    fog = 'global'
+    for f in found:
+        if re.search(r'Mode\s+Off', f):
+            return None
+        m = re.search(r'Color\s*\(([^)]*)\)', f)
+        if m:
+            fog = tuple(float(x) for x in m.group(1).split(',')[:3])
+    return fog
+
+
 def properties_of(text):
     m = re.search(r'Properties\s*\{(.*?)\n\}', text, re.S)
     return sorted(set(re.findall(r'^\s*(\w+)\s*\(', m.group(1), re.M))) if m else []
@@ -180,6 +201,7 @@ def convert(text, sha, work, jobs, report):
     for b in blocks:
         by_pass.setdefault(b.pass_start, []).append(b)
     plans = []  # (block, [(header lines, profile, dxbc path)] or None to keep native)
+    fog_off = {}  # start of the first program block of each pass whose fog the programs do themselves
     for ps, group in sorted(by_pass.items()):
         need = any(b.of('d3d9') and not b.of('d3d11') for b in group)
         if not need:
@@ -187,6 +209,9 @@ def convert(text, sha, work, jobs, report):
                 plans.append((b, None))
             continue
         interp = Interp()
+        interp.fog = fog_of(text, ps)
+        if ps >= 0:
+            fog_off[min(b.start for b in group)] = True
         progs = {}
         for b in group:
             for s in b.of('d3d9'):
@@ -204,7 +229,7 @@ def convert(text, sha, work, jobs, report):
                 pr = progs.get(id(s))
                 if pr is None:
                     continue
-                layout = repr(pr.header.params) + repr(at)
+                layout = repr(pr.header.params) + repr(at) + repr(interp.fog)
                 cb = 'Kex%s%s' % ('V' if pr.is_vs else 'P', hashlib.md5(layout.encode()).hexdigest()[:8])
                 em = Emitter(pr, interp, cb, at, 'SHADOWS_NATIVE' in pr.header.keyword_set())
                 try:
@@ -225,6 +250,8 @@ def convert(text, sha, work, jobs, report):
         for b, out in sorted(plans, key=lambda x: x[0].start):
             res.append(text[pos:b.start])
             pos = b.end
+            if b.start in fog_off:
+                res.append('Fog { Mode Off }\n')
             res.append('Program "%s" {\n' % b.kind)
             if out is None:
                 for s in b.of('d3d11'):

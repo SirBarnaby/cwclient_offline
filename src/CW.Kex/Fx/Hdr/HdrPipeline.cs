@@ -133,6 +133,13 @@ namespace CW.Kex.Fx.Hdr
         private Texture2D _probe;
         private float _exposure = 1.15f, _nextMeter;
 
+        // Direct3D 11: the exposure stays on the graphics card (kex-cam.shader), as half its value in
+        // a one-pixel picture. Reading the frame back to the processor instead makes the card finish
+        // everything queued first, which showed as a hitch four times a second.
+        private Material _cam;
+        private RenderTexture _adapt, _adaptNext;
+        private static bool _saidCard;
+
         private void OnEnable()
         {
             _tone = FxMaterials.ToneCurve();
@@ -142,6 +149,14 @@ namespace CW.Kex.Fx.Hdr
             _probe = new Texture2D(1, 1, TextureFormat.ARGB32, false);
             _probe.hideFlags = HideFlags.HideAndDontSave;
             _camera = GetComponent<Camera>();
+            // Test switch on the command line: -kexcam=off keeps the exposure read-back, to compare.
+            bool off = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-kexcam=off") >= 0;
+            _cam = off ? null : FxMaterials.Direct3D11("kex-cam.shader");
+            if (!_saidCard && Dx11.ShaderPack.OnDirect3D11)
+            {
+                _saidCard = true;
+                Plugin.Log.LogInfo(_cam != null ? "HDR: exposure is worked out on the graphics card (no read-back)" : "HDR: kex-cam.shader is not usable, exposure is read back from the frame");
+            }
             var tee = GetComponent<SdrTee>();
             if (tee != null) Destroy(tee); // this component leaves the copy for the HDR frame itself
         }
@@ -153,6 +168,37 @@ namespace CW.Kex.Fx.Hdr
             Destroy(_add);
             Destroy(_copy);
             Destroy(_probe);
+            if (_cam != null) Destroy(_cam);
+            Drop(ref _adapt);
+            Drop(ref _adaptNext);
+        }
+
+        private static void Drop(ref RenderTexture t)
+        {
+            if (t == null) return;
+            if (RenderTexture.active == t) RenderTexture.active = null;
+            t.Release();
+            Destroy(t);
+            t = null;
+        }
+
+        /// <summary>The one-pixel exposure pictures, starting at the exposure a fresh eye has (1.15).</summary>
+        private void EnsureAdapt()
+        {
+            if (_adapt != null && _adapt.IsCreated() && _adaptNext != null && _adaptNext.IsCreated()) return;
+            Drop(ref _adapt);
+            Drop(ref _adaptNext);
+            RenderTextureFormat format = FloatBuffers ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.ARGB32;
+            RenderTexture before = RenderTexture.active;
+            for (int i = 0; i < 2; i++)
+            {
+                var t = new RenderTexture(1, 1, 0, format) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                t.Create();
+                RenderTexture.active = t;
+                GL.Clear(false, true, new Color(0.575f, 0.575f, 0.575f, 1f));
+                if (i == 0) _adapt = t; else _adaptNext = t;
+            }
+            RenderTexture.active = before;
         }
 
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
@@ -160,12 +206,19 @@ namespace CW.Kex.Fx.Hdr
             RenderTextureFormat format = FloatBuffers ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.Default;
             int w = Mathf.Max(16, source.width / 4), h = Mathf.Max(16, source.height / 4);
 
+            bool onCard = _cam != null && KexConfig.HdrEyeAdaptation.Value;
+            if (onCard) EnsureAdapt();
             if (KexConfig.HdrEyeAdaptation.Value && Time.realtimeSinceStartup >= _nextMeter)
             {
                 _nextMeter = Time.realtimeSinceStartup + 0.25f;
-                Meter(source);
+                Meter(source, onCard);
             }
             float manual = Mathf.Clamp(KexConfig.HdrExposure.Value, 0.5f, 2f);
+            if (onCard)
+            {
+                _cam.SetTexture("_KexExposure", _adapt);
+                _cam.SetVector("_KexA", new Vector4(manual, 0f, 0f, 0f));
+            }
             float exposure = KexConfig.HdrEyeAdaptation.Value ? _exposure * manual : 1.15f * manual;
 
             float bloom = Mathf.Clamp(KexConfig.HdrBloom.Value, 0f, 2f);
@@ -178,7 +231,8 @@ namespace CW.Kex.Fx.Hdr
                 RenderTexture spare = RenderTexture.GetTemporary(w, h, 0, format);
                 float threshold = FloatBuffers ? 1f / Mathf.Max(0.5f, exposure) : 0.78f;
                 _bright.color = new Color(threshold, threshold, threshold, 0f);
-                Graphics.Blit(source, near, _bright);
+                if (onCard && FloatBuffers) Graphics.Blit(source, near, _cam, 2);
+                else Graphics.Blit(source, near, _bright);
                 Blur(near, spare, 1.2f);
                 Blur(spare, near, 2.4f);
 
@@ -197,7 +251,8 @@ namespace CW.Kex.Fx.Hdr
             // For an HDR display the finished picture is also kept, so it goes through a buffer of its own.
             bool display = HdrOutput.Active;
             RenderTexture to = display ? RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32) : destination;
-            Graphics.Blit(source, to, _tone);
+            if (onCard) Graphics.Blit(source, to, _cam, 1);
+            else Graphics.Blit(source, to, _tone);
 
             if (near != null)
             {
@@ -213,7 +268,7 @@ namespace CW.Kex.Fx.Hdr
             {
                 Graphics.Blit(to, destination);
                 HdrOutput.SceneFrom(_camera, to);
-                if (FloatBuffers) HdrOutput.HighlightsFrom(_camera, source, half * 2f);
+                if (FloatBuffers) HdrOutput.HighlightsFrom(_camera, source, half * 2f, onCard ? _adapt : null, manual);
                 RenderTexture.ReleaseTemporary(to);
             }
         }
@@ -250,7 +305,7 @@ namespace CW.Kex.Fx.Hdr
         /// Reads how bright the frame is on average and moves the exposure toward what makes that a
         /// middle grey. Getting used to the dark is slow, to the light quick.
         /// </summary>
-        private void Meter(RenderTexture source)
+        private void Meter(RenderTexture source, bool onCard)
         {
             // Half brightness on the way down, so light up to twice white still counts.
             _copy.color = new Color(0.5f, 0.5f, 0.5f, 1f);
@@ -265,6 +320,18 @@ namespace CW.Kex.Fx.Hdr
                 Graphics.Blit(from, to);
                 RenderTexture.ReleaseTemporary(from);
                 from = to;
+            }
+            if (onCard)
+            {
+                // The same step as below, worked out by the card: from the exposure so far into the other
+                // one-pixel picture, and the two change places.
+                _cam.SetTexture("_KexPrev", _adapt);
+                Graphics.Blit(from, _adaptNext, _cam, 0);
+                RenderTexture.ReleaseTemporary(from);
+                RenderTexture swap = _adapt;
+                _adapt = _adaptNext;
+                _adaptNext = swap;
+                return;
             }
             RenderTexture.active = from;
             _probe.ReadPixels(new Rect(0f, 0f, 1f, 1f), 0, 0, false);

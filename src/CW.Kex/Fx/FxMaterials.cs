@@ -57,6 +57,33 @@ namespace CW.Kex.Fx
             return m;
         }
 
+        /// <summary>
+        /// One of CW Kex's own Direct3D 11 shaders (compiled programs, shipped next to the shader pack),
+        /// or null: another renderer, the file is not there, or the engine does not take it.
+        /// </summary>
+        internal static Material Direct3D11(string file)
+        {
+            if (!Dx11.ShaderPack.OnDirect3D11) return null;
+            try
+            {
+                string dir = System.IO.Path.Combine(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(FxMaterials).Assembly.Location), "CWKex"), "d3d11");
+                string path = System.IO.Path.Combine(dir, file);
+                if (!System.IO.File.Exists(path)) return null;
+#pragma warning disable 618
+                var m = new Material(System.IO.File.ReadAllText(path));
+#pragma warning restore 618
+                m.hideFlags = HideFlags.HideAndDontSave;
+                if (m.shader != null && m.shader.isSupported) return m;
+                Object.Destroy(m);
+                Plugin.Log.LogWarning("Direct3D 11: the engine does not accept " + file);
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Log.LogWarning("Direct3D 11: " + file + " could not be loaded: " + e.Message);
+            }
+            return null;
+        }
+
         private static Material Make(string name, string body, Texture tex)
         {
 #pragma warning disable 618 // building a material from shader text is the Unity 4 way, and the only one here

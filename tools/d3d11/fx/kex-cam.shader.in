@@ -1,0 +1,83 @@
+// CW Kex's own Direct3D 11 programs for the HDR camera: exposure that follows the picture without
+// the frame ever being read back to the processor (that read made the graphics card finish all
+// queued work, a hitch four times a second). build_fx.py compiles the HLSL between <<< and >>>.
+Shader "Hidden/CWKex/HdrCam" {
+Properties { _MainTex ("", 2D) = "white" {} _KexPrev ("", 2D) = "white" {} _KexExposure ("", 2D) = "white" {} }
+SubShader {
+ ZTest Always ZWrite Off Cull Off Fog { Mode Off }
+
+ // 0: one step of the eye getting used to the light. _MainTex is the whole frame averaged down to
+ // one pixel at half brightness, _KexPrev the exposure so far. Both hold half the exposure
+ // (0.4 to 0.8). Getting used to the dark is slow, to the light quick.
+ Pass {
+Program "vp" { @VS }
+Program "fp" { @PS adapt
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_KexPrev] 2D 1
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _KexPrev : register(t1); SamplerState s1 : register(s1);
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float3 p = _MainTex.Sample(s0, float2(0.5, 0.5)).rgb;
+    float lum = max(0.02, dot(p, float3(0.3, 0.59, 0.11)) * 2);
+    float target = clamp(0.34 / lum, 0.8, 1.6);
+    float prev = clamp(_KexPrev.Sample(s1, float2(0.5, 0.5)).x * 2, 0.8, 1.6);
+    float e = lerp(prev, target, target > prev ? 0.12 : 0.4) * 0.5;
+    return float4(e, e, e, 1);
+}
+>>>
+}
+ }
+
+ // 1: the frame through the tone curve: x = picture * exposure / 2, shown as 2x - x*x.
+ // _KexA.x: the exposure setting (the player's own factor).
+ Pass {
+Program "vp" { @VS }
+Program "fp" { @PS tone
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_KexExposure] 2D 1
+ConstBuffer "$Globals" 32
+Vector 0 [_KexA]
+Vector 16 [_KexB]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _KexExposure : register(t1); SamplerState s1 : register(s1);
+cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float h = saturate(_KexExposure.Sample(s1, float2(0.5, 0.5)).x * _KexA.x);
+    float4 x = saturate(_MainTex.Sample(s0, uv) * float4(h, h, h, 1));
+    return 2 * x - x * x;
+}
+>>>
+}
+ }
+
+ // 2: what is brighter than white after exposure, for the bloom.
+ Pass {
+Program "vp" { @VS }
+Program "fp" { @PS bright
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_KexExposure] 2D 1
+ConstBuffer "$Globals" 32
+Vector 0 [_KexA]
+Vector 16 [_KexB]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _KexExposure : register(t1); SamplerState s1 : register(s1);
+cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float e = _KexExposure.Sample(s1, float2(0.5, 0.5)).x * 2 * _KexA.x;
+    float4 c = _MainTex.Sample(s0, uv);
+    return float4(saturate(c.rgb - 1 / max(0.5, e)), c.a);
+}
+>>>
+}
+ }
+}
+Fallback Off
+}

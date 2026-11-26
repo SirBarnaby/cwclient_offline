@@ -82,12 +82,15 @@ class Interp:
 
     def __init__(self):
         self.used = set()
+        self.fog = None      # None, 'global' (the scene's fog colour) or the pass's own (r, g, b)
 
     def fields(self):
         return [f for f in self.ORDER if f in self.used]
 
     def struct(self):
         body = ''.join('  float4 %s : %s;\n' % (f, self.SEM[f]) for f in self.fields())
+        if self.fog is not None:
+            body += '  float kfog : KEXFOG;\n'
         return 'struct V2F {\n  float4 pos : SV_POSITION;\n' + body + '};\n'
 
 
@@ -209,7 +212,13 @@ class Emitter:
         self.uses_rel = False
         self.uses_vpos = self.uses_vface = self.uses_depth = False
         self.indent = 1
-        self.extra_params = []            # (kind, register, name) added by us (alpha test reference)
+        self.extra_params = []            # (kind, register, name) added by us (alpha test reference, fog)
+
+    def free_reg(self):
+        """A constant register neither the program nor an earlier addition of ours uses."""
+        p = self.p
+        return max([r + (4 if k == 'Matrix' else 1) for k, r, n in p.header.params + self.extra_params] + [0]
+                   + [int(k[1:]) + 1 for k in p.defs])
 
     # ---- operands
 
@@ -476,13 +485,33 @@ class Emitter:
         if self.alpha_test and not p.is_vs:
             func, ref = self.alpha_test
             if not re.match(r'^[0-9.+-]+$', ref):
-                reg = max([r + (4 if k == 'Matrix' else 1) for k, r, n in p.header.params] + [0] + [int(k[1:]) + 1 for k in p.defs])
+                reg = self.free_reg()
                 self.extra_params.append(('Float', reg, ref))
                 self.consts.add(reg)
                 ref = 'c%d.x' % reg
             test = {'Greater': '>', 'GEqual': '>=', 'Less': '<', 'LEqual': '<=', 'Equal': '==', 'NotEqual': '!='}.get(func)
             if test:
                 self.lines.append('  if (!(oc0.w %s %s)) discard;' % (test, ref))
+        fog = self.interp.fog
+        if fog is not None and p.is_vs:
+            self.lines.append('  o.kfog = o.pos.z;')
+        elif fog is not None:
+            # Fog is worked out here and the pass says "Fog { Mode Off }": the engine's own Direct3D 11
+            # fog rewrites the compiled program, and on these programs that turned the picture black.
+            # The plug-in feeds the two values each frame; all zeros means no fog.
+            reg = self.free_reg()
+            self.extra_params.append(('Vector', reg, '_KexFogParams'))
+            self.consts.add(reg)
+            if fog == 'global':
+                self.extra_params.append(('Vector', reg + 1, '_KexFogColor'))
+                self.consts.add(reg + 1)
+                colour = 'c%d.xyz' % (reg + 1)
+            else:
+                colour = 'float3(%s)' % ', '.join(repr(float(x)) for x in fog)
+            self.lines.append('  float kd = i.kfog;')
+            self.lines.append('  float kf = exp2(-kd * c%d.x) * exp2(-(kd * c%d.y) * (kd * c%d.y)) * saturate(1.0 + kd * c%d.z + c%d.w);'
+                              % (reg, reg, reg, reg, reg))
+            self.lines.append('  oc0.xyz = lerp(%s, oc0.xyz, kf);' % colour)
         regs, top = self.cb_layout()
         out = []
         if top:

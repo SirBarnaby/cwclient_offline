@@ -16,6 +16,19 @@ namespace CW.Kex
             Fx.Dx11.ShaderPack.LevelLoaded();
         }
 
+        private void LateUpdate()
+        {
+            try { Fx.Dx11.ShaderPack.Fog(); }
+            catch (System.Exception e)
+            {
+                if (_fogFailed) return;
+                _fogFailed = true;
+                Plugin.Log.LogError("ShaderPack.Fog failed: " + e);
+            }
+        }
+
+        private static bool _fogFailed;
+
         /// <summary>
         /// The chores, in order. Each runs on its own: one that fails is reported (once per kind of
         /// failure) and the rest still run. In the first 1.3 test build a failing first chore kept

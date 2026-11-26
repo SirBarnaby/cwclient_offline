@@ -440,10 +440,16 @@ namespace CW.Kex.Fx.Hdr
         }
 
         /// <summary>What an HDR camera's picture holds above white, into the highlight layer.</summary>
-        internal static void HighlightsFrom(Camera view, Texture source, float exposure)
+        /// <remarks>
+        /// With <paramref name="exposureOnCard"/> the exposure is read from that one-pixel picture (half the
+        /// exposure, times <paramref name="factor"/>) instead of <paramref name="exposure"/>.
+        /// </remarks>
+        internal static void HighlightsFrom(Camera view, Texture source, float exposure, Texture exposureOnCard, float factor)
         {
             if (!Active || _light == null) return;
             _mat.SetVector("_KexA", new Vector4(exposure, 0.75f, CurveTop, 0f));
+            _mat.SetVector("_KexB", new Vector4(exposureOnCard != null ? 1f : 0f, factor, 0f, 0f));
+            if (exposureOnCard != null) _mat.SetTexture("_KexExposure", exposureOnCard);
             Quad(_light, view, source, _mat, 0);
             _lightFrame = Time.frameCount;
         }
