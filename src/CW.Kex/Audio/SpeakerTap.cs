@@ -22,8 +22,13 @@ namespace CW.Kex.Audio
         internal static void Route(AudioSource source, AudioClip clip)
         {
             if (source == null || clip == null) return;
+            // The sound was started a moment ago without the tap in its chain, and its first block
+            // would still come out of the main speakers (heard as a short blip of the kill and XP
+            // sounds). Start it again with the tap in place so all of it goes to the second speaker.
+            source.Stop();
             var tap = source.GetComponent<SpeakerTap>() ?? source.gameObject.AddComponent<SpeakerTap>();
             tap.Begin(source, clip);
+            source.Play();
         }
 
         private void Begin(AudioSource source, AudioClip clip)

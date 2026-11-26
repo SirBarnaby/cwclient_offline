@@ -19,6 +19,8 @@ namespace CW.Kex
             Audio.SecondSpeaker.Tick();
             Audio.SecondSpeakerPreview.Tick();
             Effects.EffectsLink.Tick();
+            Net.HostNet.Tick();
+            GunGame.SwapCarry.Tick();
             SelfTest.SelfTest.Tick();
             Diagnostics.HiddenWindow.Tick();
         }

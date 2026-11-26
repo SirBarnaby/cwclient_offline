@@ -15,7 +15,6 @@ namespace CW.Kex.Fx.Hdr
         private static readonly float[] Life = new float[Slots];
         private static readonly float[] Peak = new float[Slots];
         private static readonly float[] Size = new float[Slots];
-        private static readonly bool[] Sprite = new bool[Slots];
         private static GameObject _root;
         private static Mesh _mesh;
         private static Material _material;
@@ -63,7 +62,6 @@ namespace CW.Kex.Fx.Hdr
             Life[pick] = life;
             Peak[pick] = intensity;
             Size[pick] = sprite;
-            Sprite[pick] = sprite > 0f;
         }
 
         /// <summary>
@@ -90,7 +88,7 @@ namespace CW.Kex.Fx.Hdr
                 for (int layer = 0; layer < 3; layer++)
                 {
                     int v = (i * 3 + layer) * 4;
-                    if (!alive || !Sprite[i])
+                    if (!alive || Size[i] <= 0f)
                     {
                         Vertices[v] = Vertices[v + 1] = Vertices[v + 2] = Vertices[v + 3] = hidden;
                         continue;
@@ -188,36 +186,6 @@ namespace CW.Kex.Fx.Hdr
             _mesh.colors32 = Colors;
             _mesh.bounds = new Bounds(cam.transform.position, Vector3.one * far * 3f);
             Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, everyView ? null : cam);
-        }
-    }
-
-    /// <summary>A mesh of loose quads whose corners and colours are rewritten every frame.</summary>
-    internal static class QuadMesh
-    {
-        internal static Mesh Make(int quads)
-        {
-            var mesh = new Mesh();
-            mesh.hideFlags = HideFlags.HideAndDontSave;
-            var uv = new Vector2[quads * 4];
-            var tris = new int[quads * 6];
-            for (int i = 0; i < quads; i++)
-            {
-                uv[i * 4] = new Vector2(0f, 0f);
-                uv[i * 4 + 1] = new Vector2(1f, 0f);
-                uv[i * 4 + 2] = new Vector2(1f, 1f);
-                uv[i * 4 + 3] = new Vector2(0f, 1f);
-                tris[i * 6] = i * 4;
-                tris[i * 6 + 1] = i * 4 + 1;
-                tris[i * 6 + 2] = i * 4 + 2;
-                tris[i * 6 + 3] = i * 4;
-                tris[i * 6 + 4] = i * 4 + 2;
-                tris[i * 6 + 5] = i * 4 + 3;
-            }
-            mesh.vertices = new Vector3[quads * 4];
-            mesh.uv = uv;
-            mesh.colors32 = new Color32[quads * 4];
-            mesh.triangles = tris;
-            return mesh;
         }
     }
 }

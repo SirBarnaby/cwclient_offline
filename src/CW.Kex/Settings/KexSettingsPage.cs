@@ -121,6 +121,7 @@ namespace CW.Kex.Settings
             Check(gui, Text.GroundStick, KexConfig.GroundStick, KexConfig.SourceMovement.Value);
             Check(gui, Text.SmoothCrouch, KexConfig.SmoothCrouch);
             Slide(gui, Text.CrouchTime, KexConfig.CrouchTime, 0.05f, 0.4f, KexConfig.CrouchTime.Value.ToString("0.00") + Text.Seconds, 0.01f);
+            Check(gui, Text.SmoothHosting, KexConfig.SmoothHosting);
             Note(gui, Text.MovementNote);
         }
 
@@ -129,6 +130,7 @@ namespace CW.Kex.Settings
             Check(gui, Text.KnifeSteals, KexConfig.GunKnifeSteals);
             Check(gui, Text.SuicideDemotes, KexConfig.GunSuicideDemotes);
             Check(gui, Text.TwoKills, KexConfig.GunTwoKills);
+            Check(gui, Text.GunHolster, KexConfig.GunHolster);
             int minutes = Mathf.RoundToInt(Slider(gui, Text.TimeLimit, KexConfig.GunTimeLimitMinutes.Value, 5f, 60f, KexConfig.GunTimeLimitMinutes.Value + Text.Minutes));
             if (minutes != KexConfig.GunTimeLimitMinutes.Value) KexConfig.GunTimeLimitMinutes.Value = minutes;
             Note(gui, Text.GunGameNote);

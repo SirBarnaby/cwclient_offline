@@ -17,7 +17,7 @@ namespace CW.Kex.Fx
         /// <summary>The camera the player sees the match through; null in menus.</summary>
         internal static Camera View { get; private set; }
 
-        /// <summary>The local player's arms and gun (for rain on the gun); may be null.</summary>
+        /// <summary>The root of the player's first-person arms and gun; null when they have none (dead, menus).</summary>
         internal static Transform Arms { get; private set; }
 
         /// <summary>Counts up once for every match entered, so effects can tell a new map from the old one.</summary>
@@ -32,11 +32,6 @@ namespace CW.Kex.Fx
         /// </summary>
         internal static readonly Camera[] ExtraViews = new Camera[3];
 
-        internal static bool HasExtraViews
-        {
-            get { return ExtraViews[0] != null || ExtraViews[1] != null || ExtraViews[2] != null; }
-        }
-
         /// <summary>Split-screen says where player <paramref name="player"/> (2 to 4) looks and listens from; null when they leave.</summary>
         internal static void SetExtraView(int player, Transform at)
         {
@@ -45,34 +40,40 @@ namespace CW.Kex.Fx
             Split.PlayerSpeakers.SetListener(player, at);
         }
 
-        internal static event Action<string> Problem;
-
         private static bool _maskBuilt;
 
-        /// <summary>Every frame from the plugin's runner.</summary>
+        // One delegate each for the life of the plugin: a method group written at the call would
+        // make a new one every frame.
+        private static readonly Action ReverbTick = Audio.Reverb.Tick, OcclusionTick = Audio.Occlusion.Tick,
+            WeatherTick = Weather.WeatherDirector.Tick, HdrTick = Hdr.HdrPipeline.Tick, DebrisTick = Debris.DebrisField.Tick,
+            SunTick = SceneLights.Tick, SpeakersTick = Split.PlayerSpeakers.Tick;
+
+        /// <summary>
+        /// Every frame from the plugin's runner; <paramref name="view"/> is the player's camera while a
+        /// match is on and <paramref name="arms"/> the root of their first-person arms (null without).
+        /// </summary>
         internal static void Tick(bool inMatch, Camera view, Transform arms)
         {
             if (!_maskBuilt) BuildMask();
-            if (inMatch && view == null) view = Camera.main;
             bool now = inMatch && view != null;
             if (now && !InMatch) MatchSerial++;
             InMatch = now;
             View = now ? view : null;
             Arms = now ? arms : null;
 
-            Run("reverb", Audio.Reverb.Tick);
-            Run("sound behind walls", Audio.Occlusion.Tick);
-            Run("weather", Weather.WeatherDirector.Tick);
-            Run("HDR", Hdr.HdrPipeline.Tick);
-            Run("debris", Debris.DebrisField.Tick);
-            Run("sun", SceneLights.Tick);
-            Run("player speakers", Split.PlayerSpeakers.Tick);
+            Run("reverb", ReverbTick);
+            Run("sound behind walls", OcclusionTick);
+            Run("weather", WeatherTick);
+            Run("HDR", HdrTick);
+            Run("debris", DebrisTick);
+            Run("sun", SunTick);
+            Run("player speakers", SpeakersTick);
         }
 
         /// <summary>
-        /// Set when the plugin reports real bullet hits through <see cref="OnImpact"/>. While it is
-        /// not, the hit of the player's own shot is found here with one ray along the line of sight,
-        /// which ignores the gun's spread; other players' shots then leave no chips.
+        /// Set when the plugin reports real bullet hits through <see cref="OnImpact"/> (it does when
+        /// the game's hit-mark method is found). While it is not, the hit of the player's own shot is
+        /// found here with one ray along the line of sight, which ignores the gun's spread.
         /// </summary>
         internal static bool ImpactsFromGame;
 
@@ -86,8 +87,8 @@ namespace CW.Kex.Fx
         /// <summary>A gun fired at <paramref name="muzzle"/>; <paramref name="own"/> for the player's own gun.</summary>
         internal static void OnGunshot(Vector3 muzzle, Vector3 forward, bool own)
         {
-            if (!InMatch) return;
-            Run("gunshot", delegate
+            if (!InMatch || Off("gunshot")) return;
+            try
             {
                 Audio.Reverb.OnGunshot(muzzle, own);
                 Hdr.MuzzleGlow.Flash(muzzle, forward, own);
@@ -95,30 +96,33 @@ namespace CW.Kex.Fx
                 // Only for the player's own gun: its barrel line is the line of sight, which is known exactly.
                 RaycastHit hit;
                 if (own && !ImpactsFromGame && Physics.Raycast(muzzle, forward, out hit, 250f, SolidMask)) OnImpact(hit.point, hit.normal);
-            });
+            }
+            catch (Exception e) { Failed("gunshot", e); }
         }
 
         /// <summary>A bullet struck the world.</summary>
         internal static void OnImpact(Vector3 point, Vector3 normal)
         {
-            if (!InMatch) return;
-            Run("impact", delegate
+            if (!InMatch || Off("impact")) return;
+            try
             {
                 Debris.DebrisField.Impact(point, normal);
                 Weather.WeatherDirector.Splash(point, normal);
-            });
+            }
+            catch (Exception e) { Failed("impact", e); }
         }
 
         /// <summary>A grenade or mortar shell went off.</summary>
         internal static void OnExplosion(Vector3 point, float radius)
         {
-            if (!InMatch) return;
-            Run("explosion", delegate
+            if (!InMatch || Off("explosion")) return;
+            try
             {
                 Debris.DebrisField.Explosion(point, radius);
                 Hdr.MuzzleGlow.Blast(point, radius);
                 Audio.Reverb.Kick(1f);
-            });
+            }
+            catch (Exception e) { Failed("explosion", e); }
         }
 
         /// <summary>Everything off and released (the plugin is unloading).</summary>
@@ -126,6 +130,8 @@ namespace CW.Kex.Fx
         {
             InMatch = false;
             View = null;
+            Arms = null;
+            for (int i = 0; i < ExtraViews.Length; i++) ExtraViews[i] = null;
             Run("reverb", Audio.Reverb.Shutdown);
             Run("weather", Weather.WeatherDirector.Shutdown);
             Run("HDR", Hdr.HdrPipeline.Shutdown);
@@ -142,24 +148,30 @@ namespace CW.Kex.Fx
         /// </summary>
         private static void Run(string what, Action step)
         {
-            int failed;
-            Failures.TryGetValue(what, out failed);
-            if (failed >= 10) return;
+            if (Off(what)) return;
             try
             {
                 step();
             }
             catch (Exception e)
             {
-                Failures[what] = ++failed;
-                if (failed <= 3) Plugin.Log.LogError(what + ": " + e);
-                if (failed == 10)
-                {
-                    Plugin.Log.LogError(what + " switched off after repeated errors");
-                    var h = Problem;
-                    if (h != null) h(what);
-                }
+                Failed(what, e);
             }
+        }
+
+        private static bool Off(string what)
+        {
+            int failed;
+            return Failures.Count != 0 && Failures.TryGetValue(what, out failed) && failed >= 10;
+        }
+
+        private static void Failed(string what, Exception e)
+        {
+            int failed;
+            Failures.TryGetValue(what, out failed);
+            Failures[what] = ++failed;
+            if (failed <= 3) Plugin.Log.LogError(what + ": " + e);
+            if (failed == 10) Plugin.Log.LogError(what + " switched off after repeated errors");
         }
 
         private static void BuildMask()

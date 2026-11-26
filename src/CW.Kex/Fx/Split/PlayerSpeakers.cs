@@ -59,13 +59,6 @@ namespace CW.Kex.Fx.Split
             }
         }
 
-        internal static string StatusOf(int player)
-        {
-            if (player < 2 || player > 4) return string.Empty;
-            Ear e = Ears[player - 2];
-            return e.Out != null ? e.Out.Name : string.Empty;
-        }
-
         internal static void Tick()
         {
             float now = Time.realtimeSinceStartup;

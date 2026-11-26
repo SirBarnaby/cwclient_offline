@@ -30,7 +30,15 @@ namespace CW.Kex.GunGame
         private static readonly Dictionary<int, int> Levels = new Dictionary<int, int>();
         private static readonly Dictionary<int, int> KillsOnGun = new Dictionary<int, int>();
         private static int _killsPerGun = 1;
-        private static readonly Queue<int> PendingSwaps = new Queue<int>();
+        /// <summary>A gun change on its way: first the old gun goes down, then the new one comes up.</summary>
+        private sealed class Swap
+        {
+            internal int Id;
+            internal bool Holstering;
+            internal float At;
+        }
+
+        private static readonly List<Swap> PendingSwaps = new List<Swap>();
         private static int _winner = -1;
         private static readonly System.Random Rng = new System.Random();
 
@@ -324,7 +332,7 @@ namespace CW.Kex.GunGame
             Equip(p); // the next spawn brings this gun
             KexMatch.RaiseGunLevelChanged(id, old, level);
             GunGameHud.OnLevelChanged(id, old, level);
-            if (swap) PendingSwaps.Enqueue(id);
+            if (swap && !PendingSwaps.Exists(w => w.Id == id)) PendingSwaps.Add(new Swap { Id = id });
         }
 
         /// <summary>Self-test hook: move a player to a level as if they had earned it.</summary>
@@ -341,23 +349,53 @@ namespace CW.Kex.GunGame
             return false;
         }
 
-        /// <summary>Swaps run a frame later, never inside the shot that made the kill.</summary>
+        /// <summary>
+        /// Swaps start a frame later, never inside the shot that made the kill. With holstering on,
+        /// the old gun is lowered first and the new one comes up when it is down.
+        /// </summary>
         internal static void Tick()
         {
-            if (!Active) return;
-            while (PendingSwaps.Count > 0)
+            if (!Active || PendingSwaps.Count == 0) return;
+            var game = Peer.ServerGame;
+            if (game == null) { PendingSwaps.Clear(); return; }
+            for (int i = PendingSwaps.Count - 1; i >= 0; i--)
             {
-                int id = PendingSwaps.Dequeue();
-                var game = Peer.ServerGame;
-                if (game == null) return;
-                foreach (var p in game.serverNetPlayers)
+                Swap swap = PendingSwaps[i];
+                ServerNetPlayer p = game.serverNetPlayers.Find(x => x != null && x.ID == swap.Id);
+                bool done = true;
+                try
                 {
-                    if (p.ID != id) continue;
-                    try { SwapInPlace(p); }
-                    catch (Exception e) { Plugin.Log.LogError("gun swap: " + e); }
-                    break;
+                    if (p != null && !swap.Holstering && KexConfig.GunHolster.Value)
+                    {
+                        float wait = Holster(p);
+                        if (wait > 0f)
+                        {
+                            swap.Holstering = true;
+                            swap.At = Time.time + wait;
+                            done = false;
+                        }
+                    }
+                    else if (swap.Holstering && Time.time < swap.At) done = false;
+                    if (done && p != null) SwapInPlace(p);
                 }
+                catch (Exception e) { Plugin.Log.LogError("gun swap: " + e); }
+                if (done) PendingSwaps.RemoveAt(i);
             }
+        }
+
+        /// <summary>
+        /// Starts the game's own put-away animation on the gun in hand and says how long it takes;
+        /// 0 when there is nothing to put away. The gun cannot fire while it goes down.
+        /// </summary>
+        private static float Holster(ServerNetPlayer p)
+        {
+            if (p.playerInfo == null || p.playerInfo.dead || p.PlayerObject == null) return 0f;
+            BaseAmmunitions ammo = p.Ammo;
+            if (ammo == null || !ammo.weaponEquiped || ammo.CurrentWeapon == null) return 0f;
+            float time = Mathf.Clamp(ammo.CurrentWeapon.IdleOut, 0.1f, 0.7f);
+            ammo.HideWeapon();
+            SwapCarry.HolsterOwnView(p.ID);
+            return time;
         }
 
         /// <summary>The next gun appears in the player's hands where they stand, nothing else changes.</summary>
@@ -372,6 +410,7 @@ namespace CW.Kex.GunGame
             bool wasImmortal = p.Immortal;
             Vector3 pos = saved.pos, euler = saved.euler;
 
+            SwapCarry.NoteAim(p.ID);
             Equip(p);
             float secRepair = p.SecondaryIndex != 127 ? p.UserInfo.weaponsStates[p.SecondaryIndex].repair_info : 0f;
             float priRepair = p.PrimaryIndex != 127 ? p.UserInfo.weaponsStates[p.PrimaryIndex].repair_info : 0f;
@@ -406,14 +445,90 @@ namespace CW.Kex.GunGame
             Expires[id] = Time.realtimeSinceStartup + 2f;
         }
 
+        // ------------------------------------------------------------ aiming across a swap
+        // The new gun is a new body on the client. Without help the sights drop, the aim key is
+        // ignored while the gun comes up, and leftovers from the body's last use (it is pooled)
+        // can misplace the view: the game never clears the scope camera or the aim offset.
+
+        private static bool _aimNoted, _reAim, _aimKeyDown;
+        private static float _watchUntil, _aimNotedAt;
+
+        private static ClientNetPlayer Own(int id)
+        {
+            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            if (me == null) return null;
+            int mine = me.ID;
+            return mine == id ? me : null;
+        }
+
+        /// <summary>Remembers whether the player on this PC is aiming, once per swap.</summary>
+        internal static void NoteAim(int id)
+        {
+            // One note per swap; a note from a swap that never happened (the player died first) goes stale.
+            if (_aimNoted && Time.realtimeSinceStartup - _aimNotedAt < 1.5f) return;
+            ClientNetPlayer me = Own(id);
+            if (me == null || me.Ammo == null) return;
+            _aimNoted = true;
+            _aimNotedAt = Time.realtimeSinceStartup;
+            _reAim = me.Ammo.IsAim;
+        }
+
+        /// <summary>The player on this PC sees their own gun go down: sights off first, then the put-away animation.</summary>
+        internal static void HolsterOwnView(int id)
+        {
+            ClientNetPlayer me = Own(id);
+            BaseAmmunitions ammo = me != null ? me.Ammo : null;
+            if (ammo == null || !ammo.weaponEquiped) return;
+            NoteAim(id);
+            if (ammo.state.isAim) ammo.ChangeAimMode();
+            ammo.HideWeapon();
+        }
+
+        /// <summary>
+        /// Every frame: brings the sights back up on the new gun if they were up on the old one, and
+        /// counts an aim key pressed while the gun is still coming up (the game drops that press).
+        /// With "hold to aim" the game does this itself as soon as the gun is ready.
+        /// </summary>
+        internal static void Tick()
+        {
+            if (Time.realtimeSinceStartup > _watchUntil) return;
+            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            BaseAmmunitions ammo = me != null ? me.Ammo : null;
+            if (ammo == null || !ammo.weaponEquiped || Main.UserInfo.settings.binds.holdAim) return;
+            bool busy = ammo.AlwaysGroup;
+            bool down = me.UInput.GetKey(UKeyCode.aim);
+            bool pressed = down && !_aimKeyDown;
+            _aimKeyDown = down;
+            if (pressed)
+            {
+                if (busy) _reAim = !_reAim;
+                else _watchUntil = 0f; // the game heard this press itself
+                return;
+            }
+            if (busy) return;
+            if (_reAim && !ammo.IsAim) ammo.ChangeAimMode(true);
+            _watchUntil = 0f;
+        }
+
         [HarmonyPatch(typeof(ClientNetPlayer), nameof(ClientNetPlayer.SpawnPlayerObject))]
         [HarmonyPostfix]
         private static void ClientSpawnPostfix(ClientNetPlayer __instance)
         {
+            BaseAmmunitions ammo = __instance.Ammo;
+            if (ammo != null)
+            {
+                ammo.ForcedChangeAimMode = false;
+                ammo.MoveDelta = Vector3.zero;
+                ammo.opticCamera = null;
+            }
+
             int id = __instance.ID;
             MoveState state;
             if (!Carried.TryGetValue(id, out state)) return;
             Carried.Remove(id);
+            _aimNoted = false;
+            _aimKeyDown = __instance.UInput.GetKey(UKeyCode.aim);
+            _watchUntil = Time.realtimeSinceStartup + 3f;
             float until;
             if (!Expires.TryGetValue(id, out until) || until < Time.realtimeSinceStartup) return;
             if (__instance.Controller == null) return;

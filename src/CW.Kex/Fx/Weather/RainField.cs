@@ -51,10 +51,10 @@ namespace CW.Kex.Fx.Weather
                 _pos[i] = new Vector3(Random.Range(-HalfWidth, HalfWidth), Random.Range(-Below, Above), Random.Range(-HalfWidth, HalfWidth));
                 _speed[i] = Random.Range(8.5f, 12.5f);
             }
-            _mesh = Hdr.QuadMesh.Make(drops);
+            _mesh = QuadMesh.Make(drops);
             _material = FxMaterials.WorldBlend(Procedural.Streak);
-            _ringMesh = Hdr.QuadMesh.Make(MaxSplashes);
-            _crownMesh = Hdr.QuadMesh.Make(MaxSplashes);
+            _ringMesh = QuadMesh.Make(MaxSplashes);
+            _crownMesh = QuadMesh.Make(MaxSplashes);
             _ringMaterial = FxMaterials.WorldBlend(Procedural.Ring);
             _crownMaterial = FxMaterials.WorldBlend(Procedural.Crown);
             for (int i = 0; i < MaxSplashes; i++) _splashAge[i] = 99f;

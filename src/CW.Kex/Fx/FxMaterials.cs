@@ -22,6 +22,9 @@ namespace CW.Kex.Fx
         /// <summary>Screen space, no depth: drops on the lens, drawn over the finished picture.</summary>
         internal static Material ScreenBlend(Texture tex) { return Make("Hidden/Kex/ScreenBlend", "Pass { Blend SrcAlpha OneMinusSrcAlpha ZTest Always ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
 
+        /// <summary>Alpha blended over everything already drawn by the same camera (drawn last, never hidden).</summary>
+        internal static Material OnTop(Texture tex) { return Make("Hidden/Kex/OnTop", "Tags { \"Queue\"=\"Overlay\" \"IgnoreProjector\"=\"True\" } Pass { Blend SrcAlpha OneMinusSrcAlpha ZTest Always ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
+
         internal static Material ScreenAdd(Texture tex) { return Make("Hidden/Kex/ScreenAdd", "Pass { Blend SrcAlpha One ZTest Always ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
 
         /// <summary>A whole-screen copy times a constant (_Color): exposure and plain copies.</summary>

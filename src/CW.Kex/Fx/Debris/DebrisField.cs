@@ -13,7 +13,7 @@ namespace CW.Kex.Fx.Debris
         private const float ChipLife = 5f, CasingLife = 7f, FadeTime = 0.4f, FarAway = 70f;
 
         private static Piece[] _pool;
-        private static int _next, _layer = -1, _level, _alive;
+        private static int _next, _layer = -1, _level;
         private static Mesh _chipMesh, _casingMesh;
         private static Material[] _palette;
         private static Material _brass;
@@ -23,8 +23,6 @@ namespace CW.Kex.Fx.Debris
 
         /// <summary>0 off, 1 low, 2 high (the "PhysX effects" setting).</summary>
         private static int Wanted { get { return FxHost.InMatch ? Mathf.Clamp(KexConfig.PhysXEffects.Value, 0, 2) : 0; } }
-
-        internal static int Alive { get { return _alive; } }
 
         internal static void Tick()
         {
@@ -46,11 +44,9 @@ namespace CW.Kex.Fx.Debris
                 if (!p.Live) continue;
                 float left = p.DieAt - now;
                 if (left <= 0f || (p.Body.position - eye).sqrMagnitude > FarAway * FarAway) { p.Stop(); continue; }
-                alive++;
                 // The last moments: shrink away instead of popping out.
                 if (left < FadeTime) p.transform.localScale = p.Size * (left / FadeTime);
             }
-            _alive = alive;
         }
 
         /// <summary>A bullet struck the world: chips fly off the surface.</summary>
@@ -125,7 +121,6 @@ namespace CW.Kex.Fx.Debris
                     if (_pool[i] != null) Object.Destroy(_pool[i].gameObject);
             _pool = null;
             _level = 0;
-            _alive = 0;
         }
 
         private static bool TooFar(Vector3 point, float reach)
@@ -138,7 +133,6 @@ namespace CW.Kex.Fx.Debris
             if (_pool == null) return;
             for (int i = 0; i < _pool.Length; i++)
                 if (_pool[i].Live) _pool[i].Stop();
-            _alive = 0;
         }
 
         private static Piece Throw(Vector3 from, Vector3 velocity, Vector3 size, Material look, bool casing, float life)

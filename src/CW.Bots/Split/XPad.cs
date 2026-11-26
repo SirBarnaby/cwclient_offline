@@ -39,8 +39,11 @@ namespace CW.Bots.Split
         [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")] private static extern uint Get910(uint index, out State state);
         [DllImport("xinput1_3.dll", EntryPoint = "XInputGetState")] private static extern uint Get13(uint index, out State state);
 
-        private const int Unknown = -1, None = 3;
-        private static int _library = Unknown;
+        private const int None = 3;
+        private static int _library;
+        // A pad that is not plugged in is asked again once a second, not every frame: asking an empty slot is slow.
+        private static readonly int[] RetryAt = new int[4];
+        private static readonly bool[] Missing = new bool[4];
 
         /// <summary>False when no XInput library could be loaded at all.</summary>
         internal static bool Available { get { return _library != None; } }
@@ -49,8 +52,16 @@ namespace CW.Bots.Split
         {
             var pad = new Pad();
             if (index < 0 || index > 3 || _library == None) return pad;
+            int now = Environment.TickCount;
+            if (Missing[index] && now - RetryAt[index] < 0) return pad;
             State s;
-            if (!Get(index, out s)) return pad;
+            if (!Get(index, out s))
+            {
+                Missing[index] = true;
+                RetryAt[index] = now + 1000;
+                return pad;
+            }
+            Missing[index] = false;
             pad.Connected = true;
             PadMath.Stick(s.lx, s.ly, PadMath.LeftDead, out pad.LX, out pad.LY);
             PadMath.Stick(s.rx, s.ry, PadMath.RightDead, out pad.RX, out pad.RY);
@@ -66,7 +77,6 @@ namespace CW.Bots.Split
             // The first library that loads is kept; a missing one is skipped for good.
             for (int tries = 0; tries < 3; tries++)
             {
-                if (_library == Unknown) _library = 0;
                 try
                 {
                     switch (_library)

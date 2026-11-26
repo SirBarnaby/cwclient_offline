@@ -6,7 +6,7 @@ namespace CW.Kex.Fx
     /// <summary>Small textures and sounds made in code, so the effects need no asset files.</summary>
     internal static class Procedural
     {
-        private static Texture2D _streak, _ring, _dot, _crown, _white;
+        private static Texture2D _streak, _ring, _dot, _crown;
 
         /// <summary>A rain streak: thin, bright in the middle, fading to both ends.</summary>
         internal static Texture2D Streak
@@ -67,15 +67,6 @@ namespace CW.Kex.Fx
                     float a = Mathf.Clamp01(1f - wall / 0.12f) * (1f - v) * Mathf.Clamp01(v * 6f);
                     return new Color(1f, 1f, 1f, a);
                 });
-            }
-        }
-
-        internal static Texture2D White
-        {
-            get
-            {
-                if (_white != null) return _white;
-                return _white = Paint(2, 2, delegate { return Color.white; });
             }
         }
 

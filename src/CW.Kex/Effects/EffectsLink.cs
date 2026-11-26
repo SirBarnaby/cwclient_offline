@@ -32,8 +32,7 @@ namespace CW.Kex.Effects
 
             // Weather is the host's choice, made in the create game window.
             Fx.Weather.WeatherDirector.Wanted = hosting ? KexConfig.Weather.Value : "clear";
-            Transform arms = Time.frameCount - _armsFrame < 30 ? _arms : null;
-            FxHost.Tick(inMatch, Camera.main, arms);
+            FxHost.Tick(inMatch, inMatch ? Camera.main : null, Time.frameCount - _armsFrame < 30 ? _arms : null);
         }
 
         /// <summary>The local player's arms, seen every frame the first-person rig updates.</summary>
@@ -96,6 +95,40 @@ namespace CW.Kex.Effects
             }
 
             private static bool _said;
+        }
+
+        /// <summary>
+        /// A bullet marks the world: the game draws its hole and dust here for every gun on screen,
+        /// so chips fly where the bullet really landed (spread included), for bots' shots too.
+        /// </summary>
+        [HarmonyPatch(typeof(DecalsAndTracersData), "Create", new[] { typeof(RaycastHit), typeof(bool) })]
+        internal static class ImpactPatch
+        {
+            private static bool Prepare()
+            {
+                FxHost.ImpactsFromGame = true;
+                return true;
+            }
+
+            [HarmonyPostfix]
+            private static void Postfix(RaycastHit hit, bool isKnife)
+            {
+                if (isKnife || !FxHost.InMatch) return;
+                FxHost.OnImpact(hit.point, hit.normal);
+            }
+        }
+
+        /// <summary>A grenade or a mortar shell goes off: the game starts its blast effect here.</summary>
+        [HarmonyPatch(typeof(DecalsAndTracersData), "CreateGrenade")]
+        internal static class ExplosionPatch
+        {
+            private const float BlastRadius = 5f;
+
+            [HarmonyPostfix]
+            private static void Postfix(Vector3 position)
+            {
+                if (FxHost.InMatch) FxHost.OnExplosion(position, BlastRadius);
+            }
         }
 
         /// <summary>A sound placed in the world starts: judge at once whether a wall is in the way.</summary>

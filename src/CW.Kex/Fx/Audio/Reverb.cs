@@ -51,9 +51,22 @@ namespace CW.Kex.Fx.Audio
         private static float _wet, _kickNow;
 
         /// <summary>What the reverb is doing, for the settings page and the log.</summary>
-        internal static string Status { get; private set; }
+        /// <summary>What the reverb is doing, for the settings page. Put together only when asked for.</summary>
+        internal static string Status
+        {
+            get
+            {
+                if (_statusFixed != null || _core == null) return _statusFixed;
+                return (_statusTraced ? "Steam Audio trace, " + _core.Triangles + " triangles" : "room estimate")
+                       + ", ring " + _statusRing.ToString("F2") + " s, room " + (_room.Enclosure * 100f).ToString("F0") + "%";
+            }
+            private set { _statusFixed = value; }
+        }
 
-        internal static RoomEstimate Room { get { return _room; } }
+        private static string _statusFixed = "off";
+        private static bool _statusTraced;
+        private static float _statusRing;
+
 
         private static float[] NewDistances()
         {
@@ -103,8 +116,9 @@ namespace CW.Kex.Fx.Audio
             }
             _core.SetReverbTimes(low, mid, high);
             _wetTarget = RoomAcoustics.WetLevel(_room) * Mathf.Clamp(KexConfig.ReverbAmount.Value, 0f, 2f);
-            Status = (traced ? "Steam Audio trace, " + _core.Triangles + " triangles" : "room estimate")
-                     + ", ring " + mid.ToString("F2") + " s, room " + (_room.Enclosure * 100f).ToString("F0") + "%";
+            _statusFixed = null;
+            _statusTraced = traced;
+            _statusRing = mid;
         }
 
         /// <summary>A shot nearby drives the room harder for a moment: gunfire is what should ring most.</summary>

@@ -151,6 +151,10 @@ namespace CW.Kex.Fx.Audio
                 t.Filter = t.Source.gameObject.AddComponent<AudioLowPassFilter>();
                 t.Now = Open;
             }
+            else if (!t.Filter.enabled && t.Target >= Open)
+            {
+                return; // in the open and already unfiltered: nothing to glide
+            }
             // Cut-off is heard in octaves, so glide in the logarithm.
             t.Now = Mathf.Exp(Mathf.Lerp(Mathf.Log(t.Now), Mathf.Log(t.Target), glide));
             bool open = t.Now > Open * 0.92f && t.Target >= Open;

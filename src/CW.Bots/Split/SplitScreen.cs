@@ -445,6 +445,9 @@ namespace CW.Bots.Split
     /// <summary>Lives on the plugin's object and gives split-screen its place in the frame.</summary>
     internal sealed class SplitRunner : MonoBehaviour
     {
+        // Drawn by hand at fixed places: no layout pass is needed.
+        private void Awake() { useGUILayout = false; }
+
         private void Update()
         {
             try { SplitScreen.Tick(); }

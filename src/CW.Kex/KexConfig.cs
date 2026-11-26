@@ -28,6 +28,11 @@ namespace CW.Kex
         internal static ConfigEntry<bool> GunSuicideDemotes;
         internal static ConfigEntry<int> GunTimeLimitMinutes;
         internal static ConfigEntry<bool> GunTwoKills;
+        internal static ConfigEntry<bool> GunHolster;
+
+        // Hosting (Settings > CW Kex > Movement).
+        internal static ConfigEntry<bool> SmoothHosting;
+        internal static ConfigEntry<int> HostUpdateRate;
 
         // Movement (Settings > Game).
         internal static ConfigEntry<bool> SourceMovement;
@@ -105,6 +110,12 @@ namespace CW.Kex
             GunSuicideDemotes = cfg.Bind(gg, "SuicideLosesLevel", true, "Dying by your own hand or a fall costs a level.");
             GunTimeLimitMinutes = cfg.Bind(gg, "TimeLimitMinutes", 20, "Match time limit; the highest level wins when it runs out.");
             GunTwoKills = cfg.Bind(gg, "TwoKillsPerGun", false, "Two kills with each gun before the next one (the last gun still needs only one).");
+
+            GunHolster = cfg.Bind(gg, "HolsterBetweenGuns", true, "The old gun is put away before the next one comes up, instead of changing in your hands.");
+
+            const string hs = "Hosting";
+            SmoothHosting = cfg.Bind(hs, "SmoothHosting", true, "While you host with nobody connected from outside: your own view of the match is updated more often, hits are judged closer to what you see, and bots are no longer sent match state they never read.");
+            HostUpdateRate = cfg.Bind(hs, "UpdateRate", 30, "Times a second your own view of the hosted match is updated (the game's own value is 10; 55 is the most it can use).");
 
             const string mv = "Movement";
             SourceMovement = cfg.Bind(mv, "SourceStyle", true, "Source/GoldSource-style acceleration, friction and air strafing.");

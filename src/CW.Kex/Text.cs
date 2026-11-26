@@ -122,6 +122,8 @@ namespace CW.Kex
         internal static string[] LowMediumHigh => Ru ? new[] { "Низко", "Средне", "Высоко" } : new[] { "Low", "Medium", "High" };
         internal static string[] OffLowHigh => Ru ? new[] { "Выкл.", "Низко", "Высоко" } : new[] { "Off", "Low", "High" };
 
+        internal static string GunHolster => T("Put the old gun away before the next one", "Убирать старый ствол перед новым");
+        internal static string SmoothHosting => T("Smooth hosting (less delay with bots)", "Плавный хост (меньше задержки с ботами)");
         internal static string GroundStick => T("Stay on the ground going downhill", "Не отрываться от земли на спуске");
         internal static string SmoothCrouch => T("Crouch and stand smoothly", "Плавно приседать и вставать");
         internal static string CrouchTime => T("Crouch time", "Время приседания");

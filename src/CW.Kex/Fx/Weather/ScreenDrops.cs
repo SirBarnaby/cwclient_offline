@@ -10,8 +10,9 @@ namespace CW.Kex.Fx.Weather
     /// that has grown heavy runs down, picks up the ones in its way, leaves a trail of small ones
     /// and is pushed sideways when you turn. Under a roof no new drops land and the old ones dry.
     ///
-    /// Drawn after the finished frame: the frame is copied through, then each drop is a little
-    /// fan of triangles that samples the same frame at bent coordinates.
+    /// Drawn after the finished frame: the frame is copied through, then all drops go out as one
+    /// mesh of little fans that sample the same frame at bent coordinates. While the lens is dry
+    /// the effect switches itself off, so a clear day costs no extra copy of the frame.
     /// </summary>
     internal sealed class ScreenDrops : MonoBehaviour
     {
@@ -28,8 +29,16 @@ namespace CW.Kex.Fx.Weather
             public float Seed;
         }
 
+        // One drop: a centre point and four rings of Segments points.
+        private const int Rings = 4, PerDrop = 1 + Rings * Segments;
+
         private readonly List<Drop> _drops = new List<Drop>(MaxDrops);
         private Material _lens, _glint;
+        private Mesh _lensMesh, _glintMesh;
+        private readonly Vector3[] _vertices = new Vector3[MaxDrops * PerDrop], _glintVertices = new Vector3[MaxDrops * 4];
+        private readonly Vector2[] _uv = new Vector2[MaxDrops * PerDrop];
+        private readonly Color32[] _colors = new Color32[MaxDrops * PerDrop], _glintColors = new Color32[MaxDrops * 4];
+        private int _built;
         private float _debt;
         private float _lastYaw, _lastPitch;
         private bool _hasLast;
@@ -44,12 +53,16 @@ namespace CW.Kex.Fx.Weather
         {
             if (_lens == null) _lens = FxMaterials.ScreenBlend(null);
             if (_glint == null) _glint = FxMaterials.ScreenAdd(Procedural.Dot);
+            if (_lensMesh == null) BuildMeshes();
+            _hasLast = false;
         }
 
         private void OnDestroy()
         {
             if (_lens != null) Destroy(_lens);
             if (_glint != null) Destroy(_glint);
+            if (_lensMesh != null) Destroy(_lensMesh);
+            if (_glintMesh != null) Destroy(_glintMesh);
         }
 
         private void Update()
@@ -66,7 +79,14 @@ namespace CW.Kex.Fx.Weather
             _lastPitch = euler.x;
             _hasLast = true;
 
-            if (Raining && Wet > 0.02f)
+            bool landing = Raining && Wet > 0.02f;
+            if (!landing && _drops.Count == 0)
+            {
+                // Dry: nothing to draw until the weather switches this back on.
+                enabled = false;
+                return;
+            }
+            if (landing)
             {
                 // Looking up catches more rain than looking at your feet.
                 float tilt = Mathf.Clamp01(0.55f + transform.forward.y * 0.9f);
@@ -141,36 +161,71 @@ namespace CW.Kex.Fx.Weather
             }
         }
 
+        private void BuildMeshes()
+        {
+            _lensMesh = new Mesh();
+            _lensMesh.hideFlags = HideFlags.HideAndDontSave;
+            _lensMesh.MarkDynamic();
+            // Per drop: a fan from the centre to the first ring, then a band between each pair of rings.
+            var tris = new int[MaxDrops * Segments * (3 + (Rings - 1) * 6)];
+            int t = 0;
+            for (int d = 0; d < MaxDrops; d++)
+            {
+                int centre = d * PerDrop;
+                for (int s = 0; s < Segments; s++)
+                {
+                    int s1 = (s + 1) % Segments;
+                    tris[t++] = centre;
+                    tris[t++] = centre + 1 + s;
+                    tris[t++] = centre + 1 + s1;
+                    for (int r = 0; r < Rings - 1; r++)
+                    {
+                        int a = centre + 1 + r * Segments, b = a + Segments;
+                        tris[t++] = a + s; tris[t++] = b + s; tris[t++] = b + s1;
+                        tris[t++] = a + s; tris[t++] = b + s1; tris[t++] = a + s1;
+                    }
+                }
+            }
+            _lensMesh.vertices = _vertices;
+            _lensMesh.uv = _uv;
+            _lensMesh.colors32 = _colors;
+            _lensMesh.triangles = tris;
+            _glintMesh = QuadMesh.Make(MaxDrops);
+        }
+
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
         {
             Graphics.Blit(source, destination);
-            if (_drops.Count == 0 || _lens == null) return;
+            int count = Mathf.Min(_drops.Count, MaxDrops);
+            if (count == 0 || _lens == null || _lensMesh == null) return;
 
             float aspect = source.height / (float)Mathf.Max(1, source.width);
+            var glint = new Color32(255, 255, 255, 82);
+            for (int i = 0; i < count; i++)
+            {
+                Drop d = _drops[i];
+                Lens(d, i * PerDrop, aspect);
+                var at = new Vector3(d.At.x - d.Radius * 0.32f * aspect, d.At.y + d.Radius * 0.34f, 0f);
+                QuadMesh.Set(_glintVertices, _glintColors, i, at, Vector3.right, Vector3.up, d.Radius * 0.42f * aspect, d.Radius * 0.42f, glint);
+            }
+            // Drops that dried since the last frame are folded away off screen.
+            var away = new Vector3(-1f, -1f, 0f);
+            for (int v = count * PerDrop; v < _built * PerDrop; v++) _vertices[v] = away;
+            for (int i = count; i < _built; i++) QuadMesh.Hide(_glintVertices, i, away);
+            _built = count;
+
+            _lensMesh.vertices = _vertices;
+            _lensMesh.uv = _uv;
+            _lensMesh.colors32 = _colors;
+            _glintMesh.vertices = _glintVertices;
+            _glintMesh.colors32 = _glintColors;
+
             RenderTexture.active = destination;
             _lens.mainTexture = source;
             GL.PushMatrix();
             GL.LoadOrtho();
-
-            _lens.SetPass(0);
-            GL.Begin(GL.TRIANGLES);
-            for (int i = 0; i < _drops.Count; i++) Lens(_drops[i], aspect);
-            GL.End();
-
-            _glint.SetPass(0);
-            GL.Begin(GL.QUADS);
-            for (int i = 0; i < _drops.Count; i++)
-            {
-                Drop d = _drops[i];
-                float r = d.Radius * 0.42f;
-                float cx = d.At.x - d.Radius * 0.32f * aspect, cy = d.At.y + d.Radius * 0.34f;
-                GL.Color(new Color(1f, 1f, 1f, 0.32f));
-                GL.TexCoord2(0f, 0f); GL.Vertex3(cx - r * aspect, cy - r, 0f);
-                GL.TexCoord2(1f, 0f); GL.Vertex3(cx + r * aspect, cy - r, 0f);
-                GL.TexCoord2(1f, 1f); GL.Vertex3(cx + r * aspect, cy + r, 0f);
-                GL.TexCoord2(0f, 1f); GL.Vertex3(cx - r * aspect, cy + r, 0f);
-            }
-            GL.End();
+            if (_lens.SetPass(0)) Graphics.DrawMeshNow(_lensMesh, Matrix4x4.identity);
+            if (_glint.SetPass(0)) Graphics.DrawMeshNow(_glintMesh, Matrix4x4.identity);
             GL.PopMatrix();
         }
 
@@ -179,35 +234,20 @@ namespace CW.Kex.Fx.Weather
         // edge is soft. Running drops are stretched into a teardrop.
         private static readonly float[] RingAt = { 0.45f, 0.8f, 1f, 1.1f };
         private static readonly float[] RingBend = { -1.5f, -0.6f, 0.55f, 1f };
-        private static readonly float[] RingShade = { 0.97f, 0.9f, 0.62f, 0.62f };
-        private static readonly float[] RingAlpha = { 1f, 1f, 0.92f, 0f };
+        private static readonly Color32[] RingColor =
+        {
+            new Color32(247, 247, 247, 255), new Color32(230, 230, 230, 255), new Color32(158, 158, 158, 235), new Color32(158, 158, 158, 0)
+        };
 
-        private static void Lens(Drop d, float aspect)
+        private void Lens(Drop d, int first, float aspect)
         {
             float stretch = 1f + Mathf.Clamp01(d.Speed * 2f) * 0.7f;
-            Vector2 c = d.At;
-            Vector2 centreUv = c;
-
+            Corner(first, d.At, Vector2.zero, 0f, new Color32(255, 255, 255, 255), aspect);
             for (int s = 0; s < Segments; s++)
             {
-                float a0 = s / (float)Segments * 6.2832f, a1 = (s + 1) / (float)Segments * 6.2832f;
-                Vector2 d0 = Rim(a0, d.Radius, stretch, d.Seed), d1 = Rim(a1, d.Radius, stretch, d.Seed);
-
-                // Centre fan.
-                Corner(c, Vector2.zero, centreUv, 0f, 1f, 1f, aspect);
-                Corner(c, d0 * RingAt[0], centreUv, RingBend[0], RingShade[0], RingAlpha[0], aspect);
-                Corner(c, d1 * RingAt[0], centreUv, RingBend[0], RingShade[0], RingAlpha[0], aspect);
-
-                for (int r = 0; r < RingAt.Length - 1; r++)
-                {
-                    Corner(c, d0 * RingAt[r], centreUv, RingBend[r], RingShade[r], RingAlpha[r], aspect);
-                    Corner(c, d0 * RingAt[r + 1], centreUv, RingBend[r + 1], RingShade[r + 1], RingAlpha[r + 1], aspect);
-                    Corner(c, d1 * RingAt[r + 1], centreUv, RingBend[r + 1], RingShade[r + 1], RingAlpha[r + 1], aspect);
-
-                    Corner(c, d0 * RingAt[r], centreUv, RingBend[r], RingShade[r], RingAlpha[r], aspect);
-                    Corner(c, d1 * RingAt[r + 1], centreUv, RingBend[r + 1], RingShade[r + 1], RingAlpha[r + 1], aspect);
-                    Corner(c, d1 * RingAt[r], centreUv, RingBend[r], RingShade[r], RingAlpha[r], aspect);
-                }
+                Vector2 rim = Rim(s / (float)Segments * 6.2832f, d.Radius, stretch, d.Seed);
+                for (int r = 0; r < Rings; r++)
+                    Corner(first + 1 + r * Segments + s, d.At, rim * RingAt[r], RingBend[r], RingColor[r], aspect);
             }
         }
 
@@ -220,14 +260,13 @@ namespace CW.Kex.Fx.Weather
             return new Vector2(x, y);
         }
 
-        private static void Corner(Vector2 centre, Vector2 offset, Vector2 centreUv, float bend, float shade, float alpha, float aspect)
+        private void Corner(int v, Vector2 centre, Vector2 offset, float bend, Color32 color, float aspect)
         {
             // The lens also magnifies what it shows a little: the bend is taken over a wider patch.
-            float u = Mathf.Clamp(centreUv.x + offset.x * aspect * bend * 2.2f, 0.002f, 0.998f);
-            float v = Mathf.Clamp(centreUv.y + offset.y * bend * 2.2f, 0.002f, 0.998f);
-            GL.Color(new Color(shade, shade, shade, alpha));
-            GL.TexCoord2(u, v);
-            GL.Vertex3(centre.x + offset.x * aspect, centre.y + offset.y, 0f);
+            _uv[v] = new Vector2(Mathf.Clamp(centre.x + offset.x * aspect * bend * 2.2f, 0.002f, 0.998f),
+                Mathf.Clamp(centre.y + offset.y * bend * 2.2f, 0.002f, 0.998f));
+            _vertices[v] = new Vector3(centre.x + offset.x * aspect, centre.y + offset.y, 0f);
+            _colors[v] = color;
         }
     }
 }

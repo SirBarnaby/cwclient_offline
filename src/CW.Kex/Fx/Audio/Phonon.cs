@@ -20,7 +20,6 @@ namespace CW.Kex.Fx.Audio
         internal const int SceneDefault = 0;
         internal const int ReflectionParametric = 1;
         internal const int SimReflections = 1 << 1;
-        internal const int TailComplete = 1;
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct ContextSettings

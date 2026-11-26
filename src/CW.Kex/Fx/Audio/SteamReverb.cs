@@ -304,12 +304,10 @@ namespace CW.Kex.Fx.Audio
         /// <summary>How long the room rings, in seconds per band. The sound thread glides to it.</summary>
         internal void SetReverbTimes(float low, float mid, float high)
         {
-            _targetLow = Clamp(low, 0.1f, MaxSeconds);
-            _targetMid = Clamp(mid, 0.1f, MaxSeconds);
-            _targetHigh = Clamp(high, 0.1f, MaxSeconds);
+            _targetLow = RoomAcoustics.Clamp(low, 0.1f, MaxSeconds);
+            _targetMid = RoomAcoustics.Clamp(mid, 0.1f, MaxSeconds);
+            _targetHigh = RoomAcoustics.Clamp(high, 0.1f, MaxSeconds);
         }
-
-        private static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
         /// <summary>
         /// Adds the room's reverb to one block of interleaved sound, in place. <paramref name="send"/>

@@ -21,13 +21,12 @@ namespace CW.Kex.Fx.Weather
         /// <summary>0..1: how open the sky is above the player (1 in the open, 0 under a roof).</summary>
         internal static float OpenSky { get; private set; }
 
-        internal static bool Raining { get { return Amount > 0.01f; } }
-
         private static RoofMap _roof;
         private static RainField _rain;
         private static int _rainDrops;
         private static Wetness _wet;
         private static ScreenDrops _lens;
+        private static GunRain _gun;
         // Split-screen: rain and lens drops of their own for the views of players two to four.
         private static readonly RoofMap[] ExtraRoof = new RoofMap[3];
         private static readonly RainField[] ExtraRain = new RainField[3];
@@ -87,6 +86,12 @@ namespace CW.Kex.Fx.Weather
             if (_wet == null) _wet = new Wetness();
             _wet.Apply(Mathf.Max(Amount, _wetness), _storm, _flash, KexConfig.WetSurfaces.Value);
 
+            if (Amount > 0f)
+            {
+                if (_gun == null) _gun = new GunRain();
+                _gun.Draw(FxHost.Arms, cam, Amount * OpenSky * Mathf.Lerp(0.7f, 1f, _storm), _flash, dt);
+            }
+
             _lens = Lens(_lens, cam);
             ExtraViews(dt);
             Sound(eye);
@@ -127,14 +132,22 @@ namespace CW.Kex.Fx.Weather
             return quality <= 0 ? 900 : (quality == 1 ? 2200 : 4200);
         }
 
-        /// <summary>Five rays up and outwards: is the player under the sky, half under it, or indoors?</summary>
+        /// <summary>
+        /// Five rays up and outwards, one of them each frame: is the player under the sky, half
+        /// under it, or indoors?
+        /// </summary>
         private static void MeasureSky(Vector3 eye, float dt)
         {
+            _skyRay = (_skyRay + 1) % SkyRays.Length;
+            SkyOpen[_skyRay] = !Physics.Raycast(eye, SkyRays[_skyRay], 40f, FxHost.SolidMask);
             int open = 0;
-            for (int i = 0; i < SkyRays.Length; i++)
-                if (!Physics.Raycast(eye, SkyRays[i], 40f, FxHost.SolidMask)) open++;
+            for (int i = 0; i < SkyOpen.Length; i++)
+                if (SkyOpen[i]) open++;
             OpenSky = Mathf.MoveTowards(OpenSky, open / (float)SkyRays.Length, dt * 2.5f);
         }
+
+        private static readonly bool[] SkyOpen = new bool[5];
+        private static int _skyRay;
 
         private static readonly Vector3[] SkyRays =
         {
@@ -209,6 +222,8 @@ namespace CW.Kex.Fx.Weather
             if (lens == null) lens = cam.gameObject.AddComponent<ScreenDrops>();
             lens.Raining = Amount > 0.05f;
             lens.Wet = Amount * OpenSky * Mathf.Lerp(0.6f, 1f, _storm);
+            // It switches itself off when the lens is dry; rain reaching it switches it back on.
+            if (!lens.enabled && lens.Raining && lens.Wet > 0.02f) lens.enabled = true;
             return lens;
         }
 
@@ -275,6 +290,8 @@ namespace CW.Kex.Fx.Weather
             _rain = null;
             if (_lens != null) Object.Destroy(_lens);
             _lens = null;
+            if (_gun != null) _gun.Destroy();
+            _gun = null;
             for (int i = 0; i < ExtraRain.Length; i++)
             {
                 if (ExtraRain[i] != null) ExtraRain[i].Destroy();

@@ -27,7 +27,7 @@ namespace CW.Kex.Fx.Weather
         private FogMode _fogMode;
         private Material _sky;
         private bool _skyHasTint;
-        private float _nextScan;
+        private float _nextScan, _scanGap = 6f;
         private float _applied = -1f;
         private int _level;
 
@@ -57,8 +57,11 @@ namespace CW.Kex.Fx.Weather
             if (!surfaces) amount = 0f;
             if (Time.realtimeSinceStartup >= _nextScan)
             {
-                _nextScan = Time.realtimeSinceStartup + 6f;
-                if (surfaces && Scan()) _applied = -1f;
+                // The map's surfaces rarely change after the first look: each look that finds nothing new waits longer.
+                bool found = surfaces && Scan();
+                if (found) _applied = -1f;
+                _scanGap = found ? 6f : Mathf.Min(_scanGap * 2f, 48f);
+                _nextScan = Time.realtimeSinceStartup + _scanGap;
             }
             if (Mathf.Abs(amount - _applied) < 0.02f) return;
             _applied = amount;
