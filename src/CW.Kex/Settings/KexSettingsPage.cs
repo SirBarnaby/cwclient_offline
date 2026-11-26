@@ -28,6 +28,13 @@ namespace CW.Kex.Settings
         internal static bool Broken;
 
         private static int _group;
+
+        /// <summary>Opens the page on one of its groups (the self-test photographs each).</summary>
+        internal static void ShowGroup(int group)
+        {
+            _group = Mathf.Clamp(group, 0, Text.KexGroups.Length - 1);
+            Open = true;
+        }
         private static float _y;
 
         // Device lists: 0 the second speaker, 1 to 3 the speakers of players two to four.

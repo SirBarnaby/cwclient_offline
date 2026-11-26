@@ -55,6 +55,8 @@ namespace CW.Kex.SelfTest
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
             Application.runInBackground = true;
+            // The test flips settings to show them; none of that is written to the player's settings file.
+            Plugin.Instance.Config.SaveOnConfigSet = false;
             if (KexConfig.SelfTestHideWindow.Value) Diagnostics.HiddenWindow.Activate("self-test");
             _deadline = Time.realtimeSinceStartup + WholeLimit;
             Step("start");
@@ -156,6 +158,14 @@ namespace CW.Kex.SelfTest
                 yield return Wait(0.6f);
                 yield return Shot("03-settings-video-audio");
                 settings.settingsState = SettingsState.GAME;
+                for (int g = 0; g < Text.KexGroups.Length && !Settings.KexSettingsPage.Broken; g++)
+                {
+                    Settings.KexSettingsPage.ShowGroup(g);
+                    yield return Wait(0.6f);
+                    yield return Shot("03-kex-page-" + (g + 1));
+                }
+                Check("CW KEX settings page draws every group", !Settings.KexSettingsPage.Broken);
+                Settings.KexSettingsPage.Open = false;
                 EventFactory.Call("HideSettings", null);
                 yield return Wait(0.8f);
             }
@@ -268,7 +278,10 @@ namespace CW.Kex.SelfTest
                 Line("  " + p.playerInfo.Nick + ": level " + (GunGameServer.LevelOf(p.ID) + 1));
             }
 
-            // 7. Extra steps other plugins' tests add, still in the match.
+            // 7. The effects, one after another, each with a picture.
+            yield return EffectsTour();
+
+            // 8. Extra steps other plugins' tests add, still in the match.
             yield return ExtraSteps();
 
             int matchErrors = Diagnostics.GameLogMirror.Count - errorsAtLoad;
@@ -294,6 +307,107 @@ namespace CW.Kex.SelfTest
             yield return Shot("08-back-in-menu");
 
             Finish();
+        }
+
+        /// <summary>
+        /// Switches each effect on in turn in the running match and photographs it: HDR, a storm
+        /// (rain, lens drops, wet map, drops on the gun), debris, the reverb and split-screen.
+        /// The bots are held meanwhile so the player lives to see it.
+        /// </summary>
+        private static IEnumerator EffectsTour()
+        {
+            Step("effects tour");
+            if (!MatchRunning()) yield break;
+            BotsLink.Console("botstop");
+            KexConfig.Weather.Value = "clear";
+            KexConfig.Hdr.Value = false;
+            KexConfig.PhysXEffects.Value = 0;
+            yield return Alive();
+            yield return Wait(1f);
+            yield return Shot("10-plain");
+            Line("smooth hosting " + (KexConfig.SmoothHosting.Value ? "on" : "off") + ": own view sent " + OwnSendRate() + " times a second, shown " + CVars.p_interpolateTime.ToString("F3") + " s late");
+
+            KexConfig.Hdr.Value = true;
+            KexConfig.HdrMuzzleFlash.Value = true;
+            KexConfig.HdrSunGlow.Value = true;
+            yield return Wait(4f);
+            Check("HDR rendering runs", Fx.Hdr.HdrPipeline.Active);
+            yield return Shot("11-hdr");
+
+            KexConfig.Weather.Value = "storm";
+            KexConfig.ScreenDrops.Value = true;
+            KexConfig.WetSurfaces.Value = true;
+            KexConfig.RainQuality.Value = 2;
+            yield return Wait(10f);
+            yield return Alive();
+            Check("rain is falling (" + Fx.Weather.WeatherDirector.Amount.ToString("F2") + ", open sky " + Fx.Weather.WeatherDirector.OpenSky.ToString("F2") + ")", Fx.Weather.WeatherDirector.Amount > 0.9f);
+            yield return Shot("12-storm");
+            yield return Wait(14f);
+            yield return Alive();
+            yield return Shot("13-storm-wet");
+
+            KexConfig.PhysXEffects.Value = 2;
+            yield return Wait(0.5f);
+            Camera cam = Camera.main;
+            RaycastHit hit;
+            if (cam != null && Physics.Raycast(cam.transform.position, cam.transform.forward + Vector3.down * 0.25f, out hit, 40f, Fx.FxHost.SolidMask))
+            {
+                for (int i = 0; i < 6; i++) Fx.FxHost.OnImpact(hit.point + UnityEngine.Random.insideUnitSphere * 0.3f, hit.normal);
+                Fx.FxHost.OnExplosion(hit.point + hit.normal * 0.2f, 5f);
+                Fx.FxHost.OnGunshot(cam.transform.position + cam.transform.forward * 1.2f, cam.transform.forward, false);
+                yield return Wait(0.25f);
+                yield return Shot("14-debris-and-blast");
+            }
+            else Line("debris: nothing solid in front of the camera to hit");
+
+            KexConfig.SteamAudio.Value = true;
+            yield return Wait(10f);
+            Line("reverb: " + Fx.Audio.Reverb.Status);
+            Check("Steam Audio reverb started", Fx.Audio.Reverb.Status != null && Fx.Audio.Reverb.Status.IndexOf("ring", StringComparison.Ordinal) >= 0);
+            KexConfig.SteamAudio.Value = false;
+
+            if (BotsLink.Available)
+            {
+                BotsLink.Console("split 2");
+                yield return Wait(6f);
+                yield return Shot("15-split-two");
+                BotsLink.Console("split 4");
+                yield return Wait(6f);
+                yield return Shot("16-split-four");
+                BotsLink.Console("split 1");
+                yield return Wait(2f);
+            }
+
+            string failed = Fx.FxHost.FailureSummary;
+            Check("no effect threw an error" + (failed.Length > 0 ? " (" + failed + ")" : string.Empty), failed.Length == 0);
+            KexConfig.Weather.Value = "clear";
+            KexConfig.Hdr.Value = false;
+            KexConfig.PhysXEffects.Value = 0;
+            BotsLink.Console("botstart");
+            yield return Wait(1f);
+        }
+
+        /// <summary>Respawns the player if they died, so the next picture is of the match and not of the respawn screen.</summary>
+        private static IEnumerator Alive()
+        {
+            float until = Time.realtimeSinceStartup + 20f;
+            while (MatchRunning() && !LocalAlive() && Time.realtimeSinceStartup < until)
+            {
+                TrySpawn();
+                yield return Wait(2f);
+            }
+        }
+
+        private static string OwnSendRate()
+        {
+            try
+            {
+                int me = Peer.ClientGame.LocalPlayer.ID;
+                foreach (var p in Peer.ServerGame.serverNetPlayers)
+                    if (p != null && p.ID == me && p.myView != null) return p.myView.cached_sendRate.ToString("F0");
+            }
+            catch (Exception) { /* reported as unknown */ }
+            return "?";
         }
 
         /// <summary>

@@ -57,6 +57,9 @@ namespace CW.Kex.ServerCreator
             }
         }
 
+        /// <summary>The CW.Bots plugin is installed.</summary>
+        internal static bool Available { get { return Api != null; } }
+
         private static void Apply()
         {
             var api = Api;

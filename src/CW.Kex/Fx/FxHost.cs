@@ -159,6 +159,17 @@ namespace CW.Kex.Fx
             }
         }
 
+        /// <summary>Which effects have thrown and how often ("" when none has): for the self-test's report.</summary>
+        internal static string FailureSummary
+        {
+            get
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var pair in Failures) sb.Append(sb.Length > 0 ? ", " : string.Empty).Append(pair.Key).Append(" x").Append(pair.Value);
+                return sb.ToString();
+            }
+        }
+
         private static bool Off(string what)
         {
             int failed;
