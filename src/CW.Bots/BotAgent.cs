@@ -341,7 +341,7 @@ namespace CW.Bots
         /// Walk and aim can be hold or toggle keys depending on the host's own settings; this drives
         /// them from the actual state so both work: hold while wanted, tap to switch off if it stuck on.
         /// </summary>
-        private struct ToggleKey
+        internal struct ToggleKey
         {
             private bool _held;
             private float _quietUntil;

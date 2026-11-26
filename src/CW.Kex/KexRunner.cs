@@ -15,6 +15,8 @@ namespace CW.Kex
         {
             BotsLink.Tick();
             CreateGameWindow.Tick();
+            Players.PlayerTabs.Tick();
+            Players.PlayerStore.Tick();
             GunGame.GunGameServer.Tick();
             Audio.SecondSpeaker.Tick();
             Audio.SecondSpeakerPreview.Tick();

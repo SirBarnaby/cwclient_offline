@@ -134,6 +134,75 @@ namespace CW.Bots
             set { Plugin.SplitInvertY.Value = value; }
         }
 
+        /// <summary>
+        /// One player's control setting, as a number: "Device" (0 keyboard and mouse, 1 to 4 that gamepad),
+        /// "LookSpeed" (0.3 to 3), "InvertLook", "AimSlowdown" (0 or 1), "PadLayout" (0 standard, 1 bumper
+        /// jumper, 2 left-handed sticks). Players are 1 to 4.
+        /// </summary>
+        public static float GetPlayer(int player, string name)
+        {
+            if (player < 1 || player > 4) return 0f;
+            int i = player - 1;
+            switch (name)
+            {
+                case "Device": return Split.Controls.Device(player);
+                case "LookSpeed": return Plugin.PlayerLook[i].Value;
+                case "InvertLook": return Plugin.PlayerInvert[i].Value ? 1f : 0f;
+                case "AimSlowdown": return Plugin.PlayerAimSlow[i].Value ? 1f : 0f;
+                case "PadLayout": return Plugin.PlayerLayout[i].Value;
+                default: return 0f;
+            }
+        }
+
+        /// <summary>
+        /// Sets one player's control setting (see <see cref="GetPlayer"/>). Two players cannot hold the
+        /// same device: the player who had it takes the other's old one.
+        /// </summary>
+        public static void SetPlayer(int player, string name, float value)
+        {
+            if (player < 1 || player > 4) return;
+            int i = player - 1;
+            switch (name)
+            {
+                case "Device":
+                    int device = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.RoundToInt(value), 0, 4);
+                    int old = Plugin.PlayerDevice[i].Value;
+                    if (device == old) return;
+                    for (int o = 0; o < 4; o++)
+                        if (o != i && Plugin.PlayerDevice[o].Value == device) Plugin.PlayerDevice[o].Value = old;
+                    Plugin.PlayerDevice[i].Value = device;
+                    break;
+                case "LookSpeed": Plugin.PlayerLook[i].Value = UnityEngine.Mathf.Clamp(value, 0.3f, 3f); break;
+                case "InvertLook": Plugin.PlayerInvert[i].Value = value > 0.5f; break;
+                case "AimSlowdown": Plugin.PlayerAimSlow[i].Value = value > 0.5f; break;
+                case "PadLayout": Plugin.PlayerLayout[i].Value = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.RoundToInt(value), 0, 2); break;
+            }
+        }
+
+        /// <summary>The player who has the keyboard and mouse right now; 0 when nobody is set to them.</summary>
+        public static int KeyboardPlayer { get { return Split.Controls.KeyboardPlayer; } }
+
+        /// <summary>
+        /// The loadout player 2, 3 or 4 spawns with in split-screen: what their own client would send
+        /// when choosing ammunition. <paramref name="has"/> false gives the body back the bot's kit.
+        /// </summary>
+        public static void SetSeatKit(int player, bool has, int secondary, int primary, bool secondaryMod, bool primaryMod,
+                                      string secondaryMods, string primaryMods, int weaponKit, int mpExp)
+        {
+            if (player < 2 || player > 4) return;
+            Split.SeatLink.Kits[player - 2] = new Split.SeatKit
+            {
+                Has = has, Secondary = secondary, Primary = primary, SecondaryMod = secondaryMod, PrimaryMod = primaryMod,
+                SecondaryMods = secondaryMods, PrimaryMods = primaryMods, WeaponKit = weaponKit, MpExp = mpExp
+            };
+        }
+
+        /// <summary>
+        /// The keys player 2, 3 or 4 set on the game's CONTROLS tab (the binds object of their own
+        /// profile), used while that player has the keyboard and mouse; null goes back to player one's.
+        /// </summary>
+        public static void SetPlayerBinds(int player, object binds) { Split.GameKeys.SetSource(player, binds); }
+
         /// <summary>Views on screen right now: 1 without split-screen.</summary>
         public static int SplitViews { get { return Split.SplitScreen.Views; } }
 

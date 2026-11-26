@@ -362,7 +362,7 @@ namespace CW.Kex.ServerCreator
         internal static void Tick()
         {
             if (_pendingForm == null) return;
-            if (WeaponDataReady())
+            if (WeaponDataReady() && Players.PlayerTabs.ReadyToHost())
             {
                 ServerGUI form = _pendingForm;
                 _pendingForm = null;
@@ -371,20 +371,21 @@ namespace CW.Kex.ServerCreator
             else if (Time.realtimeSinceStartup > _pendingUntil)
             {
                 _pendingForm = null;
-                Plugin.Log.LogWarning("create game: weapon setups never loaded, not hosting");
+                Plugin.Log.LogWarning("create game: player one's profile or weapon setups never loaded, not hosting");
                 Utility.ShowDisconnectReason(Language.ServerCreation, Language.ServerCreationFailed);
             }
         }
 
         private static void Create(ServerGUI form)
         {
-            if (!WeaponDataReady())
+            // The match is hosted as player one, with player one's weapon setups loaded.
+            if (!WeaponDataReady() || !Players.PlayerTabs.ReadyToHost())
             {
                 if (_pendingForm == null)
                 {
                     _pendingForm = form;
                     _pendingUntil = Time.realtimeSinceStartup + WeaponDataWait;
-                    Plugin.Log.LogInfo("create game: waiting for the weapon setups to load");
+                    Plugin.Log.LogInfo("create game: waiting for player one's profile and weapon setups");
                 }
                 return;
             }

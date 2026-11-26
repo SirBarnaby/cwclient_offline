@@ -42,6 +42,12 @@ namespace CW.Bots
         internal static ConfigEntry<float> SplitStickSpeed;
         internal static ConfigEntry<bool> SplitAimAssist;
         internal static ConfigEntry<bool> SplitInvertY;
+        // One set per player on this PC (index 0 is player one).
+        internal static readonly ConfigEntry<int>[] PlayerDevice = new ConfigEntry<int>[4];
+        internal static readonly ConfigEntry<float>[] PlayerLook = new ConfigEntry<float>[4];
+        internal static readonly ConfigEntry<bool>[] PlayerInvert = new ConfigEntry<bool>[4];
+        internal static readonly ConfigEntry<bool>[] PlayerAimSlow = new ConfigEntry<bool>[4];
+        internal static readonly ConfigEntry<int>[] PlayerLayout = new ConfigEntry<int>[4];
         internal static ConfigEntry<bool> WeatherSenses;
 
         private void Awake()
@@ -111,6 +117,20 @@ namespace CW.Bots
                 "The view turns slower while the crosshair is on an enemy in plain sight, as console shooters do. It never aims for you.");
             SplitInvertY = Config.Bind("splitscreen", "InvertY", false,
                 "Pushing the right stick up looks down.");
+            for (int i = 0; i < 4; i++)
+            {
+                string section = "player" + (i + 1);
+                PlayerDevice[i] = Config.Bind(section, "Device", i,
+                    "What this player plays with: 0 keyboard and mouse, 1 to 4 that gamepad. Only one player can have the keyboard and mouse.");
+                PlayerLook[i] = Config.Bind(section, "LookSpeed", SplitStickSpeed.Value,
+                    "How fast this player's view turns (0.3 to 3). For player one on keyboard and mouse the game's own mouse sensitivity applies instead.");
+                PlayerInvert[i] = Config.Bind(section, "InvertLook", SplitInvertY.Value,
+                    "Pushing up looks down.");
+                PlayerAimSlow[i] = Config.Bind(section, "AimSlowdown", SplitAimAssist.Value,
+                    "On a gamepad the view turns slower while the crosshair is on an enemy in plain sight. It never aims for you.");
+                PlayerLayout[i] = Config.Bind(section, "PadLayout", 0,
+                    "Gamepad buttons: 0 standard, 1 bumper jumper (jump on the left bumper), 2 left-handed sticks.");
+            }
             WeatherSenses = Config.Bind("bots", "WeatherSenses", true,
                 "In rain and storms (CW Kex weather) bots see and hear less far, like everyone else.");
             // 2.0 saved SkillCount = 14 as its default; in 3.0 the account level decides unless a number is forced.

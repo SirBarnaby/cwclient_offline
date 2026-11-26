@@ -19,6 +19,8 @@ namespace CW.Bots.Split
             var r = new Rect(px.x, Screen.height - px.y - px.height, px.width, px.height);
             float unit = Mathf.Max(0.6f, r.height / 540f);
             float now = Time.time;
+            // With CW Kex installed the view gets the game's own HUD art; this plain one is the fallback.
+            if (SeatLink.DrawHud(s, r, now)) return;
             _text.fontSize = Mathf.RoundToInt(15f * unit);
             _big.fontSize = Mathf.RoundToInt(22f * unit);
 
@@ -38,9 +40,9 @@ namespace CW.Bots.Split
             float pad = 14f * unit, line = 22f * unit;
             Label(new Rect(r.x + pad, r.yMax - pad - 2f * line, r.width * 0.5f, line), "P" + s.Number + "  " + name, _text, TextAnchor.LowerLeft, Color.white);
 
-            if (!s.In.Connected)
+            if (!s.Connected)
             {
-                Label(new Rect(r.x, r.y + r.height * 0.4f, r.width, 2f * line), "Player " + s.Number + ": connect gamepad " + (s.Number - 1), _big, TextAnchor.MiddleCenter, Color.white);
+                Label(new Rect(r.x, r.y + r.height * 0.4f, r.width, 2f * line), "Player " + s.Number + ": " + (Controls.Device(s.Number) == Controls.KeyboardMouse ? "another player has the keyboard and mouse" : "connect " + Controls.DeviceName(s.Number)), _big, TextAnchor.MiddleCenter, Color.white);
                 Label(new Rect(r.x, r.y + r.height * 0.4f + 2f * line, r.width, line), "The bot keeps this soldier still until you do.", _text, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
                 return;
             }

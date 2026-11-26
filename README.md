@@ -36,10 +36,16 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   on the floor, on the PhysX the engine already runs (2.8, on the CPU).
 - **Smooth hosting.** Hosting alone with bots, your own view of the match is updated 30 times a second
   instead of 10 and shown sooner, and the bots are no longer each sent the whole match ten times a second.
-- **Split-screen.** Up to four players on gamepads beside player one, each with a part of the screen,
+- **Split-screen.** Up to four players on this PC, each with a part of the screen, the game's own HUD,
   rain and HDR of their own and, if wanted, their own speaker. Bots fill the rest of the lobby.
+- **Four players in the main menu.** Four player tabs stand above the weapon-set tabs. Each tab is a
+  whole player with an account of their own on the game server, so weapons, weapon tasks, armour,
+  skills, sets, nick and the keys on the CONTROLS tab are that player's. In split-screen each player
+  spawns with what their tab shows. Matches are hosted as player one.
+- **Controls for each player.** Any player can have the keyboard and mouse (one at a time) or one of
+  four gamepads, with their own turn speed, invert and button layout. Player one can play on a gamepad.
 - **One settings page.** A CW KEX button in Settings opens every switch above in groups: Gun game,
-  Movement, Sound, Weather, HDR, PhysX effects, Split-screen.
+  Movement, Sound, Weather, HDR, PhysX effects, Split-screen, Player controls.
 - **Skill reset.** The game's own Skills reset button now works offline (server patch below), so you
   can pick your own skills; unlock-all no longer re-unlocks them.
 
@@ -135,8 +141,12 @@ Other plugins can add steps that run in the same match, before it quits, through
 
 `CW.Kex.KexMatch`: `Mode` (-1 not hosting, 0-3 game modes, 100 gun game), `IsGunGame`, `Realism`,
 `GunLevel(id)`, `GunWeapon(id)`, `GunGamePreset`, `GunGameLevels`, `GunKillsPerLevel`, `Weather`,
-`BotCount`, `BotDifficulty`, `BotMixed`, `SplitListener(player, ear)`, events `MatchStarted` and
+`BotCount`, `BotDifficulty`, `BotMixed`, `SplitListener(player, ear)`, `SeatTaken(player, serverPlayer)`,
+`SeatLeft(player, serverPlayer)`, `SeatHud(player, view, numbers, texts)`, events `MatchStarted` and
 `GunLevelChanged(Action<int,int,int>: id, old, new)`.
+CW.Bots owns the split-screen soldiers and devices: `BotsApi.GetPlayer/SetPlayer(player, name, value)`
+(Device, LookSpeed, InvertLook, AimSlowdown, PadLayout), `KeyboardPlayer`, `SetSeatKit(...)`,
+`SetPlayerBinds(player, binds)`.
 The create window and the settings page drive bots through `CW.Bots.BotsApi` (Count, Difficulty, Mixed,
 GameLevel, Personality, ClanChance, KeepItClose, Chat, Antics, the Split properties, Apply) and fall back
 to the console commands.

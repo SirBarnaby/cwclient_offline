@@ -131,6 +131,37 @@ namespace CW.Kex.ServerCreator
             }
         }
 
+        /// <summary>Calls a CW.Bots method by name; false without CW.Bots or the method (an older CW.Bots).</summary>
+        internal static bool Call(string name, params object[] args)
+        {
+            try
+            {
+                Type api = Api;
+                var method = api == null ? null : AccessTools.Method(api, name);
+                if (method == null) return false;
+                method.Invoke(null, args);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("CW.Bots " + name + ": " + (e.InnerException ?? e).Message);
+                return false;
+            }
+        }
+
+        /// <summary>A number CW.Bots answers by name, such as one player's control setting.</summary>
+        internal static float Ask(string name, float fallback, params object[] args)
+        {
+            try
+            {
+                Type api = Api;
+                var method = api == null ? null : AccessTools.Method(api, name);
+                object v = method == null ? null : method.Invoke(null, args);
+                return v is float ? (float)v : fallback;
+            }
+            catch (Exception) { return fallback; }
+        }
+
         internal static void Console(string line)
         {
             try

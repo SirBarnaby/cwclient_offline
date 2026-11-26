@@ -174,7 +174,8 @@ namespace CW.Bots.Split
             if (pick == null) return;
             pick.Seat = s.Number;
             s.Take(pick);
-            Plugin.Log.LogInfo("split-screen: player " + s.Number + " plays as " + pick.Brain.Name + " (gamepad " + (s.Number - 1) + ")");
+            Plugin.Log.LogInfo("split-screen: player " + s.Number + " plays as " + pick.Brain.Name + " (" + Controls.DeviceName(s.Number) + ")");
+            SeatLink.Taken(s.Number, pick);
         }
 
         private static void Release(Seat s)
@@ -183,6 +184,7 @@ namespace CW.Bots.Split
             {
                 if (s.Agent.Seat == s.Number) s.Agent.Seat = 0;
                 Plugin.Log.LogInfo("split-screen: player " + s.Number + " left; the bot plays on");
+                SeatLink.Left(s.Number, s.Agent);
             }
             s.Leave();
         }
@@ -208,7 +210,8 @@ namespace CW.Bots.Split
         /// <summary>Where the body is told to look so its shots land under the view's crosshair.</summary>
         internal float AimYaw, AimPitch;
         internal bool WantsAim, WantsWalk;
-        internal Pad In;
+        /// <summary>The player's device is there (their gamepad is plugged in, or they have the keyboard and mouse).</summary>
+        internal bool Connected;
         internal bool Alive;
 
         // What the HUD shows.
@@ -217,8 +220,8 @@ namespace CW.Bots.Split
         internal string Weapon, KillText, KilledBy;
         internal float HurtAt = -9f, KillAt = -9f, DiedAt = -9f;
 
-        private bool _crouch, _snapped;
-        private float _rimTime, _assist = 1f, _nextAssist, _back = 2.3f, _pivotY;
+        private bool _snapped;
+        private float _assist = 1f, _nextAssist, _back = 2.3f, _pivotY;
         private int _mainSeen;
 
         internal Seat(int number) { Number = number; }
@@ -227,7 +230,8 @@ namespace CW.Bots.Split
         {
             Agent = agent;
             _snapped = false;
-            _crouch = false;
+            Connected = false;
+            Controls.Reset(Number);
             Health = -1f;
             HurtAt = KillAt = DiedAt = -9f;
         }
@@ -248,50 +252,35 @@ namespace CW.Bots.Split
             Yaw = AimYaw = yaw;
             Pitch = AimPitch = 0f;
             _snapped = true;
-            _crouch = false;
+            Controls.Reset(Number);
         }
 
-        /// <summary>This frame's buttons from the gamepad; also turns the view.</summary>
+        /// <summary>This frame's buttons from the player's own device; also turns the view.</summary>
         internal int Drive(BotAgent a, BotDirector dir, float dt, WeaponView weapon)
         {
             if (!_snapped) Snap(a.Yaw);
-            Pad before = In;
-            In = XPad.Read(Number - 2);
             Clips = weapon.Clips;
             Bag = weapon.Bag;
             Weapon = weapon.Name;
-            if (!In.Connected)
+
+            bool onPad = Controls.Device(Number) != Controls.KeyboardMouse;
+            if (onPad && Time.time >= _nextAssist)
+            {
+                _nextAssist = Time.time + 0.1f;
+                _assist = Plugin.PlayerAimSlow[Number - 1].Value ? Assist(a, dir) : 1f;
+            }
+            PlayerInput input = Controls.Read(Number, dt, weapon.IsAim, weapon.IsPistol || weapon.IsKnife, onPad ? _assist : 1f);
+            Connected = input.Connected;
+            if (!input.Connected)
             {
                 WantsAim = WantsWalk = false;
                 return 0;
             }
-
-            WantsAim = In.LT > 0.35f;
-            if (Time.time >= _nextAssist)
-            {
-                _nextAssist = Time.time + 0.1f;
-                _assist = Plugin.SplitAimAssist.Value ? Assist(a, dir) : 1f;
-            }
-            float push = Mathf.Sqrt(In.RX * In.RX + In.RY * In.RY);
-            _rimTime = push > 0.92f ? _rimTime + dt : 0f;
-            float rate = Mathf.Clamp(Plugin.SplitStickSpeed.Value, 0.3f, 3f) * (WantsAim ? 0.5f : 1f) * _assist * PadMath.RimBoost(_rimTime);
-            float up = Plugin.SplitInvertY.Value ? -In.RY : In.RY;
-            Yaw = Mathf.Repeat(Yaw + PadMath.LookCurve(In.RX) * 250f * rate * dt, 360f);
-            Pitch = Mathf.Clamp(Pitch - PadMath.LookCurve(up) * 150f * rate * dt, -80f, 80f);
-
-            int buttons = Btn.Move(In.LY, In.LX);
-            WantsWalk = buttons != 0 && Mathf.Sqrt(In.LX * In.LX + In.LY * In.LY) < 0.55f;
-            if (In.Pressed(Pad.B, before) || In.Pressed(Pad.RStick, before)) _crouch = !_crouch;
-            if (In.Held(Pad.A)) { buttons |= Btn.Jump; _crouch = false; }
-            if (_crouch) buttons |= Btn.Sit;
-            if (In.RT > 0.3f) buttons |= Btn.Fire;
-            if (In.Held(Pad.X)) buttons |= Btn.Reload;
-            if (In.Held(Pad.RB)) buttons |= Btn.Grenade;
-            if (In.Pressed(Pad.LB, before)) buttons |= Btn.Knife;
-            if (In.Pressed(Pad.Y, before)) buttons |= weapon.IsPistol || weapon.IsKnife ? Btn.Primary : Btn.Secondary;
-            if (In.Held(Pad.DDown)) buttons |= Btn.Interaction;
-            if (In.Pressed(Pad.DUp, before)) buttons |= Btn.Auto;
-            return buttons;
+            WantsAim = input.WantsAim;
+            WantsWalk = input.WantsWalk;
+            Yaw = Mathf.Repeat(Yaw + input.TurnX, 360f);
+            Pitch = Mathf.Clamp(Pitch - input.TurnY, -80f, 80f);
+            return input.Buttons;
         }
 
         /// <summary>

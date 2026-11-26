@@ -10,7 +10,7 @@ namespace CW.Kex.Settings
 {
     /// <summary>
     /// Every CW Kex setting on one page of the game's Settings window, in groups: movement, gun
-    /// game, sound, weather, HDR and PhysX, split-screen. The page is opened with the CW KEX button
+    /// game, sound, weather, HDR and PhysX, split-screen, each player's controls. The page is opened with the CW KEX button
     /// on the Game and Video &amp; Audio tabs and drawn with the game's own widgets, in place of the
     /// tab that was showing. If the page ever fails to draw, it closes for the session and the old
     /// rows on the two tabs come back (see <see cref="SettingsRows"/>).
@@ -90,7 +90,8 @@ namespace CW.Kex.Settings
                 case 2: Sound(gui); break;
                 case 3: Weather(gui); break;
                 case 4: HdrAndPhysX(gui); break;
-                default: SplitScreen(gui); break;
+                case 5: SplitScreen(gui); break;
+                default: Controls(gui); break;
             }
 
             bool close = GUI.Button(new Rect(656f, 25f, CWGUI.p.closeButtonSmall.normal.background.width, CWGUI.p.closeButtonSmall.normal.background.height), string.Empty, CWGUI.p.closeButtonSmall);
@@ -202,17 +203,56 @@ namespace CW.Kex.Settings
             int picked = Mathf.RoundToInt(Slider(gui, Text.SplitPlayers, players, 1f, 4f, names[Mathf.Clamp(players, 1, 4) - 1]));
             if (picked != players) BotsLink.SetNow("SplitPlayers", picked);
             BotCheck(gui, Text.SplitStacked, "SplitStacked", false, players == 2);
-            float speed = BotsLink.Get("SplitStickSpeed", 1f);
-            float newSpeed = Mathf.Round(Slider(gui, Text.SplitStickSpeed, speed, 0.3f, 3f, "x" + speed.ToString("0.0")) * 10f) / 10f;
-            if (Mathf.Abs(newSpeed - speed) > 0.001f) BotsLink.SetNow("SplitStickSpeed", newSpeed);
-            BotCheck(gui, Text.SplitAimAssist, "SplitAimAssist", true, true);
-            BotCheck(gui, Text.SplitInvertY, "SplitInvertY", false, true);
 
             Header(gui, Text.SplitSpeakers);
             DeviceRow(gui, 1, Text.SplitPlayerNames[1]);
             DeviceRow(gui, 2, Text.SplitPlayerNames[2]);
             DeviceRow(gui, 3, Text.SplitPlayerNames[3]);
             Note(gui, Text.SplitNote(BotsLink.Get("Gamepads", "0000")), 2);
+        }
+
+        private static int _controlsPlayer = 1;
+
+        /// <summary>What each of the four players plays with. CW.Bots reads the devices and keeps these settings.</summary>
+        private static void Controls(MainGUI gui)
+        {
+            if (!BotsLink.HasBots)
+            {
+                Note(gui, Text.SplitNeedsBots, 2);
+                return;
+            }
+            int p = Mathf.Clamp(Mathf.RoundToInt(Slider(gui, Text.ControlsPlayer, _controlsPlayer, 1f, 4f, Text.PlayerName(_controlsPlayer), 120f)), 1, 4);
+            _controlsPlayer = p;
+
+            string[] devices = Text.DeviceNames;
+            int device = Mathf.Clamp(Mathf.RoundToInt(BotsLink.Ask("GetPlayer", p == 1 ? 0f : p - 1f, p, "Device")), 0, devices.Length - 1);
+            int newDevice = Mathf.RoundToInt(Slider(gui, Text.ControlsDevice, device, 0f, devices.Length - 1, devices[device], 160f));
+            if (newDevice != device) BotsLink.Call("SetPlayer", p, "Device", (float)newDevice);
+            bool pad = device != 0;
+
+            float look = BotsLink.Ask("GetPlayer", 1f, p, "LookSpeed");
+            float newLook = Mathf.Round(Slider(gui, pad ? Text.SplitStickSpeed : Text.ControlsMouseSpeed, look, 0.3f, 3f, "x" + look.ToString("0.0")) * 10f) / 10f;
+            if (Mathf.Abs(newLook - look) > 0.001f) BotsLink.Call("SetPlayer", p, "LookSpeed", newLook);
+            PlayerCheck(gui, Text.SplitInvertY, p, "InvertLook", true);
+            PlayerCheck(gui, Text.SplitAimAssist, p, "AimSlowdown", pad);
+
+            string[] layouts = Text.PadLayouts;
+            int layout = Mathf.Clamp(Mathf.RoundToInt(BotsLink.Ask("GetPlayer", 0f, p, "PadLayout")), 0, layouts.Length - 1);
+            gui.color = new Color(1f, 1f, 1f, pad ? 1f : 0.45f);
+            int newLayout = Mathf.RoundToInt(Slider(gui, Text.ControlsButtons, layout, 0f, layouts.Length - 1, layouts[layout], 140f));
+            gui.color = Color.white;
+            if (pad && newLayout != layout) BotsLink.Call("SetPlayer", p, "PadLayout", (float)newLayout);
+            if (pad) Note(gui, Text.PadLayoutHelp(layout), 3);
+
+            Note(gui, Text.ControlsNote(BotsLink.Get("KeyboardPlayer", 1), BotsLink.Get("Gamepads", "0000")), 4);
+        }
+
+        private static void PlayerCheck(MainGUI gui, string text, int player, string name, bool matters)
+        {
+            bool now = BotsLink.Ask("GetPlayer", 0f, player, name) > 0.5f;
+            bool v = gui.CheckBox(new Vector2(X, _y), now, new Rect(40f, 0f, 400f, 30f), text, 16, matters ? Label : Grey);
+            if (v != now) BotsLink.Call("SetPlayer", player, name, v ? 1f : 0f);
+            _y += Step;
         }
 
         // ---------------------------------------------------------------- rows
@@ -245,10 +285,10 @@ namespace CW.Kex.Settings
         }
 
         /// <summary>A labelled slider with its value written out; returns the slider's position.</summary>
-        private static float Slider(MainGUI gui, string text, float value, float min, float max, string shown)
+        private static float Slider(MainGUI gui, string text, float value, float min, float max, string shown, float shownWidth = 70f)
         {
-            gui.TextField(new Rect(X, _y, 190f, 30f), text, 16, Label);
-            gui.TextLabel(new Rect(X + 165f, _y, 70f, 30f), shown, 16, "#FFFFFF", TextAnchor.UpperRight);
+            gui.TextField(new Rect(X, _y, 260f - shownWidth, 30f), text, 16, Label);
+            gui.TextLabel(new Rect(X + 235f - shownWidth, _y, shownWidth, 30f), shown, 16, "#FFFFFF", TextAnchor.UpperRight);
             float v = gui.FloatSlider(new Vector2(X + 245f, _y + 8f), Mathf.Clamp(value, min, max), min, max, showText: false);
             _y += Step;
             return v;

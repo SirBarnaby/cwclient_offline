@@ -55,6 +55,10 @@ namespace CW.Kex
         internal static ConfigEntry<int> SecondSpeakerPlays;
         internal static ConfigEntry<float> SecondSpeakerVolume;
 
+        // The four players of this PC (their tabs in the main menu).
+        internal static readonly ConfigEntry<int>[] PlayerUser = new ConfigEntry<int>[4];
+        internal static readonly ConfigEntry<string>[] PlayerKit = new ConfigEntry<string>[4];
+
         // Sound (Settings > CW Kex > Sound).
         internal static ConfigEntry<bool> SteamAudio;
         internal static ConfigEntry<float> ReverbAmount;
@@ -165,6 +169,13 @@ namespace CW.Kex
             SplitSpeaker2 = cfg.Bind(ss, "Player2Speaker", string.Empty, "Output device player two hears the match on; empty shares player one's.");
             SplitSpeaker3 = cfg.Bind(ss, "Player3Speaker", string.Empty, "Output device player three hears the match on; empty shares player one's.");
             SplitSpeaker4 = cfg.Bind(ss, "Player4Speaker", string.Empty, "Output device player four hears the match on; empty shares player one's.");
+
+            for (int i = 0; i < 4; i++)
+            {
+                string section = "Player " + (i + 1);
+                PlayerUser[i] = cfg.Bind(section, "Account", 0, "This player's account number on the game server (0: none yet). Set when their tab in the main menu is first opened.");
+                PlayerKit[i] = cfg.Bind(section, "Loadout", string.Empty, "The loadout this player last had selected in the main menu; split-screen spawns them with it.");
+            }
 
             SelfTestHideWindow = cfg.Bind("Self-test", "HideWindow", true,
                 "Keep the game window off screen while the self-test plays (it still renders and takes screenshots).");

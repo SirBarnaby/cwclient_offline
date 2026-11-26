@@ -11,17 +11,38 @@ namespace CW.Bots.Patches
             return AccessTools.Method(AccessTools.TypeByName("BaseRpcNetPlayer"), "ChooseAmmunitionFromClient");
         }
 
-        private static void Prefix(object __instance, ref int secondaryIndex, ref int primaryIndex,
+        private static void Prefix(object __instance, ref int suitIndex, ref int secondaryIndex, ref int primaryIndex,
                                    ref bool secondaryMod, ref bool primaryMod,
-                                   ref string secondaryMods, ref string primaryMods)
+                                   ref string secondaryMods, ref string primaryMods, ref int mpExp, ref int weaponKit)
         {
             var dir = BotDirector.Instance;
-            if (dir == null || !Refl.Ready || !Plugin.RandomKits.Value) return;
+            if (dir == null || !Refl.Ready) return;
 
             try
             {
                 int group = Refl.Group(__instance);
                 if (!dir.IsBotBody(group)) return;
+
+                // A body played by a person in split-screen spawns with what that player picked on
+                // their tab of the main menu: the same values their own client would have sent.
+                var agent = dir.AgentByGroup(group);
+                if (agent != null && agent.Seat != 0)
+                {
+                    Split.SeatKit mine = Split.SeatLink.KitOf(agent.Seat);
+                    if (mine.Has)
+                    {
+                        suitIndex = weaponKit = mine.WeaponKit;
+                        secondaryIndex = mine.Secondary;
+                        primaryIndex = mine.Primary;
+                        secondaryMod = mine.SecondaryMod;
+                        primaryMod = mine.PrimaryMod;
+                        secondaryMods = mine.SecondaryMods ?? string.Empty;
+                        primaryMods = mine.PrimaryMods ?? string.Empty;
+                        mpExp = mine.MpExp;
+                        return;
+                    }
+                }
+                if (!Plugin.RandomKits.Value) return;
 
                 var userInfo = Refl.UserInfo(__instance);
                 if (userInfo == null) return;

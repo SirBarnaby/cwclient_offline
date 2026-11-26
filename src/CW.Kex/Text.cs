@@ -114,8 +114,8 @@ namespace CW.Kex
         internal static string KexSettingsTitle => T("CW KEX", "CW KEX");
         internal static string Back => T("BACK", "НАЗАД");
         internal static string[] KexGroups => Ru
-            ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "РАЗДЕЛЁННЫЙ ЭКРАН" }
-            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR & PHYSX", "SPLIT-SCREEN" };
+            ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "РАЗДЕЛЁННЫЙ ЭКРАН", "УПРАВЛЕНИЕ ИГРОКОВ" }
+            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR & PHYSX", "SPLIT-SCREEN", "PLAYER CONTROLS" };
         internal static string Seconds => T(" s", " с");
         internal static string Minutes => T(" min", " мин");
         internal static string Volume => T("Volume", "Громкость");
@@ -159,6 +159,17 @@ namespace CW.Kex
         internal static string PhysX => T("PhysX effects", "Эффекты PhysX");
         internal static string PhysXCasings => T("Shell casings", "Гильзы");
 
+        /// <summary>The caption on a player tab of the main menu, above its number (like "set" on the weapon-set tabs).</summary>
+        internal static string PlayerTab => T("player", "игрок");
+
+        internal static string KeyboardTaken => T("Another player has the keyboard and mouse", "Клавиатура и мышь у другого игрока");
+        internal static string ConnectDevice(string device)
+        {
+            // CW.Bots names the device in English ("gamepad 2"); only the number matters here.
+            string number = string.IsNullOrEmpty(device) ? string.Empty : device.Substring(device.Length - 1);
+            return T("Connect gamepad " + number, "Подключите геймпад " + number);
+        }
+
         internal static string SplitPlayers => T("Players on this PC", "Игроков на этом ПК");
         internal static string[] SplitPlayerNames => Ru
             ? new[] { "Один", "Игрок 2", "Игрок 3", "Игрок 4" }
@@ -172,13 +183,53 @@ namespace CW.Kex
         internal static string SplitNeedsBots => T("Split-screen needs the CW.Bots plugin: the extra players take over soldiers in the lobby.",
                                                    "Для разделённого экрана нужен плагин CW.Bots: дополнительные игроки берут бойцов из лобби.");
 
-        /// <summary>Which gamepads are plugged in ("1100" is pads one and two), and who uses them.</summary>
+        internal static string ControlsPlayer => T("Player", "Игрок");
+        internal static string PlayerName(int player) { return T("Player ", "Игрок ") + player; }
+        internal static string ControlsDevice => T("Plays with", "Играет на");
+        internal static string[] DeviceNames => Ru
+            ? new[] { "Клавиатура и мышь", "Геймпад 1", "Геймпад 2", "Геймпад 3", "Геймпад 4" }
+            : new[] { "Keyboard and mouse", "Gamepad 1", "Gamepad 2", "Gamepad 3", "Gamepad 4" };
+        internal static string ControlsMouseSpeed => T("Mouse turn speed", "Скорость поворота мыши");
+        internal static string ControlsButtons => T("Buttons", "Кнопки");
+        internal static string[] PadLayouts => Ru
+            ? new[] { "Обычная", "Прыжок на бампере", "Для левши" }
+            : new[] { "Standard", "Bumper jumper", "Left-handed" };
+
+        internal static string PadLayoutHelp(int layout)
+        {
+            switch (layout)
+            {
+                case 1:
+                    return T("LB jumps and A is the knife, so the thumb stays on the stick. The rest as Standard.",
+                             "LB - прыжок, A - нож: большой палец остаётся на стике. Остальное как в обычной.");
+                case 2:
+                    return T("The sticks swap: the right one walks, the left one looks. Buttons as Standard.",
+                             "Стики меняются местами: правый ходит, левый смотрит. Кнопки как в обычной.");
+                default:
+                    return T("Left stick walks, right stick looks. LT aim, RT fire, A jump, B crouch, X reload, Y swap weapon, LB knife, RB grenade, D-pad down use, D-pad up fire mode.",
+                             "Левый стик - ходьба, правый - взгляд. LT прицел, RT огонь, A прыжок, B присесть, X перезарядка, Y смена оружия, LB нож, RB граната, крестовина вниз - действие, вверх - режим огня.");
+            }
+        }
+
+        /// <summary>Who has the keyboard and mouse, and which gamepads are plugged in ("1100" is pads one and two).</summary>
+        internal static string ControlsNote(int keyboardPlayer, string pads)
+        {
+            int count = 0;
+            foreach (char c in pads) if (c == '1') count++;
+            string who = keyboardPlayer >= 1 && keyboardPlayer <= 4
+                ? T("Player " + keyboardPlayer + " has the keyboard and mouse.", "Клавиатура и мышь у игрока " + keyboardPlayer + ".")
+                : T("Nobody has the keyboard and mouse.", "Клавиатура и мышь никому не назначены.");
+            return who + " " + T("Only one player can have them. Each player's keys are the ones on the game's CONTROLS tab, set while that player's tab is open in the main menu. Gamepads connected: " + count + ".",
+                                 "Они могут быть только у одного игрока. Клавиши каждого игрока задаются на вкладке УПРАВЛЕНИЕ, пока в главном меню открыта вкладка этого игрока. Подключено геймпадов: " + count + ".");
+        }
+
+        /// <summary>Which gamepads are plugged in ("1100" is pads one and two).</summary>
         internal static string SplitNote(string pads)
         {
             int count = 0;
             foreach (char c in pads) if (c == '1') count++;
-            return T("Player one keeps keyboard and mouse; players two to four take gamepads one to three. Gamepads connected: " + count + ".",
-                     "Игрок 1 играет на клавиатуре и мыши; игроки 2-4 берут геймпады 1-3. Подключено геймпадов: " + count + ".");
+            return T("Each player picks their loadout on their own tab of the main menu, and what they play with under PLAYER CONTROLS. Gamepads connected: " + count + ".",
+                     "Каждый игрок выбирает снаряжение на своей вкладке главного меню, а устройство - в разделе УПРАВЛЕНИЕ ИГРОКОВ. Подключено геймпадов: " + count + ".");
         }
     }
 }

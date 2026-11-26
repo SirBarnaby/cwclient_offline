@@ -87,6 +87,7 @@ namespace CW.Kex.Fx.Audio
             }
 
             if (!AttachToListener()) return;
+            WatchWiring();
             if (!EnsureCore()) return;
 
             Vector3 ear = _listener.transform.position;
@@ -170,9 +171,49 @@ namespace CW.Kex.Fx.Audio
                 _filter = null;
             }
             _listener = found;
-            if (_filter == null) _filter = found.gameObject.AddComponent<ReverbFilter>();
+            if (_filter == null)
+            {
+                _filter = found.gameObject.AddComponent<ReverbFilter>();
+                _rewires = 0;
+                Rewire(found);
+            }
             return true;
         }
+
+        /// <summary>
+        /// Unity builds a listener's filter chain when the listener switches on; a filter added to a
+        /// listener that is already on is never handed any sound. Switching the listener off and on
+        /// again in the same frame makes Unity rebuild the chain with our filter in it.
+        /// </summary>
+        private static void Rewire(AudioListener listener)
+        {
+            _blocksAtWire = Blocks;
+            _wiredAt = Time.realtimeSinceStartup;
+            _wiredClock = AudioSettings.dspTime;
+            if (listener == null || !listener.enabled) return;
+            listener.enabled = false;
+            listener.enabled = true;
+        }
+
+        /// <summary>The sound clock runs but the filter still hears nothing: wire it in again, a few times at most.</summary>
+        private static void WatchWiring()
+        {
+            if (_listener == null || _filter == null || Blocks != _blocksAtWire) { _rewires = 0; return; }
+            if (Time.realtimeSinceStartup - _wiredAt < 1.5f || AudioSettings.dspTime - _wiredClock < 0.5) return;
+            if (_rewires >= 3)
+            {
+                if (_rewires == 3) { _rewires++; Plugin.Log.LogWarning("Steam Audio reverb: the game's listener hands its filter no sound (" + Describe() + ")"); }
+                return;
+            }
+            _rewires++;
+            UnityEngine.Object.Destroy(_filter);
+            _filter = _listener.gameObject.AddComponent<ReverbFilter>();
+            Rewire(_listener);
+        }
+
+        private static int _blocksAtWire, _rewires;
+        private static float _wiredAt;
+        private static double _wiredClock;
 
         private static bool EnsureCore()
         {
