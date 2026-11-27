@@ -16,8 +16,9 @@
 #                                     CW Kex's own -kex... test switches are accepted
 #   visible=yes                       run on the normal desktop instead of the private one (needed
 #                                     for Direct3D 9, which cannot start on a private desktop). The
-#                                     window is kept off the left edge of the screen. Accepted once
-#                                     per start of this script, and only together with -force-d3d9.
+#                                     window is kept off the left edge of the screen. Only together
+#                                     with -force-d3d9. The owner allowed these whenever a test
+#                                     needs one (27 November 2026).
 #   cooldown=5                        wait this many minutes (0 to 30) with the game closed before the
 #                                     run, so that a warm PC does not make a later run look slower
 # Nothing else can be asked of it: no other program, no other folder.
@@ -27,7 +28,7 @@ param(
     [string]$Runner,                 # hidden-run.ps1; default <root>\run10\tools\hidden-run.ps1
     [int]$IdleHours = 0,             # end after this many hours without a request; 0 = never
     [switch]$NoAutoStart,            # do not put the starter into the Startup folder
-    [int]$VisibleRuns = 1,           # how many "visible=yes" runs one start of this script accepts
+    [int]$VisibleRuns = 50,          # how many "visible=yes" runs one start of this script accepts
     [int]$PollSeconds = 5
 )
 
@@ -140,6 +141,11 @@ while ($true) {
     }
 
     $out = Join-Path $logs $name
+    # The self-test changes CW Kex settings while it plays and puts them back at its end. A copy from
+    # before the run covers a game that ends early (a crash, the time limit).
+    $settings = Join-Path $Game 'BepInEx\config\com.cw.kex.cfg'
+    $settingsBefore = Join-Path $queue 'settings-before-run.cfg'
+    if (Test-Path $settings) { Copy-Item $settings $settingsBefore -Force }
     $command = "& '" + $Runner + "' -OutDir '" + $out + "' -CfgBefore '" + $cfg + "'"
     if ($private) { $command += ' -Desktop kex' + ($name -replace '[^a-z0-9]', '') }
     else { $visibleLeft-- }
@@ -152,6 +158,12 @@ while ($true) {
     catch { $code = 'error: ' + $_.Exception.Message }
     # The self-test takes its flag away when it starts. If the game never got that far, it must not stay.
     if (Test-Path $flag) { Remove-Item $flag -Force; Say 'the self-test flag was still there and has been removed' }
+    $report = Join-Path $out 'report.txt'
+    $whole = (Test-Path $report) -and [bool](Select-String -Path $report -Pattern '^done: ' -Quiet)
+    if (-not $whole -and (Test-Path $settingsBefore) -and -not (GameRunning)) {
+        Copy-Item $settingsBefore $settings -Force
+        Say ('run ' + $name + ' ended early; CW Kex settings put back as they were before it')
+    }
     Move-Item $req.FullName (Join-Path $done $req.Name) -Force
     Say ('finished ' + $name + ' (' + $code + ')')
     $idleSince = Get-Date
