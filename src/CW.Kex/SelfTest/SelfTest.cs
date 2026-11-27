@@ -35,6 +35,8 @@ namespace CW.Kex.SelfTest
         private static readonly StringBuilder Report = new StringBuilder();
         private static string _dir;
         private static int _pass, _fail;
+        /// <summary>The game mode hosted when the map asked for has no deathmatch (so no gun game); -1 otherwise.</summary>
+        private static int _tourMode = -1;
         private static volatile string _step = "start";
         private static float _stepSince, _deadline;
         private static volatile int _frame;
@@ -204,7 +206,7 @@ namespace CW.Kex.SelfTest
             Step("create game window");
             int map = DeathmatchMap();
             KexConfig.Map.Value = map;
-            KexConfig.Mode.Value = KexMatch.GunGameMode;
+            KexConfig.Mode.Value = _tourMode >= 0 ? _tourMode : KexMatch.GunGameMode;
             KexConfig.GunPreset.Value = "arms_race";
             KexConfig.MaxPlayers.Value = 10;
             KexConfig.BotCount.Value = 5;
@@ -223,7 +225,7 @@ namespace CW.Kex.SelfTest
             Check("weapon setups loaded", CreateGameWindow.WeaponDataReady());
 
             Step("hosting");
-            Line("hosting gun game on " + Globals.I.maps[map].Name);
+            Line("hosting " + (_tourMode >= 0 ? ((GameMode)_tourMode).ToString() : "gun game") + " on " + Globals.I.maps[map].Name);
             CreateGameWindow.PressCreate();
             Line("create pressed; waiting for the match to load");
             until = Time.realtimeSinceStartup + 300f;
@@ -244,7 +246,7 @@ namespace CW.Kex.SelfTest
                 Finish();
                 yield break;
             }
-            Check("gun game active on the server", GunGameServer.Active);
+            if (_tourMode < 0) Check("gun game active on the server", GunGameServer.Active);
             Line(GuiProbe.Describe());
             Line("renderer: " + SystemInfo.graphicsDeviceVersion + " on " + SystemInfo.graphicsDeviceName + ", " + Screen.width + "x" + Screen.height);
             int errorsAtLoad = Diagnostics.GameLogMirror.Count;
@@ -278,6 +280,8 @@ namespace CW.Kex.SelfTest
             yield return ViewInPlace();
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-kexfxprobe") >= 0) yield return EffectProbe();
 
+            if (_tourMode < 0)
+            {
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
             int held = GunGameServer.HeldGun(me);
@@ -305,6 +309,8 @@ namespace CW.Kex.SelfTest
                 yield return Shot("06-level-five");
             }
             else Check("level change accepted", false);
+            }
+            else Line("players in match: " + RealPlayers());
 
             // 6. Movement and bots over half a minute.
             Step("play 30 s");
@@ -327,7 +333,7 @@ namespace CW.Kex.SelfTest
             foreach (var p in Peer.ClientGame.AllPlayers)
             {
                 if (p == null || p.playerInfo == null || Decoy(p)) continue;
-                Line("  " + p.playerInfo.Nick + ": level " + (GunGameServer.LevelOf(p.ID) + 1));
+                Line("  " + p.playerInfo.Nick + (_tourMode < 0 ? ": level " + (GunGameServer.LevelOf(p.ID) + 1) : string.Empty));
             }
 
             // 7. The effects, one after another, each with a picture.
@@ -1005,7 +1011,20 @@ namespace CW.Kex.SelfTest
                 string asked = Plain(a.Substring(8));
                 for (int i = 0; i < maps.Length; i++)
                     if (Plain(maps[i].Name) == asked && OfflineMaps.Playable(maps[i].Name) && HasDeathmatch(maps[i])) return i;
-                Line("map \"" + asked + "\" asked for on the command line is not one that loads offline with deathmatch; taking the usual one");
+                // A map without deathmatch cannot host a gun game. It is played in its own first mode,
+                // without the gun game checks, so that its pictures can still be looked at.
+                for (int i = 0; i < maps.Length; i++)
+                {
+                    if (Plain(maps[i].Name) != asked || !OfflineMaps.Playable(maps[i].Name)) continue;
+                    foreach (var m in maps[i].Modes)
+                    {
+                        if ((int)m < 0 || (int)m > 3) continue;
+                        _tourMode = (int)m;
+                        Line("map \"" + maps[i].Name + "\" has no deathmatch: hosting its " + m + " mode, the gun game checks are left out");
+                        return i;
+                    }
+                }
+                Line("map \"" + asked + "\" asked for on the command line is not one that loads offline; taking the usual one");
             }
             // An open-air map first, so the weather has a sky to fall from.
             string[] outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange_dm" };
