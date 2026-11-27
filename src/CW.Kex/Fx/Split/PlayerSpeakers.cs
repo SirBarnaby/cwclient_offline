@@ -22,7 +22,8 @@ namespace CW.Kex.Fx.Split
             internal Transform At;
             internal SpeakerOut Out;
             internal string Wanted;
-            internal float NextOpen;
+            internal float NextOpen, ReopenAt = -1f, ReopenAgainAt = -1f;
+            internal int SeenChange;
             internal readonly float[] Mix = new float[MaxFrames * 2];
         }
 
@@ -125,11 +126,23 @@ namespace CW.Kex.Fx.Split
         private static bool Follow(Ear e, string wanted, float now)
         {
             bool want = FxHost.InMatch && e.At != null && !string.IsNullOrEmpty(wanted);
-            if (e.Out != null && (!want || wanted != e.Out.Name || !e.Out.Running))
+            // After a change of screen mode a monitor's speakers restart and an open output goes silent: open it afresh.
+            if (e.SeenChange != CW.Kex.Audio.DeviceWatch.Serial)
             {
-                Plugin.Log.LogInfo("player speaker: closed \"" + e.Out.Name + "\"");
+                e.SeenChange = CW.Kex.Audio.DeviceWatch.Serial;
+                e.ReopenAt = CW.Kex.Audio.DeviceWatch.At + 1f;
+                e.ReopenAgainAt = CW.Kex.Audio.DeviceWatch.At + 4f;
+            }
+            bool again = false;
+            if (e.ReopenAt >= 0f && now >= e.ReopenAt) { e.ReopenAt = -1f; again = true; }
+            if (e.ReopenAgainAt >= 0f && now >= e.ReopenAgainAt) { e.ReopenAgainAt = -1f; again = true; }
+            if (e.Out != null && (!want || wanted != e.Out.Name || !e.Out.Running || again))
+            {
+                bool same = want && wanted == e.Out.Name;
+                if (!same) Plugin.Log.LogInfo("player speaker: closed \"" + e.Out.Name + "\"");
                 e.Out.Dispose();
                 e.Out = null;
+                if (same) e.NextOpen = 0f;
             }
             if (!want) return false;
             if (wanted != e.Wanted) { e.Wanted = wanted; e.NextOpen = 0f; }

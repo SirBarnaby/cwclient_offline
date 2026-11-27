@@ -42,8 +42,11 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   whole player with an account of their own on the game server, so weapons, weapon tasks, armour,
   skills, sets, nick and the keys on the CONTROLS tab are that player's. In split-screen each player
   spawns with what their tab shows. Matches are hosted as player one.
-- **Controls for each player.** Any player can have the keyboard and mouse (one at a time) or one of
-  four gamepads, with their own turn speed, invert and button layout. Player one can play on a gamepad.
+- **Controls for each player.** Any player can have the keyboard and mouse or one of four gamepads,
+  with their own turn speed, invert and button layout. Player one can play on a gamepad. Without
+  gamepads, one keyboard and one mouse seat three: W A S D with Y G H J to look, the arrows with the
+  number pad to look, and the mouse alone. With more keyboards and mice plugged in, each player can
+  have a keyboard and mouse of their own.
 - **One settings page.** A CW KEX button in Settings opens every switch above in groups: Gun game,
   Movement, Sound, Weather, HDR, PhysX effects, Split-screen, Player controls.
 - **Skill reset.** The game's own Skills reset button now works offline (server patch below), so you
@@ -145,7 +148,8 @@ Other plugins can add steps that run in the same match, before it quits, through
 `SeatLeft(player, serverPlayer)`, `SeatHud(player, view, numbers, texts)`, events `MatchStarted` and
 `GunLevelChanged(Action<int,int,int>: id, old, new)`.
 CW.Bots owns the split-screen soldiers and devices: `BotsApi.GetPlayer/SetPlayer(player, name, value)`
-(Device, LookSpeed, InvertLook, AimSlowdown, PadLayout), `KeyboardPlayer`, `SetSeatKit(...)`,
+(Device, LookSpeed, InvertLook, AimSlowdown, PadLayout), `KeyboardPlayer`, `InputDevices`,
+`ForgetInputDevices()`, `KeySet(device)`, `SetSeatKit(...)`,
 `SetPlayerBinds(player, binds)`.
 The create window and the settings page drive bots through `CW.Bots.BotsApi` (Count, Difficulty, Mixed,
 GameLevel, Personality, ClanChance, KeepItClose, Chat, Antics, the Split properties, Apply) and fall back

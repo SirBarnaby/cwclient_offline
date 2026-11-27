@@ -6,11 +6,12 @@ using UnityEngine;
 namespace CW.Bots.Split
 {
     /// <summary>
-    /// Player one on a gamepad, and the keyboard and mouse handed to another player. The game reads
-    /// its keys in CWInput.Update and its mouse in ClientMoveController.Update; the gamepad's
-    /// buttons and turns are added at those two places, so everything after them (movement, aiming,
+    /// Player one on anything but the game's own keyboard and mouse reading: a gamepad, a set of
+    /// keys on a shared keyboard, the mouse alone, or one keyboard and mouse of several. The game
+    /// reads its keys in CWInput.Update and its mouse in ClientMoveController.Update; player one's
+    /// buttons and turns are put in at those two places, so everything after them (movement, aiming,
     /// prediction, the network) runs exactly as it does for keys. While player one is set to the
-    /// keyboard and mouse and has them, nothing here does anything.
+    /// keyboard and mouse and nobody has a keyboard of their own, nothing here does anything.
     /// </summary>
     internal static class MainPad
     {
@@ -20,13 +21,15 @@ namespace CW.Bots.Split
         private static int _frame = -1;
         private static PlayerInput _now;
         private static BotAgent.ToggleKey _aimKey;
-        private const int NextWeapon = 131072;
 
         /// <summary>The bots' own clients fill an input buffer through the same method; they are left alone.</summary>
         internal static bool BotReading;
 
         /// <summary>The game runs with player one on its keyboard and mouse, as it always did.</summary>
-        internal static bool Stock { get { return _broken || (Controls.Device(1) == Controls.KeyboardMouse && Controls.KeyboardPlayer == 1); } }
+        internal static bool Stock
+        {
+            get { return _broken || (Controls.Device(1) == Controls.KeyboardMouse && Controls.KeyboardPlayer == 1 && !Controls.OwnKeyboards); }
+        }
 
         private static PlayerInput Now()
         {
@@ -42,26 +45,36 @@ namespace CW.Bots.Split
         internal static bool Keys(object input)
         {
             if (BotReading || Stock || !Bind()) return true;
-            int owner = Controls.KeyboardPlayer;
-            bool keysAreMine = owner == 0 || owner == 1;
+            bool pad = Controls.IsPad(Controls.Device(1));
+            // On a gamepad with the keyboard and the mouse free, the game's own keys (and mouse buttons) work for player one as well.
+            bool keysAreMine = pad && !Controls.OwnKeyboards && Controls.MousePlayer == 0 && !Controls.KeysWithOthers(1);
             int bits = 0;
-            if (Controls.Device(1) != Controls.KeyboardMouse && Screen.lockCursor)
+            if (Screen.lockCursor)
             {
                 PlayerInput i = Now();
-                GameKeys k = GameKeys.Current;
                 // Movement and actions are the same bits the keys set. Crouch, aim and walk go through as the
                 // keys themselves would, so the game's own hold or toggle settings decide what they do.
                 bits = i.Buttons & ~Btn.Sit;
-                // The swap button is the game's own "next weapon" (what the mouse wheel sends), so it goes both ways.
-                if ((bits & Btn.Secondary) != 0) bits = (bits & ~Btn.Secondary) | NextWeapon;
                 if (i.CrouchHeld) bits |= Btn.Sit;
-                bits |= k.HoldAim ? (i.WantsAim ? Btn.Aim : 0) : _aimKey.Drive(i.WantsAim, IsAiming(), Btn.Aim, Time.time);
-                if (k.HoldWalk && i.WantsWalk) bits |= Btn.Walk;
+                if (pad)
+                {
+                    GameKeys k = GameKeys.Current;
+                    // The swap button is the game's own "next weapon" (what the mouse wheel sends), so it goes both ways.
+                    if ((bits & Btn.Secondary) != 0) bits = (bits & ~Btn.Secondary) | Controls.NextWeapon;
+                    bits |= k.HoldAim ? (i.WantsAim ? Btn.Aim : 0) : _aimKey.Drive(i.WantsAim, IsAiming(), Btn.Aim, Time.time);
+                    if (k.HoldWalk && i.WantsWalk) bits |= Btn.Walk;
+                }
+                else
+                {
+                    bits |= i.Extra;
+                    if (i.WantsAim) bits |= Btn.Aim;
+                    if (i.WantsWalk) bits |= Btn.Walk;
+                }
             }
             int update = (int)_fUpdate.GetValue(input) | bits;
             _fUpdate.SetValue(input, update);
             if (keysAreMine) return true;
-            // The keyboard belongs to another player: player one's buttons are the gamepad's alone.
+            // The game's own key reading is left out: player one's buttons are their own device's alone.
             _fLast.SetValue(input, 0);
             _fButtons.SetValue(input, update);
             return false;
@@ -71,11 +84,15 @@ namespace CW.Bots.Split
         internal static bool Look(object controller)
         {
             if (Stock || !Bind()) return true;
-            int owner = Controls.KeyboardPlayer;
-            if (Controls.Device(1) != Controls.KeyboardMouse && Screen.lockCursor)
+            int device = Controls.Device(1), owner = Controls.MousePlayer;
+            bool mouse = Controls.IsMouse(device);
+            // The game reads the mouse itself while it is player one's (or nobody's, with player one on a gamepad).
+            bool gameReads = !Controls.OwnKeyboards && (owner == 1 || (owner == 0 && Controls.IsPad(device)));
+            if (!(gameReads && mouse) && Screen.lockCursor)
             {
                 PlayerInput i = Now();
-                float sens = Convert.ToSingle(_pSens.GetValue(controller, null));
+                // A mouse's travel goes in as travel: the game's own sensitivity and aiming slowdown then apply to it.
+                float sens = mouse ? GameKeys.Current.Sens : Convert.ToSingle(_pSens.GetValue(controller, null));
                 if (sens < 0.01f) sens = 0.01f;
                 // The game turns sensitivity x 5.4 degrees per unit of mouse travel; hand it the travel for our degrees.
                 float perDegree = 1f / (sens * 5.4f);
@@ -83,7 +100,7 @@ namespace CW.Bots.Split
                 _fMx.SetValue(controller, (float)_fMx.GetValue(controller) + i.TurnX * perDegree);
                 _fMy.SetValue(controller, (float)_fMy.GetValue(controller) + up * perDegree);
             }
-            return owner == 0 || owner == 1;
+            return gameReads;
         }
 
         private static bool IsAiming()
@@ -122,9 +139,9 @@ namespace CW.Bots.Split
             catch (Exception e)
             {
                 _broken = true;
-                Plugin.Log.LogError("player one's gamepad: " + e);
+                Plugin.Log.LogError("player one's controls: " + e);
             }
-            if (_broken) Plugin.Log.LogWarning("player one's gamepad could not be wired into this build of the game; player one stays on keyboard and mouse");
+            if (_broken) Plugin.Log.LogWarning("player one's controls could not be wired into this build of the game; player one stays on keyboard and mouse");
             return !_broken;
         }
 
@@ -132,7 +149,7 @@ namespace CW.Bots.Split
         {
             if (_broken) return;
             _broken = true;
-            Plugin.Log.LogError("player one's gamepad switched off after an error: " + e);
+            Plugin.Log.LogError("player one's own controls switched off after an error: " + e);
         }
     }
 }

@@ -35,6 +35,9 @@ namespace CW.Kex.Audio
         private static string _openedName;
         private static float _nextDeviceCheck;
         private static string _lastWanted;
+        private static int _seenChange;
+        private static float _reopenAt = -1f, _reopenAgainAt = -1f;
+        private static volatile string _stopped;
 
         /// <summary>Frames Unity hands a filter per call; voices wait for a little more than this.</summary>
         internal static volatile int BlockFrames = 1024;
@@ -55,15 +58,47 @@ namespace CW.Kex.Audio
                 _lastWanted = wanted;
                 _nextDeviceCheck = 0f; // a new choice is tried at once
             }
+            float now = Time.realtimeSinceStartup;
             if (string.IsNullOrEmpty(wanted))
             {
-                if (_running) Close();
+                if (_device != IntPtr.Zero) Close();
+                _reopenAt = _reopenAgainAt = -1f;
             }
-            else if ((!_running || wanted != _openedName) && Time.realtimeSinceStartup >= _nextDeviceCheck)
+            else
             {
-                _nextDeviceCheck = Time.realtimeSinceStartup + 3f;
-                if (_running) Close();
-                Open(wanted);
+                // A change of screen mode restarts a monitor's own speakers (their sound travels in the
+                // picture cable). Windows then leaves this output open but silent, and says nothing.
+                // So after every such change the output is opened afresh: once the change has settled,
+                // and once more a little later for a monitor that takes its time.
+                if (_seenChange != DeviceWatch.Serial)
+                {
+                    _seenChange = DeviceWatch.Serial;
+                    _reopenAt = DeviceWatch.At + 1f;
+                    _reopenAgainAt = DeviceWatch.At + 4f;
+                }
+                bool again = false;
+                if (_reopenAt >= 0f && now >= _reopenAt) { _reopenAt = -1f; again = true; }
+                if (_reopenAgainAt >= 0f && now >= _reopenAgainAt) { _reopenAgainAt = -1f; again = true; }
+                string stopped = _stopped;
+                if (stopped != null)
+                {
+                    _stopped = null;
+                    Plugin.Log.LogWarning("second speaker: \"" + _openedName + "\" " + stopped + "; opening it again");
+                    again = true;
+                }
+                if (again && _device != IntPtr.Zero && wanted == _openedName)
+                {
+                    Close(true);
+                    _nextDeviceCheck = 0f;
+                }
+                if ((!_running || wanted != _openedName) && now >= _nextDeviceCheck)
+                {
+                    // Sounds already playing stay with a device that is only being opened again.
+                    bool same = wanted == _lastOpened;
+                    _nextDeviceCheck = now + (same ? 1f : 3f);
+                    if (_device != IntPtr.Zero) Close(same);
+                    Open(wanted);
+                }
             }
 
             if (_running)
@@ -139,10 +174,13 @@ namespace CW.Kex.Audio
                 }
 
                 _openedName = name;
+                bool again = name == _lastOpened;
+                _lastOpened = name;
+                _stopped = null;
                 _running = true;
                 _thread = new Thread(MixLoop) { IsBackground = true, Name = "CW Kex second speaker", Priority = System.Threading.ThreadPriority.AboveNormal };
                 _thread.Start();
-                Plugin.Log.LogInfo("second speaker: playing on \"" + name + "\" (" + sampleRate + " Hz)");
+                Plugin.Log.LogInfo(again ? "second speaker: \"" + name + "\" opened afresh" : "second speaker: playing on \"" + name + "\" (" + sampleRate + " Hz)");
             }
             catch (Exception e)
             {
@@ -151,7 +189,10 @@ namespace CW.Kex.Audio
             }
         }
 
-        private static void Close()
+        private static string _lastOpened;
+
+        /// <summary>Closes the output. <paramref name="keepSounds"/>: it is about to be opened again, and what is playing goes on there.</summary>
+        private static void Close(bool keepSounds = false)
         {
             _running = false;
             if (_wake != null) _wake.Set();
@@ -172,7 +213,7 @@ namespace CW.Kex.Audio
                 }
                 WaveOut.waveOutClose(_device);
                 _device = IntPtr.Zero;
-                Plugin.Log.LogInfo("second speaker: closed \"" + _openedName + "\"");
+                if (!keepSounds) Plugin.Log.LogInfo("second speaker: closed \"" + _openedName + "\"");
             }
             _headers = null;
             _data = null;
@@ -181,10 +222,14 @@ namespace CW.Kex.Audio
                 _wake.Close();
                 _wake = null;
             }
-            lock (Gate)
+            if (!keepSounds)
             {
-                foreach (var v in Voices) v.Ended = true;
-                Voices.Clear();
+                lock (Gate)
+                {
+                    foreach (var v in Voices) v.Ended = true;
+                    Voices.Clear();
+                }
+                _lastOpened = null;
             }
             _openedName = null;
         }
@@ -195,6 +240,7 @@ namespace CW.Kex.Audio
             var pcm = new short[BufferFrames * OutChannels];
             int hdrSize = Marshal.SizeOf(typeof(WaveOut.WaveHdr));
             int flagsOffset = Marshal.OffsetOf(typeof(WaveOut.WaveHdr), "dwFlags").ToInt32();
+            var health = new WaveOut.Health(AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100, BufferFrames);
             try
             {
                 while (_running)
@@ -213,11 +259,18 @@ namespace CW.Kex.Audio
                             pcm[s] = (short)(x * 32767f);
                         }
                         Marshal.Copy(pcm, 0, _data[i], pcm.Length);
-                        WaveOut.waveOutWrite(_device, _headers[i], (uint)hdrSize);
+                        int rc = WaveOut.waveOutWrite(_device, _headers[i], (uint)hdrSize);
                         _queued[i] = true;
                         wrote = true;
+                        health.Wrote(rc);
                     }
                     if (!wrote && _wake != null) _wake.WaitOne(20);
+                    string wrong = health.Check(wrote);
+                    if (wrong != null)
+                    {
+                        _stopped = wrong;
+                        _running = false;
+                    }
                 }
             }
             catch (Exception e)

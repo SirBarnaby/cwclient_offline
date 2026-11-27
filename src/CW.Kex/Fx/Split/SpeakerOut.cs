@@ -112,6 +112,7 @@ namespace CW.Kex.Fx.Split
             var pcm = new short[BufferFrames * Channels];
             int hdrSize = Marshal.SizeOf(typeof(WaveOut.WaveHdr));
             int flagsOffset = Marshal.OffsetOf(typeof(WaveOut.WaveHdr), "dwFlags").ToInt32();
+            var health = new WaveOut.Health(Rate, BufferFrames);
             try
             {
                 while (_running)
@@ -122,11 +123,19 @@ namespace CW.Kex.Fx.Split
                         if (_queued[i] && (Marshal.ReadInt32(_headers[i], flagsOffset) & WaveOut.WHDR_DONE) == 0) continue;
                         Fill(pcm);
                         Marshal.Copy(pcm, 0, _data[i], pcm.Length);
-                        WaveOut.waveOutWrite(_device, _headers[i], (uint)hdrSize);
+                        int rc = WaveOut.waveOutWrite(_device, _headers[i], (uint)hdrSize);
                         _queued[i] = true;
                         wrote = true;
+                        health.Wrote(rc);
                     }
                     if (!wrote) _wake.WaitOne(20);
+                    string wrong = health.Check(wrote);
+                    if (wrong != null)
+                    {
+                        // The owner sees it is no longer running and opens the device again.
+                        _running = false;
+                        Plugin.Log.LogWarning("player speaker \"" + Name + "\" " + wrong + "; it will be opened again");
+                    }
                 }
             }
             catch (Exception e)

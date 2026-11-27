@@ -125,6 +125,72 @@ namespace CW.Bots.Tests
         }
     }
 
+    public class KeyLookTests
+    {
+        [Fact]
+        public void ATapTurnsGentlyAndAHeldKeyReachesFullSpeed()
+        {
+            Assert.InRange(PadMath.KeyTurnRamp(0f), 0.3f, 0.4f);
+            Assert.Equal(1f, PadMath.KeyTurnRamp(0.45f), 3);
+            Assert.Equal(1f, PadMath.KeyTurnRamp(5f), 3);
+            float before = 0f;
+            for (float t = 0f; t <= 1f; t += 0.05f)
+            {
+                float now = PadMath.KeyTurnRamp(t);
+                Assert.True(now >= before, "never slows down while held");
+                before = now;
+            }
+        }
+    }
+
+    public class RawKeyMapTests
+    {
+        // Unity's KeyCode numbers.
+        private const int W = 119, Y = 121, Alpha2 = 50, Space = 32, Keypad0 = 256, Keypad8 = 264, KeypadEnter = 271, Return = 13,
+            UpArrow = 273, LeftArrow = 276, RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306, F1 = 282;
+
+        [Fact]
+        public void LettersDigitsAndFunctionKeys()
+        {
+            Assert.Equal(W, RawKeyMap.ToKeyCode(0x57, 0x11, false));
+            Assert.Equal(Y, RawKeyMap.ToKeyCode(0x59, 0x15, false));
+            Assert.Equal(Alpha2, RawKeyMap.ToKeyCode(0x32, 0x03, false));
+            Assert.Equal(Space, RawKeyMap.ToKeyCode(0x20, 0x39, false));
+            Assert.Equal(F1, RawKeyMap.ToKeyCode(0x70, 0x3B, false));
+        }
+
+        [Fact]
+        public void TheNumberPadIsToldFromTheArrowsWhateverNumLockSays()
+        {
+            // Num Lock on: the number pad sends its own keys.
+            Assert.Equal(Keypad8, RawKeyMap.ToKeyCode(0x68, 0x48, false));
+            Assert.Equal(Keypad0, RawKeyMap.ToKeyCode(0x60, 0x52, false));
+            // Num Lock off: it sends the arrows' keys without the "extended" mark; the arrow block has the mark.
+            Assert.Equal(Keypad8, RawKeyMap.ToKeyCode(0x26, 0x48, false));
+            Assert.Equal(UpArrow, RawKeyMap.ToKeyCode(0x26, 0x48, true));
+            Assert.Equal(Keypad0 + 4, RawKeyMap.ToKeyCode(0x25, 0x4B, false));
+            Assert.Equal(LeftArrow, RawKeyMap.ToKeyCode(0x25, 0x4B, true));
+            Assert.Equal(KeypadEnter, RawKeyMap.ToKeyCode(0x0D, 0x1C, true));
+            Assert.Equal(Return, RawKeyMap.ToKeyCode(0x0D, 0x1C, false));
+        }
+
+        [Fact]
+        public void LeftAndRightShiftAndControlAreToldApart()
+        {
+            Assert.Equal(LeftShift, RawKeyMap.ToKeyCode(0x10, 0x2A, false));
+            Assert.Equal(RightShift, RawKeyMap.ToKeyCode(0x10, 0x36, false));
+            Assert.Equal(LeftControl, RawKeyMap.ToKeyCode(0x11, 0x1D, false));
+            Assert.Equal(RightControl, RawKeyMap.ToKeyCode(0x11, 0x1D, true));
+        }
+
+        [Fact]
+        public void UnknownKeysAreNoKey()
+        {
+            Assert.Equal(0, RawKeyMap.ToKeyCode(0xFF, 0, false));
+            Assert.Equal(0, RawKeyMap.ToKeyCode(0x5B, 0x5B, true)); // the Windows key
+        }
+    }
+
     public class WeatherSensesTests
     {
         [Fact]

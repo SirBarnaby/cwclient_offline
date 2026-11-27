@@ -26,7 +26,7 @@ namespace CW.Bots.Split
         private static bool _bound;
         private static MethodInfo _taken, _left, _hud;
         private static PropertyInfo _piNick;
-        private static readonly float[] Numbers = new float[12];
+        private static readonly float[] Numbers = new float[13];
         private static readonly string[] Texts = new string[5];
         private static readonly object[] HudArgs = new object[4];
 
@@ -90,6 +90,7 @@ namespace CW.Bots.Split
             Numbers[9] = Controls.Device(s.Number);
             Numbers[10] = Controls.KeyboardPlayer;
             Numbers[11] = SplitScreen.Views;
+            Numbers[12] = Controls.OwnKeyboards ? 1f : 0f;
             Texts[0] = s.Agent != null && s.Agent.Brain != null ? s.Agent.Brain.Name : string.Empty;
             Texts[1] = s.Weapon ?? string.Empty;
             Texts[2] = s.KillText ?? string.Empty;

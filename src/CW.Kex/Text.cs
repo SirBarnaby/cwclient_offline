@@ -212,10 +212,123 @@ namespace CW.Kex
         internal static string ControlsPlayer => T("Player", "Игрок");
         internal static string PlayerName(int player) { return T("Player ", "Игрок ") + player; }
         internal static string ControlsDevice => T("Plays with", "Играет на");
+        /// <summary>In the order of CW.Bots' device numbers, 0 to 10.</summary>
         internal static string[] DeviceNames => Ru
-            ? new[] { "Клавиатура и мышь", "Геймпад 1", "Геймпад 2", "Геймпад 3", "Геймпад 4" }
-            : new[] { "Keyboard and mouse", "Gamepad 1", "Gamepad 2", "Gamepad 3", "Gamepad 4" };
+            ? new[] { "Клавиатура и мышь", "Геймпад 1", "Геймпад 2", "Геймпад 3", "Геймпад 4", "WASD + YGHJ", "Стрелки + Num",
+                      "Клавиатура и мышь 2", "Клавиатура и мышь 3", "Клавиатура и мышь 4", "Только мышь" }
+            : new[] { "Keyboard and mouse", "Gamepad 1", "Gamepad 2", "Gamepad 3", "Gamepad 4", "WASD + YGHJ", "Arrows + numpad",
+                      "Keyboard and mouse 2", "Keyboard and mouse 3", "Keyboard and mouse 4", "Mouse alone" };
         internal static string ControlsMouseSpeed => T("Mouse turn speed", "Скорость поворота мыши");
+        internal static string ControlsKeySpeed => T("Key turn speed", "Скорость поворота клавишами");
+
+        /// <summary>
+        /// The keys of a set on a shared keyboard, from CW.Bots' "Up=W;Down=S;..." text, short enough
+        /// for three lines.
+        /// </summary>
+        internal static string KeySetHelp(string keys, bool numpad)
+        {
+            var k = new System.Collections.Generic.Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+            foreach (string part in (keys ?? string.Empty).Split(';'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq > 0) k[part.Substring(0, eq).Trim()] = ShortKey(part.Substring(eq + 1).Trim());
+            }
+            string text = T("Walk: ", "Ходьба: ") + Key(k, "Up") + " " + Key(k, "Left") + " " + Key(k, "Down") + " " + Key(k, "Right")
+                + T(". Look: ", ". Взгляд: ") + Key(k, "LookUp") + " " + Key(k, "LookLeft") + " " + Key(k, "LookDown") + " " + Key(k, "LookRight")
+                + T(". Fire ", ". Огонь ") + Key(k, "Fire") + T(", aim ", ", прицел ") + Key(k, "Aim") + T(", jump ", ", прыжок ") + Key(k, "Jump")
+                + T(", crouch ", ", присесть ") + Key(k, "Sit") + T(", reload ", ", перезарядка ") + Key(k, "Reload") + T(", knife ", ", нож ") + Key(k, "Knife")
+                + T(", grenade ", ", граната ") + Key(k, "Grenade") + T(", swap weapon ", ", смена оружия ") + Key(k, "Swap")
+                + T(", use ", ", действие ") + Key(k, "Interaction") + T(", fire mode ", ", режим огня ") + Key(k, "Burst") + ".";
+            return numpad ? text + T(" Num Lock on.", " Num Lock включён.") : text;
+        }
+
+        private static string Key(System.Collections.Generic.Dictionary<string, string> keys, string name)
+        {
+            string v;
+            return keys.TryGetValue(name, out v) && v.Length > 0 ? v : "-";
+        }
+
+        private static string ShortKey(string unityName)
+        {
+            if (string.Equals(unityName, "None", System.StringComparison.OrdinalIgnoreCase)) return string.Empty;
+            switch (unityName)
+            {
+                case "KeypadEnter": return "NumEnter";
+                case "KeypadPlus": return "Num+";
+                case "KeypadMinus": return "Num-";
+                case "KeypadPeriod": return "Num.";
+                case "KeypadMultiply": return "Num*";
+                case "KeypadDivide": return "Num/";
+                case "LeftShift": return "LShift";
+                case "RightShift": return "RShift";
+                case "LeftControl": return "LCtrl";
+                case "RightControl": return "RCtrl";
+                case "LeftAlt": return "LAlt";
+                case "RightAlt": return "RAlt";
+            }
+            if (unityName.StartsWith("Keypad")) return "Num" + unityName.Substring(6);
+            if (unityName.StartsWith("Alpha")) return unityName.Substring(5);
+            if (unityName.EndsWith("Arrow")) return unityName.Substring(0, unityName.Length - 5);
+            return unityName;
+        }
+
+        internal static string KeySetNote => T(
+            "Each key can be changed in BepInEx\\config\\com.cw.bots.cfg (KeysLeft, KeysRight). Many keyboards miss a key when four or more are held at once.",
+            "Каждую клавишу можно изменить в BepInEx\\config\\com.cw.bots.cfg (KeysLeft, KeysRight). Многие клавиатуры пропускают нажатия, когда зажато четыре клавиши и больше.");
+
+        internal static string KeyClash(int player)
+        {
+            return T("Player " + player + " on Keyboard and mouse walks with W A S D too. Give them Mouse alone, Arrows + numpad or a gamepad.",
+                     "Игрок " + player + " на клавиатуре и мыши тоже ходит на W A S D. Дайте ему Только мышь, Стрелки + Num или геймпад.");
+        }
+
+        internal static string MouseAloneHelp => T(
+            "Move the mouse to look. Left button fires, right button aims, hold the wheel button to walk forward, wheel up reloads, wheel down swaps weapon, the side buttons jump and crouch.",
+            "Мышь - взгляд. Левая кнопка - огонь, правая - прицел, зажатое колесо - идти вперёд, колесо вверх - перезарядка, вниз - смена оружия, боковые кнопки - прыжок и присесть.");
+
+        internal static string ThreeOnOne => T(
+            "One keyboard and one mouse seat three: WASD + YGHJ, Arrows + numpad, and Mouse alone.",
+            "Одна клавиатура и одна мышь - это три места: WASD + YGHJ, Стрелки + Num и Только мышь.");
+
+        internal static string SharedKeyboardHint => T(
+            "Without gamepads: two players share a keyboard with WASD + YGHJ and Arrows + numpad (keys to walk, keys to look), a third takes Mouse alone. With more keyboards and mice plugged in, pick Keyboard and mouse 2 to 4.",
+            "Без геймпадов: два игрока делят клавиатуру (WASD + YGHJ и Стрелки + Num - ходьба и взгляд на клавишах), третий берёт Только мышь. Если подключено несколько клавиатур и мышей, выберите Клавиатура и мышь 2-4.");
+
+        /// <summary>CW.Bots' "2;1;1100;1000": keyboards and mice told apart so far, and which were used just now.</summary>
+        internal static string OwnDevices(string seen)
+        {
+            string[] parts = (seen ?? string.Empty).Split(';');
+            string boards = parts.Length > 0 && parts[0].Length > 0 ? parts[0] : "0", mice = parts.Length > 1 ? parts[1] : "0";
+            return T("Keyboards seen: " + boards + ", mice: " + mice, "Клавиатур: " + boards + ", мышей: " + mice) + Lit(parts, 2) + Lit(parts, 3);
+        }
+
+        /// <summary>" [2]" while keyboard or mouse 2 is being used, so players can see which one is theirs.</summary>
+        private static string Lit(string[] parts, int index)
+        {
+            if (parts.Length <= index) return string.Empty;
+            string s = string.Empty;
+            for (int i = 0; i < parts[index].Length; i++)
+                if (parts[index][i] == '1') s += (index == 2 ? T(" key", " клав") : T(" mouse", " мышь")) + (i + 1);
+            return s.Length == 0 ? string.Empty : " (" + T("now:", "сейчас:") + s + ")";
+        }
+
+        internal static string Renumber => T("Renumber", "Заново");
+
+        internal static string OwnDevicesHelp => T(
+            "Windows tells the keyboards and mice apart; they are numbered as they are first used: the first keyboard typed on is keyboard 1, the first mouse clicked is mouse 1, then 2, and so on. Plain \"Keyboard and mouse\" is number 1. Renumber starts the count again.",
+            "Windows различает клавиатуры и мыши; они нумеруются по первому использованию: первая клавиатура, на которой нажали клавишу, - клавиатура 1, первая мышь, которой щёлкнули, - мышь 1, затем 2 и так далее. Просто \"Клавиатура и мышь\" - номер 1. Заново - начать счёт сначала.");
+
+        internal static string OwnDevicesNote => T(
+            "Each player's keys are the ones on the game's CONTROLS tab, set on their own tab of the main menu. Esc, Tab and the chat keys work from every keyboard.",
+            "Клавиши каждого игрока задаются на вкладке УПРАВЛЕНИЕ, на его вкладке главного меню. Esc, Tab и клавиши чата работают с любой клавиатуры.");
+
+        internal static string MouseTaken => T("Another player has the mouse", "Мышь у другого игрока");
+        internal static string UseOwnDevice(int number, bool mouseOnly)
+        {
+            return mouseOnly
+                ? T("Click mouse " + number, "Щёлкните мышью " + number)
+                : T("Press a key on keyboard " + number + " or click mouse " + number, "Нажмите клавишу на клавиатуре " + number + " или щёлкните мышью " + number);
+        }
         internal static string ControlsButtons => T("Buttons", "Кнопки");
         internal static string[] PadLayouts => Ru
             ? new[] { "Обычная", "Прыжок на бампере", "Для левши" }

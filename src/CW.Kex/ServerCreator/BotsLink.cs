@@ -162,6 +162,18 @@ namespace CW.Kex.ServerCreator
             catch (Exception) { return fallback; }
         }
 
+        /// <summary>A text CW.Bots answers by name, such as a set of keys.</summary>
+        internal static string AskText(string name, string fallback, params object[] args)
+        {
+            try
+            {
+                Type api = Api;
+                var method = api == null ? null : AccessTools.Method(api, name);
+                return (method == null ? null : method.Invoke(null, args) as string) ?? fallback;
+            }
+            catch (Exception) { return fallback; }
+        }
+
         internal static void Console(string line)
         {
             try

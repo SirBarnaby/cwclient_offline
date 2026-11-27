@@ -51,7 +51,14 @@ namespace CW.Kex.Players
             if (!connected)
             {
                 gui.color = Color.white;
-                string what = n[9] < 0.5f ? Text.KeyboardTaken : Text.ConnectDevice(t[4]);
+                // n[9] is CW.Bots' device number; n[12] says the keyboards and mice are being told apart.
+                int device = Mathf.RoundToInt(n[9]);
+                bool own = n.Length > 12 && n[12] > 0.5f;
+                string what;
+                if (device >= 1 && device <= 4) what = Text.ConnectDevice(t[4]);
+                else if (device >= 7 && device <= 9) what = Text.UseOwnDevice(device - 5, false);
+                else if (own) what = Text.UseOwnDevice(1, device == 10);
+                else what = device == 10 ? Text.MouseTaken : Text.KeyboardTaken;
                 gui.TextLabel(new Rect(0f, h * 0.42f, w, 40f), what, 20, "#FFFFFF_Micra", TextAnchor.MiddleCenter);
                 gui.TextLabel(new Rect(0f, h * 0.42f + 44f, w, 30f), name, 16, "#62AEEA", TextAnchor.MiddleCenter);
                 return;

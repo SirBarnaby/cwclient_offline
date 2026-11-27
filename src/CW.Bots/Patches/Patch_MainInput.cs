@@ -47,6 +47,32 @@ namespace CW.Bots.Patches
     }
 
     /// <summary>
+    /// The game's menu shortcuts (chat on Y and T) ask MainGUI.GetKeyDown, three comparisons on the
+    /// current key event. A key that belongs to a player on a set of keys answers "not pressed"
+    /// during play, so looking up with Y does not open the chat.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class Patch_TakenKeys
+    {
+        private static bool _failed;
+
+        private static MethodBase TargetMethod()
+        {
+            Type t = AccessTools.TypeByName("MainGUI");
+            return t == null ? null : AccessTools.Method(t, "GetKeyDown", new[] { typeof(UnityEngine.KeyCode) });
+        }
+
+        private static bool Prepare() { return TargetMethod() != null; }
+
+        private static void Postfix(UnityEngine.KeyCode code, ref bool __result)
+        {
+            if (!__result || _failed) return;
+            try { if (Split.Controls.KeyTaken(code)) __result = false; }
+            catch (Exception) { _failed = true; }
+        }
+    }
+
+    /// <summary>
     /// A bot's own client fills its input buffer through the same CWInput.Update (the result is
     /// never used: the bot is driven on the server). Marked, so player one's gamepad is not read for it.
     /// BotNetPlayer.Update is a single call to PlayerInput.Update.

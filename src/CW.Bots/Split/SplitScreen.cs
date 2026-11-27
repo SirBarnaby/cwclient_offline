@@ -263,7 +263,8 @@ namespace CW.Bots.Split
             Bag = weapon.Bag;
             Weapon = weapon.Name;
 
-            bool onPad = Controls.Device(Number) != Controls.KeyboardMouse;
+            // Aim slowdown is for sticks and keys; a mouse aims well enough by itself.
+            bool onPad = !Controls.IsMouse(Controls.Device(Number));
             if (onPad && Time.time >= _nextAssist)
             {
                 _nextAssist = Time.time + 0.1f;
@@ -439,6 +440,8 @@ namespace CW.Bots.Split
 
         private void Update()
         {
+            try { RawDevices.Tick(Controls.NumberedInSettings); }
+            catch (Exception e) { RawDevices.Failed(e); }
             try { SplitScreen.Tick(); }
             catch (Exception e) { SplitScreen.Failed("seats", e); }
         }
@@ -456,6 +459,10 @@ namespace CW.Bots.Split
             catch (Exception e) { SplitScreen.Failed("HUD", e); }
         }
 
-        private void OnDestroy() { SplitScreen.Shutdown(); }
+        private void OnDestroy()
+        {
+            RawDevices.Shutdown();
+            SplitScreen.Shutdown();
+        }
     }
 }

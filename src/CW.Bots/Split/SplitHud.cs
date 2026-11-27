@@ -42,7 +42,7 @@ namespace CW.Bots.Split
 
             if (!s.Connected)
             {
-                Label(new Rect(r.x, r.y + r.height * 0.4f, r.width, 2f * line), "Player " + s.Number + ": " + (Controls.Device(s.Number) == Controls.KeyboardMouse ? "another player has the keyboard and mouse" : "connect " + Controls.DeviceName(s.Number)), _big, TextAnchor.MiddleCenter, Color.white);
+                Label(new Rect(r.x, r.y + r.height * 0.4f, r.width, 2f * line), "Player " + s.Number + ": " + Controls.Waiting(s.Number), _big, TextAnchor.MiddleCenter, Color.white);
                 Label(new Rect(r.x, r.y + r.height * 0.4f + 2f * line, r.width, line), "The bot keeps this soldier still until you do.", _text, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
                 return;
             }

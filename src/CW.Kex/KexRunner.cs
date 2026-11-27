@@ -22,6 +22,12 @@ namespace CW.Kex
         private void LateUpdate()
         {
             if (Mute && AudioListener.volume != 0f) AudioListener.volume = 0f;
+            try { Fx.Weather.WeatherDirector.LateTick(); }
+            catch (System.Exception e)
+            {
+                if (!_gunRainFailed) Plugin.Log.LogError("rain on the gun failed: " + e);
+                _gunRainFailed = true;
+            }
             try { Fx.Dx11.ShaderPack.Fog(); }
             catch (System.Exception e)
             {
@@ -31,7 +37,7 @@ namespace CW.Kex
             }
         }
 
-        private static bool _fogFailed;
+        private static bool _fogFailed, _gunRainFailed;
 
         /// <summary>
         /// The chores, in order. Each runs on its own: one that fails is reported (once per kind of
@@ -48,6 +54,7 @@ namespace CW.Kex
             Players.PlayerTabs.Tick,
             Players.PlayerStore.Tick,
             GunGame.GunGameServer.Tick,
+            Audio.DeviceWatch.Tick,
             Audio.SecondSpeaker.Tick,
             Audio.SecondSpeakerPreview.Tick,
             Effects.EffectsLink.Tick,
@@ -55,12 +62,19 @@ namespace CW.Kex
             GunGame.SwapCarry.Tick,
             SelfTest.SelfTest.Tick,
             Diagnostics.HiddenWindow.Tick,
+            Diagnostics.WindowGuard.Tick,
         };
 
         private static readonly string[] LastFailure = new string[Chores.Length];
 
         /// <summary>How many times a chore has failed since the game started (the self-test reports it).</summary>
         internal static int Failures { get; private set; }
+
+        /// <summary>Coming back to the game from another window can switch the screen mode, like a change of resolution.</summary>
+        private void OnApplicationFocus(bool focus)
+        {
+            if (focus) Audio.DeviceWatch.Note();
+        }
 
         private void Update()
         {

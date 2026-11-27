@@ -60,6 +60,48 @@ namespace CW.Kex.Audio
         [DllImport("winmm.dll")] internal static extern int waveOutReset(IntPtr hwo);
         [DllImport("winmm.dll")] internal static extern int waveOutClose(IntPtr hwo);
 
+        /// <summary>
+        /// Watches one open output from its feeding thread. Windows does not say when a device goes
+        /// away under an open output; what shows is that it stops taking sound, refuses it, or
+        /// swallows it far faster than it could play it.
+        /// </summary>
+        internal sealed class Health
+        {
+            private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+            private readonly double _perSecond;
+            private long _lastTaken, _windowStart;
+            private int _inWindow, _error;
+
+            internal Health(int rate, int bufferFrames)
+            {
+                _perSecond = (double)rate / bufferFrames;
+            }
+
+            /// <summary>After each waveOutWrite, with what it returned.</summary>
+            internal void Wrote(int result)
+            {
+                if (result != 0 && _error == 0) _error = result;
+                _inWindow++;
+            }
+
+            /// <summary>Once per turn of the feeding loop; null while all is well, else what is wrong.</summary>
+            internal string Check(bool wrote)
+            {
+                long now = _clock.ElapsedMilliseconds;
+                if (_error != 0) return "refused sound (waveOut error " + _error + ")";
+                if (wrote) _lastTaken = now;
+                else if (now - _lastTaken > 1500) return "has not taken any sound for " + (now - _lastTaken) + " ms";
+                if (now - _windowStart >= 2000)
+                {
+                    double rate = _inWindow * 1000.0 / (now - _windowStart);
+                    _windowStart = now;
+                    _inWindow = 0;
+                    if (rate > _perSecond * 3.0) return "takes sound " + (rate / _perSecond).ToString("0.0") + " times faster than it can play it";
+                }
+                return null;
+            }
+        }
+
         /// <summary>Output device names in Windows' order; the index is the waveOut device id.</summary>
         internal static List<string> DeviceNames()
         {

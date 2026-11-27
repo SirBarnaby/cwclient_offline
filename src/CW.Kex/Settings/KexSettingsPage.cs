@@ -230,6 +230,9 @@ namespace CW.Kex.Settings
         }
 
         private static int _controlsPlayer = 1;
+        // The device being dragged to, and whose: it is set when the mouse lets go, so the devices
+        // the knob passes on its way are not taken from the players who have them.
+        private static int _dragDevice = -1, _dragPlayer;
 
         /// <summary>
         /// How many play on this PC, and what each of the four plays with and hears through. CW.Bots
@@ -254,27 +257,82 @@ namespace CW.Kex.Settings
 
             string[] devices = Text.DeviceNames;
             int device = Mathf.Clamp(Mathf.RoundToInt(BotsLink.Ask("GetPlayer", p == 1 ? 0f : p - 1f, p, "Device")), 0, devices.Length - 1);
-            int newDevice = Steps(gui, Text.ControlsDevice, device, devices.Length, devices[device], 160f);
-            if (newDevice != device) BotsLink.Call("SetPlayer", p, "Device", (float)newDevice);
-            bool pad = device != 0;
+            int shown = _dragDevice >= 0 && _dragPlayer == p ? Mathf.Clamp(_dragDevice, 0, devices.Length - 1) : device;
+            int picked = Steps(gui, Text.ControlsDevice, shown, devices.Length, devices[shown], 180f);
+            if (picked != shown)
+            {
+                _dragDevice = picked;
+                _dragPlayer = p;
+            }
+            if (_dragDevice >= 0 && !Input.GetMouseButton(0))
+            {
+                if (_dragPlayer == p && _dragDevice != device) BotsLink.Call("SetPlayer", p, "Device", (float)_dragDevice);
+                _dragDevice = -1;
+            }
+            // CW.Bots' device numbers: gamepads, the two sets of keys on a shared keyboard, the mouse alone.
+            bool pad = device >= 1 && device <= 4, keys = device == 5 || device == 6, mouseAlone = device == 10;
+            // While some player has a keyboard and mouse of their own, CW.Bots tells them all apart.
+            string seen = BotsLink.Get("InputDevices", string.Empty);
+            bool own = !pad && !keys && seen.Length > 0;
 
             float look = BotsLink.Ask("GetPlayer", 1f, p, "LookSpeed");
-            float newLook = Mathf.Round(Slider(gui, pad ? Text.SplitStickSpeed : Text.ControlsMouseSpeed, look, 0.3f, 3f, "x" + look.ToString("0.0")) * 10f) / 10f;
+            string speed = pad ? Text.SplitStickSpeed : keys ? Text.ControlsKeySpeed : Text.ControlsMouseSpeed;
+            float newLook = Mathf.Round(Slider(gui, speed, look, 0.3f, 3f, "x" + look.ToString("0.0")) * 10f) / 10f;
             if (Mathf.Abs(newLook - look) > 0.001f) BotsLink.Call("SetPlayer", p, "LookSpeed", newLook);
             PlayerCheck(gui, Text.SplitInvertY, p, "InvertLook", true);
-            PlayerCheck(gui, Text.SplitAimAssist, p, "AimSlowdown", pad);
+            PlayerCheck(gui, Text.SplitAimAssist, p, "AimSlowdown", pad || keys);
 
-            string[] layouts = Text.PadLayouts;
-            int layout = Mathf.Clamp(Mathf.RoundToInt(BotsLink.Ask("GetPlayer", 0f, p, "PadLayout")), 0, layouts.Length - 1);
-            gui.color = new Color(1f, 1f, 1f, pad ? 1f : 0.45f);
-            int newLayout = Steps(gui, Text.ControlsButtons, layout, layouts.Length, layouts[layout], 140f);
-            gui.color = Color.white;
-            if (pad && newLayout != layout) BotsLink.Call("SetPlayer", p, "PadLayout", (float)newLayout);
+            int layout = 0;
+            if (own)
+            {
+                // In place of the gamepad's buttons: which keyboards and mice have shown up, and counting them again.
+                gui.TextField(new Rect(X, _y, 330f, 30f), Text.OwnDevices(seen), 16, Label);
+                if (gui.Button(new Vector2(X + 340f, _y - 4f), gui.server_window[14], gui.server_window[15], gui.server_window[16], Text.Renumber, 15, "#FFFFFF").Clicked)
+                    BotsLink.Call("ForgetInputDevices");
+                _y += Step;
+            }
+            else
+            {
+                string[] layouts = Text.PadLayouts;
+                layout = Mathf.Clamp(Mathf.RoundToInt(BotsLink.Ask("GetPlayer", 0f, p, "PadLayout")), 0, layouts.Length - 1);
+                gui.color = new Color(1f, 1f, 1f, pad ? 1f : 0.45f);
+                int newLayout = Steps(gui, Text.ControlsButtons, layout, layouts.Length, layouts[layout], 140f);
+                gui.color = Color.white;
+                if (pad && newLayout != layout) BotsLink.Call("SetPlayer", p, "PadLayout", (float)newLayout);
+            }
             // Players two to four can each have a speaker of their own; player one has the PC's.
             if (p > 1) DeviceRow(gui, p - 1, Text.PlayerSpeaker);
-            if (pad) Note(gui, Text.PadLayoutHelp(layout), 3);
 
-            Note(gui, Text.PlayersNote(BotsLink.Get("KeyboardPlayer", 1), BotsLink.Get("Gamepads", "0000")), 3);
+            if (pad)
+            {
+                Note(gui, Text.PadLayoutHelp(layout), 3);
+                Note(gui, Text.PlayersNote(BotsLink.Get("KeyboardPlayer", 1), BotsLink.Get("Gamepads", "0000")), 3);
+            }
+            else if (keys)
+            {
+                string set = string.Empty;
+                try { set = BotsLink.AskText("KeySet", string.Empty, device); }
+                catch (Exception) { /* an older CW.Bots: the help shows dashes */ }
+                Note(gui, Text.KeySetHelp(set, device == 6), 4);
+                // The game's own keys walk on W A S D as well.
+                int keyboard = BotsLink.Get("KeyboardPlayer", 0);
+                Note(gui, device == 5 && keyboard >= 1 && keyboard != p && seen.Length == 0 ? Text.KeyClash(keyboard) : Text.KeySetNote, 2);
+            }
+            else if (own)
+            {
+                Note(gui, Text.OwnDevicesHelp, 4);
+                Note(gui, Text.OwnDevicesNote, 2);
+            }
+            else if (mouseAlone)
+            {
+                Note(gui, Text.MouseAloneHelp, 3);
+                Note(gui, Text.ThreeOnOne, 2);
+            }
+            else
+            {
+                Note(gui, Text.PlayersNote(BotsLink.Get("KeyboardPlayer", 1), BotsLink.Get("Gamepads", "0000")), 3);
+                Note(gui, Text.SharedKeyboardHint, 3);
+            }
         }
 
         private static void PlayerCheck(MainGUI gui, string text, int player, string name, bool matters)

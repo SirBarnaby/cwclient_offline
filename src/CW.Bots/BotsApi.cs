@@ -136,9 +136,10 @@ namespace CW.Bots
         }
 
         /// <summary>
-        /// One player's control setting, as a number: "Device" (0 keyboard and mouse, 1 to 4 that gamepad),
-        /// "LookSpeed" (0.3 to 3), "InvertLook", "AimSlowdown" (0 or 1), "PadLayout" (0 standard, 1 bumper
-        /// jumper, 2 left-handed sticks). Players are 1 to 4.
+        /// One player's control setting, as a number: "Device" (0 keyboard and mouse, 1 to 4 that gamepad,
+        /// 5 keys W A S D with Y G H J to look, 6 arrows with the number pad to look, 7 to 9 keyboard and
+        /// mouse number 2 to 4, 10 the mouse alone), "LookSpeed" (0.3 to 3), "InvertLook", "AimSlowdown"
+        /// (0 or 1), "PadLayout" (0 standard, 1 bumper jumper, 2 left-handed sticks). Players are 1 to 4.
         /// </summary>
         public static float GetPlayer(int player, string name)
         {
@@ -166,11 +167,16 @@ namespace CW.Bots
             switch (name)
             {
                 case "Device":
-                    int device = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.RoundToInt(value), 0, 4);
+                    int device = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.RoundToInt(value), 0, Split.Controls.LastDevice);
                     int old = Plugin.PlayerDevice[i].Value;
                     if (device == old) return;
+                    // "Keyboard and mouse" and "the mouse alone" are the same mouse: one player has it.
+                    bool mouse = Split.Controls.HasTheMouse(device);
                     for (int o = 0; o < 4; o++)
-                        if (o != i && Plugin.PlayerDevice[o].Value == device) Plugin.PlayerDevice[o].Value = old;
+                    {
+                        int theirs = Plugin.PlayerDevice[o].Value;
+                        if (o != i && (theirs == device || (mouse && Split.Controls.HasTheMouse(theirs)))) Plugin.PlayerDevice[o].Value = old;
+                    }
                     Plugin.PlayerDevice[i].Value = device;
                     break;
                 case "LookSpeed": Plugin.PlayerLook[i].Value = UnityEngine.Mathf.Clamp(value, 0.3f, 3f); break;
@@ -216,6 +222,29 @@ namespace CW.Bots
                 for (int i = 0; i < 4; i++) s[i] = Split.XPad.Read(i).Connected ? '1' : '0';
                 return new string(s);
             }
+        }
+
+        /// <summary>
+        /// Keyboards and mice told apart while some player is set to a keyboard and mouse of their own:
+        /// "2;1;1100;1000" is two keyboards and one mouse seen so far, then which keyboards and which
+        /// mice were used in the last half second. Empty while they are not being told apart.
+        /// </summary>
+        public static string InputDevices
+        {
+            get
+            {
+                if (!Split.RawDevices.Running) return string.Empty;
+                return Split.RawDevices.Keyboards + ";" + Split.RawDevices.MouseCount + ";" + Split.RawDevices.Activity;
+            }
+        }
+
+        /// <summary>Forgets which keyboard and mouse is which: the next ones used are number 1 again.</summary>
+        public static void ForgetInputDevices() { Split.RawDevices.Forget(); }
+
+        /// <summary>The keys of a player on a set of keys (device 5 or 6), as "Up=W;Down=S;..." text.</summary>
+        public static string KeySet(int device)
+        {
+            return device == Split.Controls.KeysRight ? Plugin.KeysRight.Value : Plugin.KeysLeft.Value;
         }
 
         /// <summary>Apply the staged Count, Difficulty and Mixed now. Safe to call before a match is hosted.</summary>

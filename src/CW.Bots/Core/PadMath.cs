@@ -50,6 +50,15 @@ namespace CW.Bots.Core
         }
 
         /// <summary>
+        /// Looking with keys: a tap turns gently (small corrections), a key held down speeds up to the
+        /// full turn within half a second. Never below 0.35, never above 1.
+        /// </summary>
+        public static float KeyTurnRamp(float secondsHeld)
+        {
+            return 0.35f + 0.65f * MathX.Clamp01(secondsHeld / 0.45f);
+        }
+
+        /// <summary>
         /// Aim slowdown: the turn speed factor when the crosshair is <paramref name="degreesOff"/> from
         /// a target. Full speed outside the bubble, down to <paramref name="floor"/> on the target.
         /// </summary>

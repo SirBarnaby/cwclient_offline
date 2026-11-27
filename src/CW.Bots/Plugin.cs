@@ -5,11 +5,11 @@ using CW.Bots.Nav;
 using HarmonyLib;
 using UnityEngine;
 
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace CW.Bots
 {
-    [BepInPlugin(Guid, "CW Bots", "3.1.0")]
+    [BepInPlugin(Guid, "CW Bots", "3.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal const string Guid = "com.cw.bots";
@@ -38,6 +38,7 @@ namespace CW.Bots
         internal static ConfigEntry<float> ThinkBudgetMs;
         internal static ConfigEntry<bool> FastReads;
         internal static ConfigEntry<int> SplitPlayers;
+        internal static ConfigEntry<string> KeysLeft, KeysRight;
         internal static ConfigEntry<bool> SplitStacked;
         internal static ConfigEntry<float> SplitStickSpeed;
         internal static ConfigEntry<bool> SplitAimAssist;
@@ -121,7 +122,8 @@ namespace CW.Bots
             {
                 string section = "player" + (i + 1);
                 PlayerDevice[i] = Config.Bind(section, "Device", i,
-                    "What this player plays with: 0 keyboard and mouse, 1 to 4 that gamepad. Only one player can have the keyboard and mouse.");
+                    "What this player plays with: 0 keyboard and mouse, 1 to 4 that gamepad, 5 keys on a shared keyboard (W A S D to walk, Y G H J to look), "
+                    + "6 keys on a shared keyboard (arrows to walk, number pad to look), 7 to 9 a keyboard and mouse of their own (number 2 to 4), 10 the mouse alone.");
                 PlayerLook[i] = Config.Bind(section, "LookSpeed", SplitStickSpeed.Value,
                     "How fast this player's view turns (0.3 to 3). For player one on keyboard and mouse the game's own mouse sensitivity applies instead.");
                 PlayerInvert[i] = Config.Bind(section, "InvertLook", SplitInvertY.Value,
@@ -131,6 +133,10 @@ namespace CW.Bots
                 PlayerLayout[i] = Config.Bind(section, "PadLayout", 0,
                     "Gamepad buttons: 0 standard, 1 bumper jumper (jump on the left bumper), 2 left-handed sticks.");
             }
+            KeysLeft = Config.Bind("splitscreen", "KeysLeft", Split.KeyLayout.LeftDefault,
+                "The keys of a player set to 'WASD + YGHJ', as Name=Key pairs. Key names are Unity's (W, Space, LeftShift, Keypad8, UpArrow, None).");
+            KeysRight = Config.Bind("splitscreen", "KeysRight", Split.KeyLayout.RightDefault,
+                "The keys of a player set to 'Arrows + numpad', as Name=Key pairs. Num Lock should be on.");
             WeatherSenses = Config.Bind("bots", "WeatherSenses", true,
                 "In rain and storms (CW Kex weather) bots see and hear less far, like everyone else.");
             // 2.0 saved SkillCount = 14 as its default; in 3.0 the account level decides unless a number is forced.

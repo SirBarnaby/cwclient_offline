@@ -113,13 +113,27 @@ namespace CW.Kex.Fx.Weather
 
             if (Amount > 0f)
             {
+                // Drawn in LateTick, once the gun's animation has moved its parts for this frame.
                 if (_gun == null) _gun = new GunRain();
-                _gun.Draw(FxHost.Arms, cam, Amount * OpenSky * Mathf.Lerp(0.7f, 1f, _storm), _flash, dt);
+                _gunRate = Amount * OpenSky * Mathf.Lerp(0.7f, 1f, _storm);
+                _gunDt = dt;
+                _gunFrame = Time.frameCount;
             }
 
             _lens = Lens(_lens, cam);
             ExtraViews(dt);
             Sound(eye);
+        }
+
+        private static float _gunRate, _gunDt;
+        private static int _gunFrame = -1;
+
+        /// <summary>Late in every frame: the rain on the gun, placed on the gun as this frame's animation left it.</summary>
+        internal static void LateTick()
+        {
+            if (_gun == null) return;
+            if (_gunFrame == Time.frameCount && FxHost.InMatch && FxHost.View != null) _gun.Draw(FxHost.Arms, FxHost.View, _gunRate, _flash, _gunDt);
+            else _gun.Rest();
         }
 
         private static void ExtraViews(float dt)
