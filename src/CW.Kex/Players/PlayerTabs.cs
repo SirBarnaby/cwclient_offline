@@ -439,26 +439,82 @@ namespace CW.Kex.Players
             _step = Step.Mods;
             _deadline = Time.realtimeSinceStartup + 10f;
             int player = Current;
-            // The game's own handler reads the whole answer, attachment catalogue and all (the same for
-            // every player, and already in memory): two seconds of standing still. Only the player's
-            // own two parts are read here.
+            // The game asks for everything at once here: the player's weapon sets together with the
+            // whole attachment catalogue (the same for every player, and already in memory). That
+            // answer takes the server two seconds. The game also has two small requests for just the
+            // player's own parts; those are used, and the big one only if they bring nothing.
+            try
+            {
+                // Both answers are waited for: the menu draws the weapon sets as soon as they are in, and
+                // that drawing reads the weapon progress too.
+                string own = null, suits = null;
+                bool ownIn = false, suitsIn = false;
+                DatabaseEvent.SomeAction both = delegate
+                {
+                    if (!ownIn || !suitsIn || _step != Step.Mods || Current != player) return;
+                    if (!LooksLikeSuits(suits)) CutMods(request, player);
+                    else Wear(request, player, own, suits, "the short requests");
+                };
+                HtmlLayer.Request("adm.php?q=customization/player/load",
+                    delegate(string text, string url) { own = LooksLikeObject(text) ? text : null; ownIn = true; both(); },
+                    delegate(Exception e, string url) { ownIn = true; both(); }, string.Empty, string.Empty);
+                HtmlLayer.Request("adm.php?q=customization/player/load_suits",
+                    delegate(string text, string url) { suits = text; suitsIn = true; both(); },
+                    delegate(Exception e, string url) { suitsIn = true; both(); }, string.Empty, string.Empty);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("player " + player + "'s weapon sets: " + e.Message);
+                WholeMods(request);
+            }
+        }
+
+        private static bool LooksLikeObject(string text)
+        {
+            return text != null && text.TrimStart().StartsWith("{", StringComparison.Ordinal);
+        }
+
+        /// <summary>Weapon sets are an object whose names are the sets' numbers.</summary>
+        private static bool LooksLikeSuits(string text)
+        {
+            if (!LooksLikeObject(text)) return false;
+            int open = text.IndexOf('"');
+            int close = open < 0 ? -1 : text.IndexOf('"', open + 1);
+            int number;
+            return close > open + 1 && int.TryParse(text.Substring(open + 1, close - open - 1), out number)
+                   && JsonSlice.TopLevel(text, text.Substring(open + 1, close - open - 1)) != null;
+        }
+
+        /// <summary>The player's sets (and weapon progress, when given) take their place and the chosen attachments go onto the guns.</summary>
+        private static void Wear(MasteringMainLoad request, int player, string own, string suits, string how)
+        {
+            float t0 = Time.realtimeSinceStartup, t1 = t0;
+            try
+            {
+                if (own != null && LooksLikeObject(own)) Main.UserInfo.Mastering.Initialize(own);
+                MasteringSuitsInfo.Instance.Initialize(suits);
+                t1 = Time.realtimeSinceStartup;
+                // What the game does after its first profile load.
+                if (request.SuccessAction != null) request.SuccessAction();
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("player " + player + "'s attachments: " + e.Message); }
+            _timing += (_timing.Length > 0 ? ", " : string.Empty) + how + " answered after " + (t0 - _stepBegan).ToString("0.00") + " s, read "
+                       + ((t1 - t0) * 1000f).ToString("0") + " ms, onto the guns " + ((Time.realtimeSinceStartup - t1) * 1000f).ToString("0") + " ms";
+            _modsArrived = true;
+        }
+
+        /// <summary>The big answer, of which only the player's own two parts are read.</summary>
+        private static void CutMods(MasteringMainLoad request, int player)
+        {
             try
             {
                 HtmlLayer.Request("adm.php?q=customization/player/main_load",
                     delegate(string text, string url)
                     {
                         if (_step != Step.Mods || Current != player) return;
-                        string own = JsonSlice.TopLevel(text, "load"), suits = JsonSlice.TopLevel(text, "load_suits");
-                        if (suits == null || !suits.StartsWith("{", StringComparison.Ordinal)) { WholeMods(request); return; }
-                        try
-                        {
-                            if (own != null && own.StartsWith("{", StringComparison.Ordinal)) Main.UserInfo.Mastering.Initialize(own);
-                            MasteringSuitsInfo.Instance.Initialize(suits);
-                            // What the game does after its first profile load: the chosen attachments go onto the guns.
-                            if (request.SuccessAction != null) request.SuccessAction();
-                        }
-                        catch (Exception e) { Plugin.Log.LogWarning("player " + player + "'s attachments: " + e.Message); }
-                        _modsArrived = true;
+                        string suits = JsonSlice.TopLevel(text, "load_suits");
+                        if (!LooksLikeSuits(suits)) { WholeMods(request); return; }
+                        Wear(request, player, JsonSlice.TopLevel(text, "load"), suits, "the big request");
                     },
                     delegate(Exception e, string url) { if (_step == Step.Mods && Current == player) WholeMods(request); },
                     string.Empty, string.Empty);
