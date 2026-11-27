@@ -8,7 +8,7 @@ SubShader {
 
  // 0: one step of the eye getting used to the light. _MainTex is the whole frame averaged down to
  // one pixel at half brightness, _KexPrev the exposure so far. Both hold half the exposure
- // (0.45 to 0.8). Getting used to the dark is slow, to the light quick. The game's pictures are
+ // (0.45 to 0.65). Getting used to the dark is slow, to the light quick. The game's pictures are
  // made for a screen that ends at white, so daylight sits at about 1 and is never dimmed far.
  Pass {
 Program "vp" { @VS9 }
@@ -22,8 +22,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
 {
     float3 p = _MainTex.Sample(s0, float2(0.5, 0.5)).rgb;
     float lum = max(0.02, dot(p, float3(0.3, 0.59, 0.11)) * 2);
-    float target = clamp(0.42 / lum, 0.9, 1.6);
-    float prev = clamp(_KexPrev.Sample(s1, float2(0.5, 0.5)).x * 2, 0.9, 1.6);
+    float target = clamp(0.4 / lum, 0.9, 1.3);
+    float prev = clamp(_KexPrev.Sample(s1, float2(0.5, 0.5)).x * 2, 0.9, 1.3);
     float e = lerp(prev, target, target > prev ? 0.12 : 0.4) * 0.5;
     return float4(e, e, e, 1);
 }
@@ -38,8 +38,8 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 {
     float3 p = tex2D(_MainTex, float2(0.5, 0.5)).rgb;
     float lum = max(0.02, dot(p, float3(0.3, 0.59, 0.11)) * 2);
-    float target = clamp(0.42 / lum, 0.9, 1.6);
-    float prev = clamp(tex2D(_KexPrev, float2(0.5, 0.5)).x * 2, 0.9, 1.6);
+    float target = clamp(0.4 / lum, 0.9, 1.3);
+    float prev = clamp(tex2D(_KexPrev, float2(0.5, 0.5)).x * 2, 0.9, 1.3);
     float e = lerp(prev, target, target > prev ? 0.12 : 0.4) * 0.5;
     return float4(e, e, e, 1);
 }

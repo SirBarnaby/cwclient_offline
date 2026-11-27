@@ -485,7 +485,7 @@ namespace CW.Kex.Fx.Hdr
 
             Color p = _probe.GetPixel(0, 0);
             float luminance = Mathf.Max(0.02f, (p.r * 0.3f + p.g * 0.59f + p.b * 0.11f) * 2f);
-            float target = Mathf.Clamp(0.42f / luminance, 0.9f, 1.6f);
+            float target = Mathf.Clamp(0.4f / luminance, 0.9f, 1.3f);
             float rate = target > _exposure ? 0.12f : 0.4f;
             _exposure = Mathf.Lerp(_exposure, target, rate);
         }
