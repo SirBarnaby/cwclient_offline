@@ -46,7 +46,7 @@ namespace CW.Kex.Players
         private static readonly UserInfo[] Profiles = new UserInfo[5];
         private static readonly Dictionary<int, Suit>[] Suits = new Dictionary<int, Suit>[5];
         private static readonly UserBinds[] Binds = new UserBinds[5];
-        private static bool _forgotten;
+        private static bool _forgotten = true;
         private static float _began, _stepBegan;
         private static string _timing;
         private static Login _owner;
@@ -177,6 +177,7 @@ namespace CW.Kex.Players
             }
 
             Profiles[Current] = info;
+            _forgotten = false;
             Suits[Current] = MasteringSuitsInfo.Instance.Suits;
             Binds[Current] = info.settings != null ? info.settings.binds : null;
 
@@ -222,6 +223,10 @@ namespace CW.Kex.Players
             UserSettings shared = old != null ? old.settings : null;
             UserInfo next = Profiles[player];
             Main.AuthData.sharedSecret = Sessions[player].Secret;
+            // The game's sign-in writes the new account's number onto whichever profile is open at
+            // the time: the kept profile gets its own back.
+            next.userID = Sessions[player].User;
+            next.HashID = Sessions[player].Hash;
             if (shared != null)
             {
                 if (Binds[player] != null) shared.binds = Binds[player];
@@ -242,6 +247,7 @@ namespace CW.Kex.Players
         /// <summary>The profiles kept for quick switching are dropped (the server's copies have moved on).</summary>
         private static void Forget()
         {
+            _forgotten = true;
             for (int i = 0; i < Profiles.Length; i++)
             {
                 Profiles[i] = null;
@@ -260,9 +266,8 @@ namespace CW.Kex.Players
                 switch (_step)
                 {
                     case Step.Idle:
-                        bool inMatch = Main.IsGameLoaded;
-                        if (inMatch && !_forgotten) Forget();
-                        _forgotten = inMatch;
+                        // Only once a profile is kept: that happens in the menu, and before the menu is up the game cannot say whether a match is loaded.
+                        if (!_forgotten && Main.IsGameLoaded) Forget();
                         Keep();
                         break;
                     case Step.Saving:
