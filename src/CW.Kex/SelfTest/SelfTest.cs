@@ -275,6 +275,7 @@ namespace CW.Kex.SelfTest
             yield return Shot("05-in-match");
             Line(TerrainState());
             Line(CameraEffects());
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-kexfxprobe") >= 0) yield return EffectProbe();
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
@@ -385,6 +386,43 @@ namespace CW.Kex.SelfTest
                     + d.treeInstances.Length + " trees, material " + (t.materialTemplate == null ? "built-in" : t.materialTemplate.shader.name);
             }
             catch (Exception e) { return "terrain: " + e.GetType().Name; }
+        }
+
+        /// <summary>
+        /// -kexfxprobe: a picture with each whole-screen effect of the player's camera switched off in
+        /// turn, and the shaders each one draws with, to find the one behind a fault in the picture.
+        /// </summary>
+        private static IEnumerator EffectProbe()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) yield break;
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            foreach (MonoBehaviour m in cam.GetComponents<MonoBehaviour>())
+            {
+                if (m == null || !m.enabled) continue;
+                Type t = m.GetType();
+                if (t.GetMethod("OnRenderImage", all) == null || t.Namespace != null && t.Namespace.StartsWith("CW.Kex")) continue;
+                var b = new StringBuilder("  " + t.Name + " draws with:");
+                for (Type k = t; k != null && k != typeof(MonoBehaviour); k = k.BaseType)
+                    foreach (System.Reflection.FieldInfo f in k.GetFields(all | System.Reflection.BindingFlags.DeclaredOnly))
+                    {
+                        Shader sh = null;
+                        try
+                        {
+                            object v = f.GetValue(m);
+                            if (v is Material && (Material)v != null) sh = ((Material)v).shader;
+                            else if (v is Shader) sh = (Shader)v;
+                        }
+                        catch (Exception) { }
+                        if (sh != null) b.Append(" \"" + sh.name + "\"" + (Fx.Dx11.ShaderPack.IsOurs(sh) ? " (pack)" : " (game)"));
+                    }
+                Line(b.ToString());
+                m.enabled = false;
+                yield return Wait(0.6f);
+                yield return Shot("fx-off-" + t.Name);
+                m.enabled = true;
+            }
+            yield return Wait(0.3f);
         }
 
         /// <summary>The whole-screen effects on the player's camera, in the order they run; "(off)" marks a disabled one.</summary>

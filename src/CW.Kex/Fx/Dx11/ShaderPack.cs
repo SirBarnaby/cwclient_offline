@@ -247,6 +247,9 @@ namespace CW.Kex.Fx.Dx11
 
         // ---------------------------------------------------------------- the swap
 
+        /// <summary>For the self-test: the shader is one the pack made.</summary>
+        internal static bool IsOurs(Shader s) { return s != null && Ours.Contains(s.GetInstanceID()); }
+
         /// <summary>For the self-test: how many materials draw with the pack's build of the named shader, and how many with the game's own.</summary>
         internal static void InUse(string name, out int pack, out int game)
         {
