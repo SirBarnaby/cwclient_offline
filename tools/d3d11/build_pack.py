@@ -23,6 +23,11 @@ from sm3hlsl import Header, Program, Emitter, Interp, Unsupported, encode_dxbc
 
 HLSLC = os.environ.get('HLSLC', '/root/d3d11/tool/hlslc')
 
+# Shaders the pack builds from their Direct3D 9 programs although the game ships Direct3D 11 ones.
+# The bullet smoke trail's fade runs below zero; Direct3D 9 cuts a vs_2_0 colour off at 0 and the
+# game's Direct3D 11 program does not, which drew black streaks on an HDR picture.
+FORCE = {'Custom/TracerSmoke'}
+
 
 class Sub:
     def __init__(self, api, header, profile, body):
@@ -194,7 +199,7 @@ def inline_fallbacks(name, texts, done, chain=()):
     return text
 
 
-def convert(text, sha, work, jobs, report):
+def convert(text, sha, work, jobs, report, force=False):
     """Returns a function that, once the jobs are compiled, gives the Direct3D 11 shader text."""
     blocks = parse_blocks(text)
     by_pass = {}
@@ -203,7 +208,7 @@ def convert(text, sha, work, jobs, report):
     plans = []  # (block, [(header lines, profile, dxbc path)] or None to keep native)
     fog_off = {}  # start of the first program block of each pass whose fog the programs do themselves
     for ps, group in sorted(by_pass.items()):
-        need = any(b.of('d3d9') and not b.of('d3d11') for b in group)
+        need = any(b.of('d3d9') and (force or not b.of('d3d11')) for b in group)
         if not need:
             for b in group:
                 plans.append((b, None))
@@ -300,7 +305,7 @@ def main():
     index_path = os.path.join(os.path.dirname(src_dir.rstrip('/')), 'index.json')
     bundles = json.load(open(index_path)) if os.path.exists(index_path) else {}
     os.makedirs(out_dir, exist_ok=True)
-    jobs, report, finishers, natives = {}, [], {}, []
+    jobs, report, finishers, natives, forced = {}, [], {}, [], set()
 
     def row(text, file, sha):
         name = re.match(r'Shader "([^"]*)"', text).group(1)
@@ -315,11 +320,14 @@ def main():
         if 'SubProgram "d3d9 ' not in text:
             continue
         blocks = parse_blocks(text)
-        if not any(b.of('d3d9') and not b.of('d3d11') for b in blocks):
+        force = re.match(r'Shader "([^"]*)"', text).group(1) in FORCE
+        if not force and not any(b.of('d3d9') and not b.of('d3d11') for b in blocks):
             if any(b.of('d3d11') for b in blocks):
                 natives.append(row(text, '-', sha))
             continue
-        finishers[sha] = (text, convert(text, sha, work, jobs, report))
+        if force:
+            forced.add(sha)
+        finishers[sha] = (text, convert(text, sha, work, jobs, report, force))
     compiled, errors = compile_jobs(jobs, work)
     rows = list(natives)
     total_missing = 0
@@ -328,7 +336,7 @@ def main():
         new_text, missing = finish(compiled)
         total_missing += missing
         made[sha] = (re.match(r'Shader "([^"]*)"', text).group(1), new_text)
-        rows.append(row(text, sha + '.shader', sha))
+        rows.append(row(text, ('!' if sha in forced else '') + sha + '.shader', sha))
 
     # What a fallback or dependency name stands for: the pack's build of that shader (the one in
     # most bundles when there are several), else the game's own build when that has Direct3D 11
@@ -369,8 +377,9 @@ def main():
     for name, (sha, text) in sorted(extra.items()):
         open(os.path.join(out_dir, sha + '.shader'), 'w', encoding='latin1', newline='\n').write(inline_fallbacks(name, texts, done))
         rows.append('\t'.join([name, '+' + sha + '.shader', '0', '0', '0', '']))
-    rows = [r + '\t' + '|'.join(needs.get(r.split('\t')[1].split('.')[0], [])) for r in rows]
-    # name, file ("-": the game's own build of it already has Direct3D 11 programs; "+file": the
+    rows = [r + '\t' + '|'.join(needs.get(r.split('\t')[1].lstrip('!+').split('.')[0], [])) for r in rows]
+    # name, file ("-": the game's own build of it already has Direct3D 11 programs; "!file": use the
+    # pack's build although the game's own has Direct3D 11 programs; "+file": the
     # game's own Direct3D 11 build, shipped only so that a pack shader's dependency can find it),
     # has a fallback, bundles it is in, passes, property names, dependencies ("|" between names).
     # CW Kex reads this to pick the right build of a shader.

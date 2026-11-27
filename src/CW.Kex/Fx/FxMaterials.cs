@@ -60,10 +60,13 @@ namespace CW.Kex.Fx
         /// <summary>
         /// One of CW Kex's own Direct3D 11 shaders (compiled programs, shipped next to the shader pack),
         /// or null: another renderer, the file is not there, or the engine does not take it.
+        /// <paramref name="direct3D9Too"/>: the file has Direct3D 9 programs as well and may be used there.
         /// </summary>
-        internal static Material Direct3D11(string file)
+        internal static Material Direct3D11(string file, bool direct3D9Too = false)
         {
-            if (!Dx11.ShaderPack.OnDirect3D11) return null;
+            string version = SystemInfo.graphicsDeviceVersion;
+            bool nine = direct3D9Too && version != null && version.StartsWith("Direct3D 9", System.StringComparison.Ordinal);
+            if (!Dx11.ShaderPack.OnDirect3D11 && !nine) return null;
             try
             {
                 string dir = System.IO.Path.Combine(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(FxMaterials).Assembly.Location), "CWKex"), "d3d11");
@@ -75,11 +78,11 @@ namespace CW.Kex.Fx
                 m.hideFlags = HideFlags.HideAndDontSave;
                 if (m.shader != null && m.shader.isSupported) return m;
                 Object.Destroy(m);
-                Plugin.Log.LogWarning("Direct3D 11: the engine does not accept " + file);
+                Plugin.Log.LogWarning("the engine does not accept " + file);
             }
             catch (System.Exception e)
             {
-                Plugin.Log.LogWarning("Direct3D 11: " + file + " could not be loaded: " + e.Message);
+                Plugin.Log.LogWarning(file + " could not be loaded: " + e.Message);
             }
             return null;
         }

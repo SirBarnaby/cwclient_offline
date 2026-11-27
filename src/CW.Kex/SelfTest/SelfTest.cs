@@ -248,6 +248,8 @@ namespace CW.Kex.SelfTest
             Line(GuiProbe.Describe());
             Line("renderer: " + SystemInfo.graphicsDeviceVersion + " on " + SystemInfo.graphicsDeviceName + ", " + Screen.width + "x" + Screen.height);
             int errorsAtLoad = Diagnostics.GameLogMirror.Count;
+            // The bots are held until the half minute of play: they shot the player before the gun checks.
+            BotsLink.Console("botstop");
             yield return Wait(2f);
             ContinueFromLoading();
 
@@ -264,12 +266,14 @@ namespace CW.Kex.SelfTest
                 Finish();
                 yield break;
             }
+            BotsLink.Console("botstop");
             Check("loading card closed after READY", LoadingCardGone());
             if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
             Line(Hud());
             Line(GuiProbe.Describe());
             yield return Shot("05-in-match");
+            Line(TerrainState());
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
@@ -301,6 +305,7 @@ namespace CW.Kex.SelfTest
 
             // 6. Movement and bots over half a minute.
             Step("play 30 s");
+            BotsLink.Console("botstart");
             Line("source movement " + (Movement.SourceMovement.Enabled ? "on" : "off") + ", view roll " + (Movement.ViewRoll.Enabled ? "on" : "off"));
             Diagnostics.FrameClock.Begin();
             yield return Wait(30f);
@@ -358,6 +363,20 @@ namespace CW.Kex.SelfTest
         /// (rain, lens drops, wet map, drops on the gun), debris, the reverb and split-screen.
         /// The bots are held meanwhile so the player lives to see it.
         /// </summary>
+        /// <summary>What the map's terrain asks of the shaders: more than four ground layers need a second shader.</summary>
+        private static string TerrainState()
+        {
+            try
+            {
+                Terrain t = Terrain.activeTerrain;
+                if (t == null || t.terrainData == null) return "terrain: none";
+                TerrainData d = t.terrainData;
+                return "terrain: " + d.splatPrototypes.Length + " ground layers, " + d.treePrototypes.Length + " tree kinds, "
+                    + d.treeInstances.Length + " trees, material " + (t.materialTemplate == null ? "built-in" : t.materialTemplate.shader.name);
+            }
+            catch (Exception e) { return "terrain: " + e.GetType().Name; }
+        }
+
         private static IEnumerator EffectsTour()
         {
             Step("effects tour");

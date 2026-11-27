@@ -492,6 +492,13 @@ class Emitter:
             test = {'Greater': '>', 'GEqual': '>=', 'Less': '<', 'LEqual': '<=', 'Equal': '==', 'NotEqual': '!='}.get(func)
             if test:
                 self.lines.append('  if (!(oc0.w %s %s)) discard;' % (test, ref))
+        if p.is_vs and not p.sm3:
+            # Direct3D 9 keeps the two colours of a vs_2_0 program between 0 and 1 on their way to the
+            # pixel program; Direct3D 11 does not. Without this a fade that runs below zero (the
+            # bullet smoke trail) draws black on an HDR picture.
+            for f in ('d0', 'd1'):
+                if f in p.writes:
+                    self.lines.append('  o.%s = saturate(o.%s);' % (f, f))
         fog = self.interp.fog
         if fog is not None and p.is_vs:
             self.lines.append('  o.kfog = o.pos.z;')

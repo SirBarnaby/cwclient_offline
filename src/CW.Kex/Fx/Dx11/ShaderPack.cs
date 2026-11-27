@@ -22,7 +22,7 @@ namespace CW.Kex.Fx.Dx11
         private sealed class Variant
         {
             internal string Name, File;
-            internal bool HasFallback;
+            internal bool HasFallback, Forced;
             internal int Bundles;
             internal string[] Props;
             internal string[] Needs;
@@ -110,6 +110,11 @@ namespace CW.Kex.Fx.Dx11
                     v.File = v.File.Substring(1);
                     Helpers[v.Name] = v;
                     continue;
+                }
+                if (v.File.StartsWith("!", StringComparison.Ordinal))
+                {
+                    v.File = v.File.Substring(1);
+                    v.Forced = true;
                 }
                 Dictionary<string, List<Variant>> into = v.File == "-" ? Native : Pack;
                 List<Variant> list;
@@ -262,6 +267,8 @@ namespace CW.Kex.Fx.Dx11
 
         private static Variant Choose(Shader original, List<Variant> pack)
         {
+            // The pack's build is wanted even though the game's own runs on Direct3D 11.
+            foreach (Variant v in pack) if (v.Forced) return v;
             List<Variant> native;
             Native.TryGetValue(original.name, out native);
             bool supported = original.isSupported;

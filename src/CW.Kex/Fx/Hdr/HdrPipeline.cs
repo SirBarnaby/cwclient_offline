@@ -150,9 +150,13 @@ namespace CW.Kex.Fx.Hdr
             _probe.hideFlags = HideFlags.HideAndDontSave;
             _camera = GetComponent<Camera>();
             // Test switch on the command line: -kexcam=off keeps the exposure read-back, to compare.
-            bool off = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-kexcam=off") >= 0;
-            _cam = off ? null : FxMaterials.Direct3D11("kex-cam.shader");
-            if (!_saidCard && Dx11.ShaderPack.OnDirect3D11)
+            // -kexcam=on uses it on Direct3D 9 as well: the file has programs for it, but until a test
+            // run has shown them working there, Direct3D 9 keeps the read-back it always had.
+            string[] args = System.Environment.GetCommandLineArgs();
+            bool off = System.Array.IndexOf(args, "-kexcam=off") >= 0;
+            bool nine = System.Array.IndexOf(args, "-kexcam=on") >= 0;
+            _cam = off ? null : FxMaterials.Direct3D11("kex-cam.shader", nine);
+            if (!_saidCard && (Dx11.ShaderPack.OnDirect3D11 || nine))
             {
                 _saidCard = true;
                 Plugin.Log.LogInfo(_cam != null ? "HDR: exposure is worked out on the graphics card (no read-back)" : "HDR: kex-cam.shader is not usable, exposure is read back from the frame");
