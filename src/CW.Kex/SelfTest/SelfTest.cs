@@ -853,6 +853,13 @@ namespace CW.Kex.SelfTest
             return false;
         }
 
+        private static string Plain(string name)
+        {
+            var b = new StringBuilder();
+            foreach (char c in name.ToLowerInvariant()) if (char.IsLetterOrDigit(c)) b.Append(c);
+            return b.ToString();
+        }
+
         private static int DeathmatchMap()
         {
             var maps = Globals.I.maps;
@@ -860,6 +867,15 @@ namespace CW.Kex.SelfTest
             for (int i = 0; i < maps.Length; i++)
                 if (OfflineMaps.Playable(maps[i].Name)) playable.Add(maps[i].Name);
             Line("maps that load offline: " + (playable.Count == 0 ? "none" : string.Join(", ", playable.ToArray())));
+            // -kexmap=<name> on the command line asks for one map (letters and digits only: "oldsawmill2").
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                if (!a.StartsWith("-kexmap=", StringComparison.OrdinalIgnoreCase)) continue;
+                string asked = Plain(a.Substring(8));
+                for (int i = 0; i < maps.Length; i++)
+                    if (Plain(maps[i].Name) == asked && OfflineMaps.Playable(maps[i].Name) && HasDeathmatch(maps[i])) return i;
+                Line("map \"" + asked + "\" asked for on the command line is not one that loads offline with deathmatch; taking the usual one");
+            }
             // An open-air map first, so the weather has a sky to fall from.
             string[] outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange_dm" };
             foreach (string want in outdoors)
