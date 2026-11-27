@@ -4,7 +4,9 @@
 # <root>\queue for request files (<name>.run.txt) and runs each one through hidden-run.ps1, which
 # plays the game's self-test on a private desktop: nothing appears on screen. Results land in
 # <root>\run13-logs\<name>. Close the window, or put a file called stop.txt in the queue folder,
-# to end it. It also ends by itself after -IdleHours without a request.
+# to end it. It puts "CW Kex test runs.cmd" into the Startup folder of this Windows account, so it
+# is there again after a restart and later test runs need nobody at the PC. To undo that, delete
+# that file from the Startup folder (Win+R, shell:startup).
 #
 # A request file holds up to two lines:
 #   args=-force-d3d11 -kexmute        arguments for the game; only -force-d3d9, -force-d3d11 and
@@ -18,7 +20,8 @@ param(
     [string]$Root = 'C:\Users\barna\ReverseEngineering\cw-build',
     [string]$Game = 'C:\Users\barna\ReverseEngineering\cwclient',
     [string]$Runner,                 # hidden-run.ps1; default <root>\run10\tools\hidden-run.ps1
-    [int]$IdleHours = 12,
+    [int]$IdleHours = 0,             # end after this many hours without a request; 0 = never
+    [switch]$NoAutoStart,            # do not put the starter into the Startup folder
     [int]$PollSeconds = 5
 )
 
@@ -49,6 +52,19 @@ function GameRunning {
     return @(Get-Process -Name 'CWClient', 'CW.Server' -ErrorAction SilentlyContinue).Count -gt 0
 }
 
+if (-not $NoAutoStart) {
+    $starter = Join-Path $PSScriptRoot 'Start CW Kex test runs.cmd'
+    $auto = Join-Path ([Environment]::GetFolderPath('Startup')) 'CW Kex test runs.cmd'
+    $want = "@echo off`r`nrem Starts the CW Kex test runner when you sign in. Delete this file to stop that.`r`ncall `"" + $starter + "`"`r`n"
+    try {
+        if ((Test-Path $starter) -and (-not (Test-Path $auto) -or [IO.File]::ReadAllText($auto) -ne $want)) {
+            [IO.File]::WriteAllText($auto, $want, [Text.Encoding]::ASCII)
+            Say ('starts with Windows from now on: ' + $auto)
+        }
+    }
+    catch { Say ('could not set the start with Windows: ' + $_.Exception.Message) }
+}
+
 $visibleLeft = 1
 $idleSince = Get-Date
 $waitSaid = $null
@@ -58,7 +74,7 @@ while ($true) {
     if (Test-Path (Join-Path $queue 'stop.txt')) { Say 'stop.txt found; ended'; break }
     $req = Get-ChildItem -Path $queue -Filter '*.run.txt' -File | Sort-Object Name | Select-Object -First 1
     if (-not $req) {
-        if (((Get-Date) - $idleSince).TotalHours -ge $IdleHours) { Say 'no request for a long time; ended'; break }
+        if ($IdleHours -gt 0 -and ((Get-Date) - $idleSince).TotalHours -ge $IdleHours) { Say 'no request for a long time; ended'; break }
         Start-Sleep $PollSeconds
         continue
     }
