@@ -8,10 +8,9 @@ using UnityEngine;
 namespace CW.Kex.Settings
 {
     /// <summary>
-    /// The way into the CW Kex settings page from the game's own Settings window: a CW KEX button
-    /// on the GAME tab (under its check boxes) and on the VIDEO &amp; AUDIO tab (beside the volume
-    /// sliders). Before the page existed, a few switches sat in those two spots; they are still
-    /// here and come back if the page cannot be drawn.
+    /// The way into the CW Kex settings from the game's own Settings window: a CW KEX tab in the
+    /// game's tab strip, after its own tabs. Before the page existed, a few switches sat on the
+    /// GAME and VIDEO &amp; AUDIO tabs; they are still here and come back if the page cannot be drawn.
     /// </summary>
     [HarmonyPatch(typeof(SettingsGUI), "InterfaceGUI")]
     internal static class SettingsRows
@@ -27,7 +26,8 @@ namespace CW.Kex.Settings
         [HarmonyPostfix]
         private static void Postfix(SettingsGUI __instance)
         {
-            if (KexSettingsPage.Open || (__instance.settingsState != SettingsState.GAME && __instance.settingsState != SettingsState.VIDEO_AUDIO))
+            bool rows = __instance.settingsState == SettingsState.GAME || __instance.settingsState == SettingsState.VIDEO_AUDIO;
+            if (KexSettingsPage.Open || (KexSettingsPage.Broken && !rows))
             {
                 _speakerDrop = false;
                 return;
@@ -46,8 +46,8 @@ namespace CW.Kex.Settings
                 bool game = __instance.settingsState == SettingsState.GAME;
                 if (!KexSettingsPage.Broken)
                 {
-                    Vector2 at = game ? new Vector2(110f, 418f) : new Vector2(485f, 440f);
-                    if (gui.Button(at, gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1], Text.KexSettingsButton, 15, "#adb0af").Clicked)
+                    // The game's tabs stand at 23, 112, 201, 290 (network) and 379 (bonuses); ours is the next one.
+                    if (gui.Button(new Vector2(468f, 23f), gui.server_window[14], gui.server_window[15], gui.server_window[16], Text.KexSettingsButton, 15, "#FFFFFF").Clicked)
                         KexSettingsPage.Open = true;
                 }
                 else if (game) DrawGameTab(gui);

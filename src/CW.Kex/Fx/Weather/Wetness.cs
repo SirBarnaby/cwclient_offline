@@ -41,17 +41,26 @@ namespace CW.Kex.Fx.Weather
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            Color mist = Color.Lerp(new Color(0.52f, 0.56f, 0.6f), new Color(0.3f, 0.33f, 0.38f), storm);
-            mist = Color.Lerp(mist, Color.white, flash * 0.6f);
+            Color mist = Overcast.Mist(storm, flash);
             float baseDensity = _fog && _fogMode != FogMode.Linear ? _fogDensity : 0f;
             RenderSettings.fogColor = Color.Lerp(_fog ? _fogColor : mist, mist, amount);
-            RenderSettings.fogDensity = Mathf.Max(baseDensity, Mathf.Lerp(baseDensity, Mathf.Lerp(0.011f, 0.019f, storm), amount));
+            RenderSettings.fogDensity = Mathf.Max(baseDensity, Mathf.Lerp(baseDensity, Mathf.Lerp(0.013f, 0.024f, storm), amount));
 
             float dim = Mathf.Lerp(1f, Mathf.Lerp(0.78f, 0.55f, storm), amount);
             Color cool = Color.Lerp(Color.white, new Color(0.86f, 0.92f, 1f), amount);
             RenderSettings.ambientLight = _ambient * dim * cool + new Color(0.5f, 0.55f, 0.65f) * flash;
             SceneLights.WeatherScale = Mathf.Lerp(1f, Mathf.Lerp(0.65f, 0.4f, storm), amount);
             SceneLights.WeatherTint = cool;
+            // Under cloud the light comes from the whole sky: shadows go soft, and nearly away in a storm.
+            SceneLights.WeatherShadow = Mathf.Lerp(1f, Mathf.Lerp(0.5f, 0.28f, storm), amount);
+            if (RenderSettings.skybox != _sky)
+            {
+                // The map changed its sky after we looked (it does so once the match is set up): take the new one.
+                if (_sky != null && _skyHasTint) _sky.SetColor("_Tint", _skyTint);
+                _sky = RenderSettings.skybox;
+                _skyHasTint = _sky != null && _sky.HasProperty("_Tint");
+                if (_skyHasTint) _skyTint = _sky.GetColor("_Tint");
+            }
             if (_sky != null && _skyHasTint) _sky.SetColor("_Tint", _skyTint * Mathf.Lerp(1f, Mathf.Lerp(0.62f, 0.4f, storm), amount) + new Color(0.3f, 0.3f, 0.35f, 0f) * flash);
 
             if (!surfaces) amount = 0f;
@@ -128,6 +137,7 @@ namespace CW.Kex.Fx.Weather
             _saved = false;
             SceneLights.WeatherScale = 1f;
             SceneLights.WeatherTint = Color.white;
+            SceneLights.WeatherShadow = 1f;
             // Fog and ambient light belong to the scene they were read from; in another scene they are not ours to set.
             if (Application.loadedLevel == _level)
             {

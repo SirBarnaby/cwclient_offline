@@ -310,6 +310,31 @@ namespace CW.Kex.Fx.Audio
         }
 
         /// <summary>
+        /// How much louder than Steam Audio hands it over the room's answer is played, for a ring of
+        /// <paramref name="seconds"/>. Measured against the real library: its reverb comes out at a
+        /// fiftieth of the sound's energy for a small room (0.3 s) and a fifth for a hall (2.4 s),
+        /// which under gunfire and footsteps is not heard at all. This brings a closed room's answer
+        /// to a quarter of the sound's energy, and a hall's to a half: clearly there, still behind
+        /// the sound that made it.
+        /// </summary>
+        internal static float MakeUp(float seconds)
+        {
+            float s = RoomAcoustics.Clamp(seconds, 0.1f, MaxSeconds);
+            float handedOver = 0.066f * (float)Math.Pow(s, 1.4);
+            float wanted = 0.25f + 0.25f * RoomAcoustics.Clamp((s - 0.4f) / 1.6f, 0f, 1f);
+            return RoomAcoustics.Clamp((float)Math.Sqrt(wanted / handedOver), 1f, 6f);
+        }
+
+        /// <summary>Loud sound plus a loud room can pass full scale: the last fifth of the range is bent over so nothing clips hard.</summary>
+        private static float Limit(float x)
+        {
+            float a = x < 0f ? -x : x;
+            if (a <= 0.8f) return x;
+            a = 0.8f + (a - 0.8f) / (1f + (a - 0.8f) * 5f);
+            return x < 0f ? -a : a;
+        }
+
+        /// <summary>
         /// Adds the room's reverb to one block of interleaved sound, in place. <paramref name="send"/>
         /// is how much of the sound goes into the room, <paramref name="wet"/> how loud the room
         /// answers. A block of another length than the one it was built for is left untouched.
@@ -323,6 +348,7 @@ namespace CW.Kex.Fx.Audio
                 _low += (_targetLow - _low) * 0.2f;
                 _mid += (_targetMid - _mid) * 0.2f;
                 _high += (_targetHigh - _high) * 0.2f;
+                wet *= MakeUp(_mid);
                 var p = new Phonon.ReflectionEffectParams
                 {
                     type = Phonon.ReflectionParametric,
@@ -355,12 +381,12 @@ namespace CW.Kex.Fx.Audio
                 Marshal.Copy(_outLeft, _scratch, 0, _frameSize);
                 if (channels == 1)
                 {
-                    for (int i = 0; i < _frameSize; i++) data[i] += _scratch[i] * wet;
+                    for (int i = 0; i < _frameSize; i++) data[i] = Limit(data[i] + _scratch[i] * wet);
                     return;
                 }
-                for (int i = 0; i < _frameSize; i++) data[i * channels] += _scratch[i] * wet;
+                for (int i = 0; i < _frameSize; i++) data[i * channels] = Limit(data[i * channels] + _scratch[i] * wet);
                 Marshal.Copy(_outRight, _scratch, 0, _frameSize);
-                for (int i = 0; i < _frameSize; i++) data[i * channels + 1] += _scratch[i] * wet;
+                for (int i = 0; i < _frameSize; i++) data[i * channels + 1] = Limit(data[i * channels + 1] + _scratch[i] * wet);
             }
         }
 

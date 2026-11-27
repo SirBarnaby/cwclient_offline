@@ -14,7 +14,7 @@ namespace CW.Kex.Fx
         private struct Sun
         {
             public Light Light;
-            public float Intensity;
+            public float Intensity, Shadow;
             public Color Color;
         }
 
@@ -25,6 +25,9 @@ namespace CW.Kex.Fx
         internal static float WeatherScale = 1f;
         internal static Color WeatherTint = Color.white;
         internal static float HdrScale = 1f;
+
+        /// <summary>How dark the sun's shadows stay in the weather: 1 as the map has them, less under cloud.</summary>
+        internal static float WeatherShadow = 1f;
 
         /// <summary>The strongest sun, for effects that need its direction; null on a map without one.</summary>
         internal static Light Main
@@ -46,7 +49,7 @@ namespace CW.Kex.Fx
                 _forMatch = -1;
                 return;
             }
-            bool neutral = Mathf.Approximately(WeatherScale, 1f) && Mathf.Approximately(HdrScale, 1f) && WeatherTint == Color.white;
+            bool neutral = Mathf.Approximately(WeatherScale, 1f) && Mathf.Approximately(HdrScale, 1f) && Mathf.Approximately(WeatherShadow, 1f) && WeatherTint == Color.white;
             if (neutral && !_touched) return;
 
             if (_forMatch != FxHost.MatchSerial)
@@ -55,7 +58,7 @@ namespace CW.Kex.Fx
                 Suns.Clear();
                 foreach (Light l in (Light[])Object.FindObjectsOfType(typeof(Light)))
                     if (l.type == LightType.Directional && l.enabled && (l.hideFlags & HideFlags.HideAndDontSave) == 0)
-                        Suns.Add(new Sun { Light = l, Intensity = l.intensity, Color = l.color });
+                        Suns.Add(new Sun { Light = l, Intensity = l.intensity, Shadow = l.shadowStrength, Color = l.color });
             }
             if (neutral)
             {
@@ -69,6 +72,7 @@ namespace CW.Kex.Fx
                 if (s.Light == null) continue;
                 s.Light.intensity = Mathf.Min(8f, s.Intensity * WeatherScale * HdrScale);
                 s.Light.color = s.Color * WeatherTint;
+                s.Light.shadowStrength = s.Shadow * WeatherShadow;
             }
         }
 
@@ -79,6 +83,7 @@ namespace CW.Kex.Fx
                 if (Suns[i].Light == null) continue;
                 Suns[i].Light.intensity = Suns[i].Intensity;
                 Suns[i].Light.color = Suns[i].Color;
+                Suns[i].Light.shadowStrength = Suns[i].Shadow;
             }
             _touched = false;
         }

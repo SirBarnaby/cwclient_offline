@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CW.Kex.UI;
 using HarmonyLib;
 using UnityEngine;
@@ -9,8 +10,11 @@ namespace CW.Kex.Players
     /// Four player tabs in the main menu, above the weapon-set tabs and drawn with the same art.
     /// Each tab is a whole player: their own account on the game server, so the menu under the tab
     /// (weapons, weapon tasks, armour, skills, sets, nick, the keys on the CONTROLS tab) is that
-    /// player's, bought and saved the way the game always does it. Switching a tab saves the player
-    /// being left, signs the other one in and loads their profile through the game's own requests.
+    /// player's, bought and saved the way the game always does it. The first time a tab is opened
+    /// the player is signed in and their profile loads through the game's own requests, which takes
+    /// a few seconds. The loaded profile is then kept, so every later switch is done in the same
+    /// frame: the player being left is saved in the background and the kept profile takes the
+    /// menu. A match changes what the server holds, so the kept profiles are dropped when one loads.
     /// Video and sound settings stay the PC's.
     /// </summary>
     [HarmonyPatch(typeof(MainGUI), "InterfaceGUI")]
@@ -37,6 +41,14 @@ namespace CW.Kex.Players
         private const string LocalPassword = "splitscreen";
 
         private static readonly Session[] Sessions = new Session[5];
+        // What is kept of a player whose tab was open: the loaded profile, their weapon sets (the
+        // game holds those outside the profile) and their keys.
+        private static readonly UserInfo[] Profiles = new UserInfo[5];
+        private static readonly Dictionary<int, Suit>[] Suits = new Dictionary<int, Suit>[5];
+        private static readonly UserBinds[] Binds = new UserBinds[5];
+        private static bool _forgotten;
+        private static float _began, _stepBegan;
+        private static string _timing;
         private static Login _owner;
         private static string _ownerLoginPref, _ownerPasswordPref;
         private static int _ownerSavePref;
@@ -164,24 +176,82 @@ namespace CW.Kex.Players
                 _ownerSavePref = PlayerPrefs.GetInt("SavePass");
             }
 
+            Profiles[Current] = info;
+            Suits[Current] = MasteringSuitsInfo.Instance.Suits;
+            Binds[Current] = info.settings != null ? info.settings.binds : null;
+
             _target = player;
             _saved = false;
-            _step = Step.Saving;
-            _deadline = Time.realtimeSinceStartup + 5f;
-            // The player being left is saved first, exactly as the game saves a profile.
+            _began = _stepBegan = Time.realtimeSinceStartup;
+            _timing = string.Empty;
+            // The player being left is saved exactly as the game saves a profile. The request is
+            // signed and sent here and now, so nothing has to wait for its answer.
+            int left = Current;
             try
             {
                 HtmlLayer.SendCompressed("?action=save", info.ToJSON(false),
                     delegate(string text, string url) { _saved = true; },
-                    delegate(Exception e, string url) { _saved = true; Plugin.Log.LogWarning("player " + Current + " could not be saved before the switch: " + e.Message); });
+                    delegate(Exception e, string url) { _saved = true; Plugin.Log.LogWarning("player " + left + " could not be saved on leaving the tab: " + e.Message); });
             }
             catch (Exception e)
             {
                 _saved = true;
-                Plugin.Log.LogWarning("player " + Current + " could not be saved before the switch: " + e.Message);
+                Plugin.Log.LogWarning("player " + left + " could not be saved on leaving the tab: " + e.Message);
             }
+            Mark("save sent");
+            if (Profiles[player] != null && Sessions[player].Has)
+            {
+                Swap(player);
+                return true;
+            }
+            SignIn();
             return true;
         }
+
+        private static void Mark(string what)
+        {
+            float now = Time.realtimeSinceStartup;
+            _timing += (_timing.Length > 0 ? ", " : string.Empty) + what + " " + (now - _stepBegan).ToString("0.00") + " s";
+            _stepBegan = now;
+        }
+
+        /// <summary>The player's profile is already here from an earlier visit: it takes the menu at once.</summary>
+        private static void Swap(int player)
+        {
+            UserInfo old = Main.UserInfo;
+            UserSettings shared = old != null ? old.settings : null;
+            UserInfo next = Profiles[player];
+            Main.AuthData.sharedSecret = Sessions[player].Secret;
+            if (shared != null)
+            {
+                if (Binds[player] != null) shared.binds = Binds[player];
+                next.settings = shared;
+            }
+            Main.UserInfo = next;
+            if (Suits[player] != null) MasteringSuitsInfo.Instance.Suits = Suits[player];
+            UseLogin(player);
+            if (player != 1) RestoreOwnerPrefs();
+            Current = player;
+            MainGUI menu = MainGUI.Instance;
+            if (menu != null) menu._currentSuitIndex = -1;
+            _step = Step.Idle;
+            _nextKeep = 0f;
+            Plugin.Log.LogInfo("main menu: player " + player + " (" + next.nick + "), from the kept profile in " + ((Time.realtimeSinceStartup - _began) * 1000f).ToString("0") + " ms");
+        }
+
+        /// <summary>The profiles kept for quick switching are dropped (the server's copies have moved on).</summary>
+        private static void Forget()
+        {
+            for (int i = 0; i < Profiles.Length; i++)
+            {
+                Profiles[i] = null;
+                Suits[i] = null;
+                Binds[i] = null;
+            }
+        }
+
+        /// <summary>How long the last switch took, step by step (for the self-test's report).</summary>
+        internal static string LastTiming { get { return _timing ?? string.Empty; } }
 
         internal static void Tick()
         {
@@ -189,12 +259,17 @@ namespace CW.Kex.Players
             {
                 switch (_step)
                 {
-                    case Step.Idle: Keep(); break;
+                    case Step.Idle:
+                        bool inMatch = Main.IsGameLoaded;
+                        if (inMatch && !_forgotten) Forget();
+                        _forgotten = inMatch;
+                        Keep();
+                        break;
                     case Step.Saving:
                         if (_saved || Late) SignIn();
                         break;
                     case Step.SigningIn:
-                        if (_signedIn) Arrive(Sessions[_target]);
+                        if (_signedIn) { Mark("sign-in"); Arrive(Sessions[_target]); }
                         else if (_signInFailed || Late)
                         {
                             // Player one's last session still stands when the server wants a password we do not keep.
@@ -203,7 +278,7 @@ namespace CW.Kex.Players
                         }
                         break;
                     case Step.Loading:
-                        if (Main.UserInfo != null && Main.UserInfo.ProfileLoaded) LoadMods();
+                        if (Main.UserInfo != null && Main.UserInfo.ProfileLoaded) { Mark("profile"); LoadMods(); }
                         else if (Late) Settle("profile");
                         break;
                     case Step.Mods:
@@ -374,8 +449,9 @@ namespace CW.Kex.Players
         {
             _step = Step.Idle;
             _nextKeep = 0f;
+            Mark("weapon sets");
             if (failed != null) Plugin.Log.LogWarning("player " + Current + ": the " + failed + " did not arrive");
-            else Plugin.Log.LogInfo("main menu: player " + Current + " (" + Main.UserInfo.nick + ")");
+            else Plugin.Log.LogInfo("main menu: player " + Current + " (" + Main.UserInfo.nick + "), loaded in " + (Time.realtimeSinceStartup - _began).ToString("0.0") + " s (" + _timing + ")");
             if (_keep != null && Main.UserInfo != null && !ReferenceEquals(Main.UserInfo.settings, _keep))
             {
                 Main.UserInfo.settings = _keep;

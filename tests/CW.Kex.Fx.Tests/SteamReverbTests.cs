@@ -110,6 +110,43 @@ namespace CW.Kex.Fx.Tests
         }
 
         [Fact]
+        public void The_room_answers_loud_enough_to_hear()
+        {
+            if (!LibraryHere()) return;
+            foreach (float seconds in new[] { 0.3f, 0.6f, 1.2f, 2.4f })
+            {
+                using (var r = new SteamReverb(Rate, Block))
+                {
+                    r.SetReverbTimes(seconds, seconds, seconds);
+                    var block = new float[Block * 2];
+                    for (int i = 0; i < 40; i++) { Array.Clear(block, 0, block.Length); r.Process(block, 2, 1f, 1f); }
+                    var rng = new Random(5);
+                    double dry = 0.0, wet = 0.0, peak = 0.0;
+                    int blocks = (int)(5.0 * Rate / Block);
+                    for (int b = 0; b < blocks; b++)
+                    {
+                        var input = new float[Block * 2];
+                        // Half a second of noise, then silence: a burst of fire.
+                        if (b * Block < Rate / 2)
+                            for (int i = 0; i < Block; i++) { float x = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.3f; input[i * 2] = x; input[i * 2 + 1] = x; }
+                        Array.Copy(input, block, block.Length);
+                        r.Process(block, 2, 1f, 1f);
+                        for (int i = 0; i < block.Length; i++)
+                        {
+                            double w = block[i] - input[i];
+                            dry += input[i] * input[i];
+                            wet += w * w;
+                            peak = Math.Max(peak, Math.Abs(w));
+                        }
+                    }
+                    Console.WriteLine("RT {0:F1} s: room energy / dry energy = {1:F4} ({2:F1} dB), room peak {3:F3} against dry 0.3", seconds, wet / dry, 10.0 * Math.Log10(wet / dry), peak);
+                    // Between an eighth and three quarters of the sound's own energy: plainly heard, never louder than the sound.
+                    Assert.InRange(wet / dry, 0.125, 0.75);
+                }
+            }
+        }
+
+        [Fact]
         public void A_block_of_the_wrong_length_is_left_alone()
         {
             if (!LibraryHere()) return;
@@ -154,9 +191,10 @@ namespace CW.Kex.Fx.Tests
             RoomEstimate field = Probe((x, y, z) => y < -0.05f ? 1.7f / -y : -1f);
             RoomEstimate room = Probe((x, y, z) => 4f);
             RoomEstimate yard = Probe((x, y, z) => y > 0.3f ? -1f : 6f);
-            Assert.True(RoomAcoustics.WetLevel(field) < 0.05f, "open ground: " + RoomAcoustics.WetLevel(field));
+            Assert.InRange(RoomAcoustics.WetLevel(field), 0.05f, 0.2f);
             Assert.True(RoomAcoustics.WetLevel(room) > 0.9f, "closed room: " + RoomAcoustics.WetLevel(room));
-            Assert.True(RoomAcoustics.WetLevel(yard) < 0.25f, "walled yard under the sky: " + RoomAcoustics.WetLevel(yard));
+            Assert.InRange(RoomAcoustics.WetLevel(yard), 0.25f, 0.6f);
+            Console.WriteLine("level: open ground {0:F2}, walled yard {1:F2}, closed room {2:F2}", RoomAcoustics.WetLevel(field), RoomAcoustics.WetLevel(yard), RoomAcoustics.WetLevel(room));
             Assert.Equal(0f, field.Roof);
             Assert.Equal(1f, room.Roof);
         }

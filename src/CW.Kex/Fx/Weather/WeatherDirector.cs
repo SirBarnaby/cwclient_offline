@@ -27,6 +27,16 @@ namespace CW.Kex.Fx.Weather
         private static Wetness _wet;
         private static ScreenDrops _lens;
         private static GunRain _gun;
+        private static Overcast _sky;
+        private static RainCurtains _curtains;
+        private static Bolt _bolt;
+        private static readonly RainCurtains[] ExtraCurtains = new RainCurtains[3];
+
+        /// <summary>For the self-test: what the rain on the gun found to land on, and how many beads sit on it now.</summary>
+        internal static string GunRainReport
+        {
+            get { return _gun == null ? "not raining on a gun" : _gun.LandingPoints + " landing points, " + _gun.Beads + " beads"; }
+        }
         // Split-screen: rain and lens drops of their own for the views of players two to four.
         private static readonly RoofMap[] ExtraRoof = new RoofMap[3];
         private static readonly RainField[] ExtraRain = new RainField[3];
@@ -81,7 +91,22 @@ namespace CW.Kex.Fx.Weather
                 _rain = new RainField(_roof, wanted);
                 _rainDrops = wanted;
             }
-            if (Amount > 0f) _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+            if (Amount > 0f)
+            {
+                _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+                if (_curtains == null) _curtains = new RainCurtains();
+                _curtains.Draw(cam, Amount * Mathf.Lerp(0.6f, 1f, _storm), OpenSky, _wind, _flash, dt);
+                if (_sky == null) _sky = new Overcast();
+                _sky.Update(Amount, _storm, _flash, _wind, dt);
+                _sky.Draw(cam);
+                if (_bolt != null && _flash > 0.01f)
+                {
+                    _bolt.Update(eye, _flash);
+                    _bolt.Draw(cam);
+                }
+            }
+            // The sun is behind the cloud once it has closed, and out again as it opens.
+            if (_sky != null) _sky.Sun(cam, Amount > 0.55f);
 
             if (_wet == null) _wet = new Wetness();
             _wet.Apply(Mathf.Max(Amount, _wetness), _storm, _flash, KexConfig.WetSurfaces.Value);
@@ -105,6 +130,7 @@ namespace CW.Kex.Fx.Weather
                 if (cam == null)
                 {
                     if (ExtraRain[i] != null) { ExtraRain[i].Destroy(); ExtraRain[i] = null; ExtraRoof[i] = null; }
+                    if (ExtraCurtains[i] != null) { ExtraCurtains[i].Destroy(); ExtraCurtains[i] = null; }
                     ExtraLens[i] = null;
                     continue;
                 }
@@ -115,7 +141,14 @@ namespace CW.Kex.Fx.Weather
                     ExtraRain[i] = new RainField(ExtraRoof[i], DropsFor(0));
                 }
                 ExtraRoof[i].Update(cam.transform.position, 10);
-                if (Amount > 0f) ExtraRain[i].Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+                if (Amount > 0f)
+                {
+                    ExtraRain[i].Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+                    if (ExtraCurtains[i] == null) ExtraCurtains[i] = new RainCurtains();
+                    ExtraCurtains[i].Draw(cam, Amount * Mathf.Lerp(0.6f, 1f, _storm), OpenSky, _wind, _flash, dt);
+                    if (_sky != null) _sky.Draw(cam);
+                    if (_bolt != null && _flash > 0.01f) _bolt.Draw(cam);
+                }
                 ExtraLens[i] = Lens(ExtraLens[i], cam);
             }
         }
@@ -129,7 +162,7 @@ namespace CW.Kex.Fx.Weather
 
         private static int DropsFor(int quality)
         {
-            return quality <= 0 ? 900 : (quality == 1 ? 2200 : 4200);
+            return quality <= 0 ? 1200 : (quality == 1 ? 2800 : 5200);
         }
 
         /// <summary>
@@ -180,6 +213,11 @@ namespace CW.Kex.Fx.Weather
                 float km = Random.Range(0.3f, 1.6f);
                 _thunderAt = now + km * 2.9f;          // sound takes about three seconds a kilometre
                 _thunderLoud = Mathf.Lerp(1f, 0.45f, (km - 0.3f) / 1.3f);
+                if (FxHost.View != null)
+                {
+                    if (_bolt == null) _bolt = new Bolt();
+                    _bolt.Strike(FxHost.View.transform.position, FxHost.View.transform.forward, FxHost.View.farClipPlane * 0.85f);
+                }
             }
 
             // A strike flickers: two or three pulses, not one flat flash.
@@ -293,6 +331,12 @@ namespace CW.Kex.Fx.Weather
             _lens = null;
             if (_gun != null) _gun.Destroy();
             _gun = null;
+            if (_sky != null) _sky.Destroy();
+            _sky = null;
+            if (_curtains != null) _curtains.Destroy();
+            _curtains = null;
+            if (_bolt != null) _bolt.Destroy();
+            _bolt = null;
             for (int i = 0; i < ExtraRain.Length; i++)
             {
                 if (ExtraRain[i] != null) ExtraRain[i].Destroy();
@@ -300,6 +344,8 @@ namespace CW.Kex.Fx.Weather
                 ExtraRoof[i] = null;
                 if (ExtraLens[i] != null) Object.Destroy(ExtraLens[i]);
                 ExtraLens[i] = null;
+                if (ExtraCurtains[i] != null) ExtraCurtains[i].Destroy();
+                ExtraCurtains[i] = null;
             }
             if (_rig != null) Object.Destroy(_rig);
             _rig = null;

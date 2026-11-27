@@ -6,7 +6,7 @@ namespace CW.Kex.Fx
     /// <summary>Small textures and sounds made in code, so the effects need no asset files.</summary>
     internal static class Procedural
     {
-        private static Texture2D _streak, _ring, _dot, _crown;
+        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet;
 
         /// <summary>A rain streak: thin, bright in the middle, fading to both ends.</summary>
         internal static Texture2D Streak
@@ -38,6 +38,94 @@ namespace CW.Kex.Fx
             }
         }
 
+        /// <summary>A ripple on wet ground: one broad soft ring with a fainter one inside it.</summary>
+        internal static Texture2D Ripple
+        {
+            get
+            {
+                if (_ripple != null) return _ripple;
+                return _ripple = Paint(64, 64, delegate(float u, float v)
+                {
+                    float r = Mathf.Sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f)) * 2f;
+                    float outer = Mathf.Clamp01(1f - Mathf.Abs(r - 0.72f) / 0.26f);
+                    float inner = Mathf.Clamp01(1f - Mathf.Abs(r - 0.34f) / 0.16f);
+                    return new Color(1f, 1f, 1f, outer * outer * outer + inner * inner * 0.3f);
+                });
+            }
+        }
+
+        /// <summary>A line of light: bright along the middle, soft to both sides, the same all the way along.</summary>
+        internal static Texture2D Beam
+        {
+            get
+            {
+                if (_beam != null) return _beam;
+                return _beam = Paint(16, 4, delegate(float u, float v)
+                {
+                    float across = Mathf.Clamp01(1f - Mathf.Abs(u - 0.5f) * 2f);
+                    return new Color(1f, 1f, 1f, across * across * across + Mathf.Clamp01(across * 4f - 3f));
+                });
+            }
+        }
+
+        /// <summary>A low deck of cloud seen from under it: soft light and dark patches that repeat without a seam.</summary>
+        internal static Texture2D Clouds
+        {
+            get
+            {
+                if (_clouds != null) return _clouds;
+                return _clouds = Paint(128, 128, delegate(float u, float v)
+                {
+                    float n = Tiled(u, v, 3f, 1.7f) * 0.6f + Tiled(u, v, 7f, 9.3f) * 0.28f + Tiled(u, v, 15f, 21.9f) * 0.12f;
+                    float grey = Mathf.Lerp(0.62f, 1f, Mathf.Clamp01((n - 0.25f) * 2f));
+                    return new Color(grey, grey, grey, 1f);
+                }, true);
+            }
+        }
+
+        /// <summary>Smooth noise that wraps: the four corners of the picture are blended so its edges meet.</summary>
+        private static float Tiled(float u, float v, float scale, float seed)
+        {
+            float a = Mathf.PerlinNoise(seed + u * scale, seed + v * scale);
+            float b = Mathf.PerlinNoise(seed + (u - 1f) * scale, seed + v * scale);
+            float c = Mathf.PerlinNoise(seed + (u - 1f) * scale, seed + (v - 1f) * scale);
+            float d = Mathf.PerlinNoise(seed + u * scale, seed + (v - 1f) * scale);
+            return a * (1f - u) * (1f - v) + b * u * (1f - v) + c * u * v + d * (1f - u) * v;
+        }
+
+        /// <summary>
+        /// A sheet of falling rain: many thin streaks of different lengths and strengths, wrapping
+        /// at every edge so the sheet can be laid side by side and run downwards without end.
+        /// </summary>
+        internal static Texture2D RainSheet
+        {
+            get
+            {
+                if (_sheet != null) return _sheet;
+                const int w = 256, h = 256;
+                var alpha = new float[w * h];
+                var rng = new System.Random(1913);
+                for (int s = 0; s < 150; s++)
+                {
+                    int x = rng.Next(w), y0 = rng.Next(h), length = 22 + rng.Next(70);
+                    float strength = 0.25f + 0.75f * (float)rng.NextDouble();
+                    strength *= strength;
+                    for (int i = 0; i < length; i++)
+                    {
+                        float along = Mathf.Sin((i + 0.5f) / length * Mathf.PI);
+                        int row = ((y0 + i) % h) * w;
+                        alpha[row + x] = Mathf.Max(alpha[row + x], along * strength);
+                        int side = row + (x + 1) % w;
+                        alpha[side] = Mathf.Max(alpha[side], along * strength * 0.3f);
+                    }
+                }
+                var tex = new Texture2D(w, h, TextureFormat.ARGB32, false);
+                var px = new Color[w * h];
+                for (int i = 0; i < px.Length; i++) px[i] = new Color(1f, 1f, 1f, alpha[i]);
+                return _sheet = Finish(tex, px, true);
+            }
+        }
+
         /// <summary>A soft round glow.</summary>
         internal static Texture2D Dot
         {
@@ -49,6 +137,35 @@ namespace CW.Kex.Fx
                     float r = Mathf.Sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f)) * 2f;
                     float a = Mathf.Clamp01(1f - r);
                     return new Color(1f, 1f, 1f, a * a);
+                });
+            }
+        }
+
+        /// <summary>
+        /// A bead of water sitting on a surface, lit from above: nearly clear, a dark edge at the top
+        /// where it shades itself, a bright edge at the bottom where the light comes back out, and one
+        /// small glint.
+        /// </summary>
+        internal static Texture2D Bead
+        {
+            get
+            {
+                if (_bead != null) return _bead;
+                return _bead = Paint(32, 32, delegate(float u, float v)
+                {
+                    float x = (u - 0.5f) * 2f, y = (v - 0.5f) * 2f;
+                    float r = Mathf.Sqrt(x * x + y * y);
+                    float edge = Mathf.Clamp01((1f - r) / 0.2f);
+                    float rim = Mathf.Clamp01(1f - Mathf.Abs(r - 0.78f) / 0.22f);
+                    float body = 0.2f;
+                    float shade = rim * Mathf.Clamp01(y * 1.2f + 0.15f) * 0.5f;
+                    float glow = rim * Mathf.Clamp01(-y * 1.3f) * 0.6f;
+                    float gx = x + 0.3f, gy = y - 0.34f;
+                    float glint = Mathf.Clamp01(1f - Mathf.Sqrt(gx * gx + gy * gy) / 0.32f);
+                    glint *= glint;
+                    float all = body + shade + glow + glint;
+                    float white = (body * 0.7f + shade * 0.06f + glow * 0.95f + glint) / all;
+                    return new Color(white, white, white, Mathf.Clamp01(all) * edge);
                 });
             }
         }
@@ -72,15 +189,20 @@ namespace CW.Kex.Fx
 
         private delegate Color Pixel(float u, float v);
 
-        private static Texture2D Paint(int w, int h, Pixel pixel)
+        private static Texture2D Paint(int w, int h, Pixel pixel, bool repeat = false)
         {
             var tex = new Texture2D(w, h, TextureFormat.ARGB32, false);
             var px = new Color[w * h];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                     px[y * w + x] = pixel((x + 0.5f) / w, (y + 0.5f) / h);
+            return Finish(tex, px, repeat);
+        }
+
+        private static Texture2D Finish(Texture2D tex, Color[] px, bool repeat)
+        {
             tex.SetPixels(px);
-            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.wrapMode = repeat ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
             tex.filterMode = FilterMode.Bilinear;
             tex.hideFlags = HideFlags.HideAndDontSave;
             tex.Apply(false, true);

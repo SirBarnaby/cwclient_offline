@@ -114,8 +114,8 @@ namespace CW.Kex
         internal static string KexSettingsTitle => T("CW KEX", "CW KEX");
         internal static string Back => T("BACK", "НАЗАД");
         internal static string[] KexGroups => Ru
-            ? new[] { "ПЕРЕДВИЖЕНИЕ", "ГОНКА ВООРУЖЕНИЙ", "ЗВУК", "ПОГОДА", "HDR И PHYSX", "ЭКРАН", "РАЗДЕЛЁННЫЙ ЭКРАН", "УПРАВЛЕНИЕ ИГРОКОВ" }
-            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR & PHYSX", "DISPLAY", "SPLIT-SCREEN", "PLAYER CONTROLS" };
+            ? new[] { "ДВИЖЕНИЕ", "ГОНКА", "ЗВУК", "ПОГОДА", "HDR/PHYSX", "ЭКРАН", "ИГРОКИ" }
+            : new[] { "MOVEMENT", "GUN GAME", "SOUND", "WEATHER", "HDR/PHYSX", "DISPLAY", "PLAYERS" };
         internal static string Seconds => T(" s", " с");
         internal static string Minutes => T(" min", " мин");
         internal static string Volume => T("Volume", "Громкость");
@@ -247,6 +247,20 @@ namespace CW.Kex
                 : T("Nobody has the keyboard and mouse.", "Клавиатура и мышь никому не назначены.");
             return who + " " + T("Only one player can have them. Each player's keys are the ones on the game's CONTROLS tab, set while that player's tab is open in the main menu. Gamepads connected: " + count + ".",
                                  "Они могут быть только у одного игрока. Клавиши каждого игрока задаются на вкладке УПРАВЛЕНИЕ, пока в главном меню открыта вкладка этого игрока. Подключено геймпадов: " + count + ".");
+        }
+
+        internal static string PlayerSpeaker => T("Speaker of their own", "Свой динамик");
+
+        /// <summary>Who has the keyboard and mouse, and which gamepads are plugged in ("1100" is pads one and two).</summary>
+        internal static string PlayersNote(int keyboardPlayer, string pads)
+        {
+            int count = 0;
+            foreach (char c in pads) if (c == '1') count++;
+            string who = keyboardPlayer >= 1 && keyboardPlayer <= 4
+                ? T("Player " + keyboardPlayer + " has the keyboard and mouse; only one player can.", "Клавиатура и мышь у игрока " + keyboardPlayer + "; они могут быть только у одного.")
+                : T("Nobody has the keyboard and mouse.", "Клавиатура и мышь никому не назначены.");
+            return who + " " + T("Each player's loadout and keys are set on their own tab of the main menu. Gamepads connected: " + count + ".",
+                                 "Снаряжение и клавиши каждого игрока задаются на его вкладке главного меню. Подключено геймпадов: " + count + ".");
         }
 
         /// <summary>Which gamepads are plugged in ("1100" is pads one and two).</summary>

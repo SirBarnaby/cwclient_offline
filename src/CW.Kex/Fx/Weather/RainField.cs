@@ -12,8 +12,8 @@ namespace CW.Kex.Fx.Weather
     internal sealed class RainField
     {
         private const float HalfWidth = 18f, Below = 7f, Above = 13f;
-        private const float StreakSeconds = 0.028f;
-        private const int MaxSplashes = 160;
+        private const float StreakSeconds = 0.046f;
+        private const int MaxSplashes = 320;
 
         private readonly RoofMap _roof;
         private readonly int _max;
@@ -49,13 +49,13 @@ namespace CW.Kex.Fx.Weather
             for (int i = 0; i < drops; i++)
             {
                 _pos[i] = new Vector3(Random.Range(-HalfWidth, HalfWidth), Random.Range(-Below, Above), Random.Range(-HalfWidth, HalfWidth));
-                _speed[i] = Random.Range(8.5f, 12.5f);
+                _speed[i] = Random.Range(9f, 14f);
             }
             _mesh = QuadMesh.Make(drops);
             _material = FxMaterials.WorldBlend(Procedural.Streak);
             _ringMesh = QuadMesh.Make(MaxSplashes);
             _crownMesh = QuadMesh.Make(MaxSplashes);
-            _ringMaterial = FxMaterials.WorldBlend(Procedural.Ring);
+            _ringMaterial = FxMaterials.WorldBlend(Procedural.Ripple);
             _crownMaterial = FxMaterials.WorldBlend(Procedural.Crown);
             for (int i = 0; i < MaxSplashes; i++) _splashAge[i] = 99f;
         }
@@ -80,7 +80,7 @@ namespace CW.Kex.Fx.Weather
 
             int live = Mathf.Clamp(Mathf.RoundToInt(_max * amount), 0, _max);
             byte grey = (byte)Mathf.Lerp(196f, 255f, flash);
-            float baseAlpha = Mathf.Lerp(70f, 150f, flash);
+            float baseAlpha = Mathf.Lerp(104f, 190f, flash);
             Vector3 hidden = eye + Vector3.down * 500f;
 
             for (int i = 0; i < _max; i++)
@@ -110,7 +110,7 @@ namespace CW.Kex.Fx.Weather
                     p.y = eye.y + Above + Random.Range(0f, 3f);
                     p.x = eye.x + Random.Range(-HalfWidth, HalfWidth);
                     p.z = eye.z + Random.Range(-HalfWidth, HalfWidth);
-                    _speed[i] = Random.Range(8.5f, 12.5f);
+                    _speed[i] = Random.Range(9f, 14f);
                 }
                 else if (p.y > eye.y + Above + 4f) p.y = eye.y + Above;
                 _pos[i] = p;
@@ -128,13 +128,14 @@ namespace CW.Kex.Fx.Weather
                     continue;
                 }
                 // Far drops are drawn a little wider so they do not vanish between pixels.
-                side *= (0.006f + dist * 0.0009f) / sideLen;
+                side *= (0.0052f + dist * 0.0011f) / sideLen;
                 _vertices[v] = tail - side;
                 _vertices[v + 1] = tail + side;
                 _vertices[v + 2] = p + side;
                 _vertices[v + 3] = p - side;
 
-                float fade = Mathf.Clamp01((dist - 0.35f) / 1.2f) * Mathf.Clamp01((HalfWidth - dist) / 5f + 0.25f);
+                // No two drops alike: some catch the light, most are only just there.
+                float fade = Mathf.Clamp01((dist - 0.35f) / 1.2f) * Mathf.Clamp01((HalfWidth - dist) / 5f + 0.25f) * (0.45f + 0.55f * ((i * 37) % 100) * 0.01f);
                 var c = new Color32(grey, grey, (byte)Mathf.Min(255, grey + 14), (byte)(baseAlpha * fade));
                 _colors[v] = _colors[v + 1] = _colors[v + 2] = _colors[v + 3] = c;
             }
@@ -145,7 +146,7 @@ namespace CW.Kex.Fx.Weather
             Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, cam);
 
             // Extra splashes close to the player, where they are looked at: on the ground and on low roofs.
-            _splashDebt += amount * 110f * dt;
+            _splashDebt = Mathf.Min(_splashDebt + amount * 210f * dt, 40f);
             while (_splashDebt >= 1f)
             {
                 _splashDebt -= 1f;
@@ -196,18 +197,18 @@ namespace CW.Kex.Fx.Weather
                 _splashVertices[v + 1] = p + new Vector3(r, 0f, -r);
                 _splashVertices[v + 2] = p + new Vector3(r, 0f, r);
                 _splashVertices[v + 3] = p + new Vector3(-r, 0f, r);
-                var ring = new Color32(grey, grey, grey, (byte)(120f * (1f - t)));
+                var ring = new Color32(grey, grey, grey, (byte)(78f * (1f - t) * (1f - t)));
                 _splashColors[v] = _splashColors[v + 1] = _splashColors[v + 2] = _splashColors[v + 3] = ring;
 
                 // The crown stands up, facing the camera, and is gone in the first half of the splash.
                 int c = MaxSplashes * 4 + v;
                 float ct = Mathf.Clamp01(t * 2f);
-                float w = (0.035f + 0.05f * ct) * size, h = (0.03f + 0.07f * Mathf.Sin(ct * Mathf.PI)) * size;
+                float w = (0.035f + 0.055f * ct) * size, h = (0.04f + 0.1f * Mathf.Sin(ct * Mathf.PI)) * size;
                 _splashVertices[c] = p - right * w;
                 _splashVertices[c + 1] = p + right * w;
                 _splashVertices[c + 2] = p + right * w + Vector3.up * h;
                 _splashVertices[c + 3] = p - right * w + Vector3.up * h;
-                var crown = new Color32(grey, grey, grey, (byte)(150f * (1f - ct)));
+                var crown = new Color32(grey, grey, grey, (byte)(185f * (1f - ct)));
                 _splashColors[c] = _splashColors[c + 1] = _splashColors[c + 2] = _splashColors[c + 3] = crown;
             }
             var bounds = new Bounds(eye, new Vector3(120f, 120f, 120f));

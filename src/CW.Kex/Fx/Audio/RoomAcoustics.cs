@@ -83,14 +83,15 @@ namespace CW.Kex.Fx.Audio
         }
 
         /// <summary>
-        /// How loud the room answers, 0 to 1, from how closed in the listener is. Under open sky there
-        /// is only a faint slap from nearby walls; under a roof the room takes over quickly.
+        /// How loud the room answers, 0 to 1, from how closed in the listener is. Open ground still
+        /// gives a little back (the land itself echoes a shot), walls around you under the sky give a
+        /// clear slap, and under a roof the room takes over quickly.
         /// </summary>
         internal static float WetLevel(RoomEstimate e)
         {
             float indoors = Clamp((e.Roof - 0.25f) / 0.5f, 0f, 1f);
-            float walls = Clamp((e.Enclosure - 0.3f) / 0.5f, 0f, 1f);
-            return Clamp(0.08f * walls + 0.92f * indoors * (0.4f + 0.6f * walls), 0f, 1f);
+            float walls = Clamp((e.Enclosure - 0.3f) / 0.3f, 0f, 1f);
+            return Clamp(0.12f + 0.38f * walls + 0.5f * indoors * (0.4f + 0.6f * walls), 0f, 1f);
         }
 
         internal static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }

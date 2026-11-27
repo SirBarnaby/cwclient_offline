@@ -16,6 +16,12 @@ namespace CW.Kex.Fx
         /// <summary>Texture times vertex colour, blended over the scene, depth tested: rain, splashes, glows.</summary>
         internal static Material WorldBlend(Texture tex) { return Make("Hidden/Kex/WorldBlend", "Tags { \"Queue\"=\"Transparent\" \"IgnoreProjector\"=\"True\" } Pass { Blend SrcAlpha OneMinusSrcAlpha ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
 
+        /// <summary>
+        /// A layer over the sky: drawn after the map's own sky and before everything see-through, at
+        /// the far end of the view, so the whole map stands in front of it.
+        /// </summary>
+        internal static Material Sky(Texture tex) { return Make("Hidden/Kex/Sky", "Tags { \"Queue\"=\"Transparent-400\" \"IgnoreProjector\"=\"True\" } Pass { Blend SrcAlpha OneMinusSrcAlpha ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
+
         /// <summary>The same, added to the scene: light.</summary>
         internal static Material WorldAdd(Texture tex) { return Make("Hidden/Kex/WorldAdd", "Tags { \"Queue\"=\"Transparent+10\" \"IgnoreProjector\"=\"True\" } Pass { Blend SrcAlpha One ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
 

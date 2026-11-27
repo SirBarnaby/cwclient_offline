@@ -58,7 +58,7 @@ namespace CW.Kex.Fx.Audio
             {
                 if (_statusFixed != null || _core == null) return _statusFixed;
                 return (_statusTraced ? "Steam Audio trace, " + _core.Triangles + " triangles" : "room estimate")
-                       + ", ring " + _statusRing.ToString("F2") + " s, room " + (_room.Enclosure * 100f).ToString("F0") + "%";
+                       + ", ring " + _statusRing.ToString("F2") + " s, room " + (_room.Enclosure * 100f).ToString("F0") + "%, level " + (_wetTarget * 100f).ToString("F0") + "%";
             }
             private set { _statusFixed = value; }
         }
@@ -373,7 +373,8 @@ namespace CW.Kex.Fx.Audio
             _kickNow *= 0.82f; // about a tenth of a second
             if (_wet < 0.002f) { if (_wetTarget <= 0f && _wet > 0f) { _wet = 0f; core.Reset(); } return; }
 
-            float send = 0.55f * (1f + 0.9f * _kickNow * Mathf.Clamp01(KexConfig.GunfireRing.Value));
+            // Everything heard goes into the room at full level (the room's own level is set where it comes back out); gunfire goes in harder.
+            float send = 1f + 1.2f * _kickNow * Mathf.Clamp01(KexConfig.GunfireRing.Value);
             core.Process(data, channels, send, _wet);
         }
 

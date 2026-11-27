@@ -668,9 +668,11 @@ namespace CW.Kex.SelfTest
             yield return Alive();
             Check("rain is falling (" + Fx.Weather.WeatherDirector.Amount.ToString("F2") + ", open sky " + Fx.Weather.WeatherDirector.OpenSky.ToString("F2") + ")", Fx.Weather.WeatherDirector.Amount > 0.9f);
             Line("frame rate " + (1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)).ToString("F0") + ", above the player: " + Overhead());
+            Line("rain on the gun: " + Fx.Weather.WeatherDirector.GunRainReport);
             yield return Shot("12-storm");
-            yield return Wait(14f);
+            yield return Wait(_only != null ? 5f : 14f);
             yield return Alive();
+            Line("rain on the gun: " + Fx.Weather.WeatherDirector.GunRainReport);
             yield return Shot("13-storm-wet");
 
             KexConfig.PhysXEffects.Value = 2;
