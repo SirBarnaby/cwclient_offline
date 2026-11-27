@@ -306,11 +306,20 @@ namespace CW.Kex.SelfTest
             // 6. Movement and bots over half a minute.
             Step("play 30 s");
             BotsLink.Console("botstart");
+            yield return Wait(4f); // the bots waking up is not part of what is measured
             Line("source movement " + (Movement.SourceMovement.Enabled ? "on" : "off") + ", view roll " + (Movement.ViewRoll.Enabled ? "on" : "off"));
             Diagnostics.FrameClock.Begin();
             yield return Wait(30f);
             Line("frames while playing: " + Diagnostics.FrameClock.End());
             yield return Shot("07-after-30s");
+            if (Fx.Dx11.ShaderPack.Active)
+            {
+                // The game's own Direct3D 11 smoke trail drew black streaks on an HDR picture; the pack's build replaces it.
+                int pack, game;
+                Fx.Dx11.ShaderPack.InUse("Custom/TracerSmoke", out pack, out game);
+                Line("bullet smoke trail: " + pack + " materials on the pack's shader, " + game + " on the game's own");
+                if (pack + game > 0) Check("bullet smoke trail draws with the pack's shader", game == 0);
+            }
             Line("players in match after 30 s: " + RealPlayers());
             foreach (var p in Peer.ClientGame.AllPlayers)
             {

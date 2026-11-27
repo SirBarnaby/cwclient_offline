@@ -247,6 +247,19 @@ namespace CW.Kex.Fx.Dx11
 
         // ---------------------------------------------------------------- the swap
 
+        /// <summary>For the self-test: how many materials draw with the pack's build of the named shader, and how many with the game's own.</summary>
+        internal static void InUse(string name, out int pack, out int game)
+        {
+            pack = 0;
+            game = 0;
+            foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(typeof(Material)))
+            {
+                var m = o as Material;
+                if (m == null || m.shader == null || m.shader.name != name) continue;
+                if (Ours.Contains(m.shader.GetInstanceID())) pack++; else game++;
+            }
+        }
+
         /// <summary>The Direct3D 11 shader to use in place of <paramref name="original"/>, or null to leave it.</summary>
         internal static Shader For(Shader original)
         {
