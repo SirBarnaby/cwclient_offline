@@ -465,12 +465,22 @@ class Emitter:
 
     # ---- the whole program
 
+    # The texture matrices are only kept up to date in the engine's own buffer of them on
+    # Direct3D 11 ("UnityPerDrawTexMatrices", 768 bytes, the first at byte 512). Asked for in any
+    # other buffer they hold something else, and a whole-screen effect that runs its picture
+    # position through one (noise, sun on glass, SSAO) drew the frame small and upside down.
+    TEX_MATRIX = re.compile(r'^glstate_matrix_texture([0-3])$')
+
     def cb_layout(self):
-        """Registers that come from the engine: {register: ('row', base, row) | ('vec',)} and the buffer size."""
+        """Registers that come from the engine: {register: ('row', base, row) | ('texrow', first float4, row) | ('vec',)} and the buffer size."""
         regs = {}
         top = 0
         for kind, reg, name in self.p.header.params + self.extra_params:
-            if kind == 'Matrix':
+            tex = self.TEX_MATRIX.match(name) if kind == 'Matrix' else None
+            if tex:
+                for k in range(4):
+                    regs[reg + k] = ('texrow', 32 + 4 * int(tex.group(1)), k)
+            elif kind == 'Matrix':
                 for k in range(4):
                     regs[reg + k] = ('row', reg, k)
                 top = max(top, reg + 4)
@@ -523,6 +533,8 @@ class Emitter:
         out = []
         if top:
             out.append('cbuffer KexCB : register(b0) { float4 C[%d]; };\n' % top)
+        if any(v[0] == 'texrow' for v in regs.values()):
+            out.append('cbuffer KexTex : register(b1) { float4 T[48]; };\n')
         for unit, dim in sorted(p.samplers.items()):
             ttype = {'2D': 'Texture2D', 'CUBE': 'TextureCube', '3D': 'Texture3D'}[dim]
             stype = 'SamplerComparisonState' if unit in self.shadow_units else 'SamplerState'
@@ -560,10 +572,11 @@ class Emitter:
             key = 'c%d' % reg
             if key in p.defs:
                 out.append('  const float4 %s = float4(%s);\n' % (key, ', '.join(repr(float(x)) for x in p.defs[key])))
-            elif reg in regs and regs[reg][0] == 'row':
-                _, b, k = regs[reg]
+            elif reg in regs and regs[reg][0] in ('row', 'texrow'):
+                kind, b, k = regs[reg]
                 ch = 'xyzw'[k]
-                out.append('  float4 %s = float4(C[%d].%s, C[%d].%s, C[%d].%s, C[%d].%s);\n' % (key, b, ch, b + 1, ch, b + 2, ch, b + 3, ch))
+                a = 'T' if kind == 'texrow' else 'C'
+                out.append('  float4 %s = float4(%s[%d].%s, %s[%d].%s, %s[%d].%s, %s[%d].%s);\n' % (key, a, b, ch, a, b + 1, ch, a, b + 2, ch, a, b + 3, ch))
             elif reg in regs:
                 if p.is_vs and reg in screen:
                     # Direct3D 9 builds add half a pixel when they work out screen positions (this
@@ -597,11 +610,22 @@ class Emitter:
         for unit, name, dim in p.header.textures:
             h.append('SetTexture %d [%s] %s %d' % (unit, name, dim, unit))
         regs, top = self.cb_layout()
+        params = p.header.params + self.extra_params
+        tex = [(int(self.TEX_MATRIX.match(name).group(1)), name) for kind, reg, name in params
+               if kind == 'Matrix' and self.TEX_MATRIX.match(name)]
         if top:
             h.append('ConstBuffer "%s" %d' % (self.cb_name, top * 16))
-            for kind, reg, name in p.header.params + self.extra_params:
-                h.append('%s %d [%s]' % (kind, reg * 16, name))
+            for kind, reg, name in params:
+                if not (kind == 'Matrix' and self.TEX_MATRIX.match(name)):
+                    h.append('%s %d [%s]' % (kind, reg * 16, name))
+        if tex:
+            h.append('ConstBuffer "UnityPerDrawTexMatrices" 768')
+            for i, name in sorted(set(tex)):
+                h.append('Matrix %d [%s]' % (512 + 64 * i, name))
+        if top:
             h.append('BindCB  "%s" 0' % self.cb_name)
+        if tex:
+            h.append('BindCB  "UnityPerDrawTexMatrices" 1')
         return h
 
 

@@ -274,6 +274,7 @@ namespace CW.Kex.SelfTest
             Line(GuiProbe.Describe());
             yield return Shot("05-in-match");
             Line(TerrainState());
+            Line(CameraEffects());
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
@@ -384,6 +385,26 @@ namespace CW.Kex.SelfTest
                     + d.treeInstances.Length + " trees, material " + (t.materialTemplate == null ? "built-in" : t.materialTemplate.shader.name);
             }
             catch (Exception e) { return "terrain: " + e.GetType().Name; }
+        }
+
+        /// <summary>The whole-screen effects on the player's camera, in the order they run; "(off)" marks a disabled one.</summary>
+        private static string CameraEffects()
+        {
+            try
+            {
+                Camera cam = Camera.main;
+                if (cam == null) return "camera effects: no main camera";
+                var b = new StringBuilder("camera effects:");
+                foreach (MonoBehaviour m in cam.GetComponents<MonoBehaviour>())
+                {
+                    if (m == null) continue;
+                    Type t = m.GetType();
+                    if (t.GetMethod("OnRenderImage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) == null) continue;
+                    b.Append(' ').Append(t.Name).Append(m.enabled ? string.Empty : "(off)");
+                }
+                return b.ToString();
+            }
+            catch (Exception e) { return "camera effects: " + e.GetType().Name; }
         }
 
         private static IEnumerator EffectsTour()
