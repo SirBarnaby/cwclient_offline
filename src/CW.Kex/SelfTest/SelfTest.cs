@@ -404,6 +404,67 @@ namespace CW.Kex.SelfTest
         /// them off. The effects tint and blur, so the two stay alike in shape; an effect that draws
         /// the view shifted, shrunk or upside down (the game's own Direct3D 11 FXAA did) does not.
         /// </summary>
+        /// <summary>
+        /// Test switch -kexcost: from a standing view, the frame time with one thing at a time taken
+        /// away (each camera effect, the interface, shadows, fog, the far half of the map), so that the
+        /// same run on both renderers shows where one of them spends more.
+        /// </summary>
+        private static IEnumerator CostProbe(Camera cam, int view)
+        {
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var effects = new List<MonoBehaviour>();
+            foreach (MonoBehaviour m in cam.GetComponents<MonoBehaviour>())
+            {
+                if (m == null || !m.enabled) continue;
+                Type t = m.GetType();
+                if (t.GetMethod("OnRenderImage", all) == null || t.Namespace != null && t.Namespace.StartsWith("CW.Kex")) continue;
+                effects.Add(m);
+            }
+            string tag = "cost view " + view + ": ";
+            yield return CostStep(tag + "as it is", null, null);
+            for (int i = 0; i < effects.Count; i++)
+            {
+                MonoBehaviour e = effects[i];
+                yield return CostStep(tag + "without " + e.GetType().Name + " (effect " + (i + 1) + ")", delegate { e.enabled = false; }, delegate { if (e != null) e.enabled = true; });
+            }
+            yield return CostStep(tag + "without any camera effect", delegate { foreach (MonoBehaviour e in effects) e.enabled = false; }, delegate { foreach (MonoBehaviour e in effects) if (e != null) e.enabled = true; });
+
+            var gui = new List<MonoBehaviour>();
+            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(typeof(MonoBehaviour)))
+            {
+                var m = o as MonoBehaviour;
+                if (m == null || !m.enabled) continue;
+                Type t = m.GetType();
+                if (t.Namespace != null && t.Namespace.StartsWith("CW.Kex") || t.GetMethod("OnGUI", all) == null) continue;
+                if (t.Assembly != typeof(Main).Assembly) continue; // the game's own interface only
+                gui.Add(m);
+            }
+            yield return CostStep(tag + "without the game's interface (" + gui.Count + " scripts that draw it)", delegate { foreach (MonoBehaviour m in gui) m.enabled = false; }, delegate { foreach (MonoBehaviour m in gui) if (m != null) m.enabled = true; });
+
+            float shadows = QualitySettings.shadowDistance;
+            yield return CostStep(tag + "without shadows (distance was " + shadows.ToString("F0") + ")", delegate { QualitySettings.shadowDistance = 0f; }, delegate { QualitySettings.shadowDistance = shadows; });
+
+            bool fog = RenderSettings.fog;
+            yield return CostStep(tag + "without fog (it was " + (fog ? "on" : "off") + ")", delegate { Fx.Dx11.ShaderPack.FogOffForTest = true; RenderSettings.fog = false; }, delegate { Fx.Dx11.ShaderPack.FogOffForTest = false; RenderSettings.fog = fog; });
+
+            float far = cam.farClipPlane;
+            yield return CostStep(tag + "seeing a quarter as far (" + (far * 0.25f).ToString("F0") + " of " + far.ToString("F0") + ")", delegate { cam.farClipPlane = far * 0.25f; }, delegate { if (cam != null) cam.farClipPlane = far; });
+
+            int level = QualitySettings.GetQualityLevel();
+            Line(tag + "quality level " + level + " of " + QualitySettings.names.Length + ", pixel lights " + QualitySettings.pixelLightCount + ", anti-aliasing " + QualitySettings.antiAliasing + ", v-sync " + QualitySettings.vSyncCount + ", target frame rate " + Application.targetFrameRate);
+            yield return CostStep(tag + "as it is, again", null, null);
+        }
+
+        private static IEnumerator CostStep(string label, Action apply, Action undo)
+        {
+            if (apply != null) { try { apply(); } catch (Exception e) { Line(label + ": could not be set (" + e.Message + ")"); apply = null; undo = null; } }
+            yield return Wait(1f);
+            Diagnostics.FrameClock.Begin();
+            yield return Wait(3f);
+            Line(label + ": " + Diagnostics.FrameClock.End());
+            if (undo != null) { try { undo(); } catch (Exception) { } }
+        }
+
         private static IEnumerator ViewInPlace()
         {
             Camera cam = Camera.main;
@@ -716,6 +777,7 @@ namespace CW.Kex.SelfTest
                 yield return Wait(3f);
                 Line(name + "-" + (i + 1) + " from " + eye.ToString("F1") + " looking " + look.ToString("F2") + ": " + Diagnostics.FrameClock.End());
                 yield return Shot(name + "-" + (i + 1));
+                if (name == "20-view" && (i == 2 || i == 3) && Array.IndexOf(Environment.GetCommandLineArgs(), "-kexcost") >= 0) yield return CostProbe(cam, i + 1);
                 string exposure = Fx.Hdr.HdrCamera.ExposureState(cam);
                 if (exposure != null) Line("  " + exposure);
                 if (hdrFrame && (i == 0 || i == views - 1))

@@ -475,6 +475,9 @@ namespace CW.Kex.Fx.Dx11
         }
 
         private static bool _fogOff;
+
+        /// <summary>For the self-test's cost probe: the pack's programs draw without fog while this is set.</summary>
+        internal static bool FogOffForTest;
         private static Vector4 _fogParams = new Vector4(-1f, 0f, 0f, 0f);
         private static Color _fogColor;
 
@@ -488,7 +491,7 @@ namespace CW.Kex.Fx.Dx11
         {
             if (!Active) return;
             Vector4 p = Vector4.zero;
-            if (RenderSettings.fog && !_fogOff)
+            if (RenderSettings.fog && !_fogOff && !FogOffForTest)
             {
                 switch (RenderSettings.fogMode)
                 {
