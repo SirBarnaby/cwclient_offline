@@ -569,6 +569,8 @@ namespace CW.Kex.SelfTest
                 yield return Wait(3f);
                 Line(name + "-" + (i + 1) + " from " + eye.ToString("F1") + " looking " + look.ToString("F2") + ": " + Diagnostics.FrameClock.End());
                 yield return Shot(name + "-" + (i + 1));
+                string exposure = Fx.Hdr.HdrCamera.ExposureState(cam);
+                if (exposure != null) Line("  " + exposure);
                 if (hdrFrame && (i == 0 || i == views - 1))
                 {
                     // The frame sent to the display; what is brighter than paper white is tinted magenta.

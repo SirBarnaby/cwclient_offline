@@ -177,6 +177,27 @@ namespace CW.Kex.Fx.Hdr
             Drop(ref _adaptNext);
         }
 
+        /// <summary>
+        /// For the self-test: the exposure this camera is at, or null when HDR is off on it. When the
+        /// card works it out, it is read back here (through an ordinary one-pixel picture).
+        /// </summary>
+        internal static string ExposureState(Camera cam)
+        {
+            HdrCamera h = cam == null ? null : cam.GetComponent<HdrCamera>();
+            if (h == null || !h.enabled) return null;
+            if (!KexConfig.HdrEyeAdaptation.Value) return "exposure fixed";
+            if (h._cam == null || h._adapt == null) return "exposure " + h._exposure.ToString("F2") + " (read back from the frame)";
+            RenderTexture before = RenderTexture.active;
+            RenderTexture plain = RenderTexture.GetTemporary(1, 1, 0);
+            Graphics.Blit(h._adapt, plain);
+            RenderTexture.active = plain;
+            h._probe.ReadPixels(new Rect(0f, 0f, 1f, 1f), 0, 0, false);
+            h._probe.Apply(false);
+            RenderTexture.active = before;
+            RenderTexture.ReleaseTemporary(plain);
+            return "exposure " + (h._probe.GetPixel(0, 0).r * 2f).ToString("F2") + " (worked out on the graphics card)";
+        }
+
         private static void Drop(ref RenderTexture t)
         {
             if (t == null) return;
