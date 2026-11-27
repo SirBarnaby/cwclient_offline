@@ -5,10 +5,11 @@ Properties { _MainTex ("", 2D) = "white" {} _KexGui ("", 2D) = "black" {} _KexLi
 SubShader {
  ZTest Always ZWrite Off Cull Off Fog { Mode Off }
 
- // 0: the highlights. The SDR picture bends everything brighter than scene white over into white
- // (u - u*u/4, flat from u = 2). On an HDR display the same light goes on rising instead, up to
- // what the peak allows. This pass writes the difference between the two, in the display's gamma
- // encoding with 1 = paper white; added to the finished SDR picture it gives the HDR one.
+ // 0: the highlights. The SDR picture shows u = picture * exposure as it is up to the knee and bends
+ // what is brighter over into white (kex-cam.shader's tone pass; keep the two in step). On an HDR
+ // display the same light bends over toward the peak instead. This pass writes the difference
+ // between the two, in the display's gamma encoding with 1 = paper white; added to the finished
+ // SDR picture it gives the HDR one, with scene white at paper white.
  // _KexA: exposure, knee, top (peak over paper white, gamma encoded), unused.
  // _KexB: x = 1 when the exposure lives in the _KexExposure picture (half of it, see kex-cam.shader),
  // y then the player's own exposure factor.
@@ -29,13 +30,11 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
 {
     float e = _KexB.x > 0 ? saturate(_KexExposure.Sample(s1, float2(0.5, 0.5)).x * _KexB.y) * 2 : _KexA.x;
     float3 u = max(_MainTex.Sample(s0, uv).rgb, 0) * e;
-    float3 sdr = u < 2 ? u - u * u * 0.25 : 1;
-    float3 hdr = u < 1 ? u - u * u * 0.25 : 0.25 + 0.5 * u;
-    float knee = _KexA.y, top = max(_KexA.z, knee + 0.001);
-    float3 over = max(hdr - knee, 0);
-    float3 shoulder = top - (top - knee) * exp(-over / (top - knee));
-    hdr = hdr > knee ? shoulder : hdr;
-    return float4(max(hdr - sdr, 0), 1);
+    float knee = _KexA.y, top = max(_KexA.z, 1);
+    float3 over = max(u - knee, 0);
+    float3 sdr = 1 - (1 - knee) * exp(-over / (1 - knee));
+    float3 hdr = top - (top - knee) * exp(-over / (top - knee));
+    return float4(u > knee ? max(hdr - sdr, 0) : 0, 1);
 }
 >>>
 }

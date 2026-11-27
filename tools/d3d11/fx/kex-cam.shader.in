@@ -8,7 +8,8 @@ SubShader {
 
  // 0: one step of the eye getting used to the light. _MainTex is the whole frame averaged down to
  // one pixel at half brightness, _KexPrev the exposure so far. Both hold half the exposure
- // (0.4 to 0.8). Getting used to the dark is slow, to the light quick.
+ // (0.45 to 0.8). Getting used to the dark is slow, to the light quick. The game's pictures are
+ // made for a screen that ends at white, so daylight sits at about 1 and is never dimmed far.
  Pass {
 Program "vp" { @VS9 }
 Program "fp" { @PS adapt
@@ -21,8 +22,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
 {
     float3 p = _MainTex.Sample(s0, float2(0.5, 0.5)).rgb;
     float lum = max(0.02, dot(p, float3(0.3, 0.59, 0.11)) * 2);
-    float target = clamp(0.34 / lum, 0.8, 1.6);
-    float prev = clamp(_KexPrev.Sample(s1, float2(0.5, 0.5)).x * 2, 0.8, 1.6);
+    float target = clamp(0.42 / lum, 0.9, 1.6);
+    float prev = clamp(_KexPrev.Sample(s1, float2(0.5, 0.5)).x * 2, 0.9, 1.6);
     float e = lerp(prev, target, target > prev ? 0.12 : 0.4) * 0.5;
     return float4(e, e, e, 1);
 }
@@ -37,8 +38,8 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 {
     float3 p = tex2D(_MainTex, float2(0.5, 0.5)).rgb;
     float lum = max(0.02, dot(p, float3(0.3, 0.59, 0.11)) * 2);
-    float target = clamp(0.34 / lum, 0.8, 1.6);
-    float prev = clamp(tex2D(_KexPrev, float2(0.5, 0.5)).x * 2, 0.8, 1.6);
+    float target = clamp(0.42 / lum, 0.9, 1.6);
+    float prev = clamp(tex2D(_KexPrev, float2(0.5, 0.5)).x * 2, 0.9, 1.6);
     float e = lerp(prev, target, target > prev ? 0.12 : 0.4) * 0.5;
     return float4(e, e, e, 1);
 }
@@ -46,8 +47,11 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 }
  }
 
- // 1: the frame through the tone curve: x = picture * exposure / 2, shown as 2x - x*x.
- // _KexA.x: the exposure setting (the player's own factor).
+ // 1: the frame through the tone curve. u = picture * exposure is shown as it is up to 0.75, so
+ // the picture keeps the game's own look, and what is brighter bends over into white instead of
+ // being cut off there (kex-hdr.shader's highlights pass has the same curve; keep the two in step).
+ // _KexA.x: the exposure setting (the player's own factor). _KexA.y: half the exposure when it is
+ // fixed (eye adaptation off), else 0 and the exposure comes from _KexExposure.
  Pass {
 Program "vp" { @VS9 }
 Program "fp" { @PS tone
@@ -63,9 +67,12 @@ Texture2D _KexExposure : register(t1); SamplerState s1 : register(s1);
 cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
 {
-    float h = saturate(_KexExposure.Sample(s1, float2(0.5, 0.5)).x * _KexA.x);
-    float4 x = saturate(_MainTex.Sample(s0, uv) * float4(h, h, h, 1));
-    return 2 * x - x * x;
+    float h = saturate((_KexA.y > 0 ? _KexA.y : _KexExposure.Sample(s1, float2(0.5, 0.5)).x) * _KexA.x);
+    float4 c = _MainTex.Sample(s0, uv);
+    float3 u = max(c.rgb, 0) * (h * 2);
+    float3 bent = 1 - 0.25 * exp(-max(u - 0.75, 0) * 4);
+    float a = saturate(c.a);
+    return float4(u < 0.75 ? u : bent, 2 * a - a * a);
 }
 >>>
 @PS9 tone
@@ -78,9 +85,12 @@ sampler2D _KexExposure : register(s1);
 float4 _KexA : register(c0);
 float4 main(float2 uv : TEXCOORD0) : COLOR
 {
-    float h = saturate(tex2D(_KexExposure, float2(0.5, 0.5)).x * _KexA.x);
-    float4 x = saturate(tex2D(_MainTex, uv) * float4(h, h, h, 1));
-    return 2 * x - x * x;
+    float h = saturate((_KexA.y > 0 ? _KexA.y : tex2D(_KexExposure, float2(0.5, 0.5)).x) * _KexA.x);
+    float4 c = tex2D(_MainTex, uv);
+    float3 u = max(c.rgb, 0) * (h * 2);
+    float3 bent = 1 - 0.25 * exp(-max(u - 0.75, 0) * 4);
+    float a = saturate(c.a);
+    return float4(u < 0.75 ? u : bent, 2 * a - a * a);
 }
 >>>
 }
@@ -102,7 +112,7 @@ Texture2D _KexExposure : register(t1); SamplerState s1 : register(s1);
 cbuffer G : register(b0) { float4 _KexA; float4 _KexB; }
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
 {
-    float e = _KexExposure.Sample(s1, float2(0.5, 0.5)).x * 2 * _KexA.x;
+    float e = (_KexA.y > 0 ? _KexA.y : _KexExposure.Sample(s1, float2(0.5, 0.5)).x) * 2 * _KexA.x;
     float4 c = _MainTex.Sample(s0, uv);
     return float4(saturate(c.rgb - 1 / max(0.5, e)), c.a);
 }
@@ -117,7 +127,7 @@ sampler2D _KexExposure : register(s1);
 float4 _KexA : register(c0);
 float4 main(float2 uv : TEXCOORD0) : COLOR
 {
-    float e = tex2D(_KexExposure, float2(0.5, 0.5)).x * 2 * _KexA.x;
+    float e = (_KexA.y > 0 ? _KexA.y : tex2D(_KexExposure, float2(0.5, 0.5)).x) * 2 * _KexA.x;
     float4 c = tex2D(_MainTex, uv);
     return float4(saturate(c.rgb - 1 / max(0.5, e)), c.a);
 }

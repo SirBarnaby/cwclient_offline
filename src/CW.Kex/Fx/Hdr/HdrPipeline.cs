@@ -247,7 +247,7 @@ namespace CW.Kex.Fx.Hdr
         private Material _tone, _bright, _add, _copy;
         private Camera _camera;
         private Texture2D _probe;
-        private float _exposure = 1.15f, _nextMeter;
+        private float _exposure = 1f, _nextMeter;
 
         // Direct3D 11: the exposure stays on the graphics card (kex-cam.shader), as half its value in
         // a one-pixel picture. Reading the frame back to the processor instead makes the card finish
@@ -321,7 +321,7 @@ namespace CW.Kex.Fx.Hdr
             t = null;
         }
 
-        /// <summary>The one-pixel exposure pictures, starting at the exposure a fresh eye has (1.15).</summary>
+        /// <summary>The one-pixel exposure pictures, starting at the exposure a fresh eye has (1).</summary>
         private void EnsureAdapt()
         {
             if (_adapt != null && _adapt.IsCreated() && _adaptNext != null && _adaptNext.IsCreated()) return;
@@ -334,7 +334,7 @@ namespace CW.Kex.Fx.Hdr
                 var t = new RenderTexture(1, 1, 0, format) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
                 t.Create();
                 RenderTexture.active = t;
-                GL.Clear(false, true, new Color(0.575f, 0.575f, 0.575f, 1f));
+                GL.Clear(false, true, new Color(0.5f, 0.5f, 0.5f, 1f));
                 if (i == 0) _adapt = t; else _adaptNext = t;
             }
             RenderTexture.active = before;
@@ -345,20 +345,23 @@ namespace CW.Kex.Fx.Hdr
             RenderTextureFormat format = FloatBuffers ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.Default;
             int w = Mathf.Max(16, source.width / 4), h = Mathf.Max(16, source.height / 4);
 
-            bool onCard = _cam != null && KexConfig.HdrEyeAdaptation.Value;
-            if (onCard) EnsureAdapt();
+            // card: the tone curve and the bloom's bright pass are kex-cam.shader's. onCard: the exposure
+            // is worked out there as well (eye adaptation on); otherwise it is the fixed one.
+            bool card = _cam != null;
+            bool onCard = card && KexConfig.HdrEyeAdaptation.Value;
+            if (card) EnsureAdapt();
             if (KexConfig.HdrEyeAdaptation.Value && Time.realtimeSinceStartup >= _nextMeter)
             {
                 _nextMeter = Time.realtimeSinceStartup + 0.25f;
                 Meter(source, onCard);
             }
             float manual = Mathf.Clamp(KexConfig.HdrExposure.Value, 0.5f, 2f);
-            if (onCard)
+            if (card)
             {
                 _cam.SetTexture("_KexExposure", _adapt);
-                _cam.SetVector("_KexA", new Vector4(manual, 0f, 0f, 0f));
+                _cam.SetVector("_KexA", new Vector4(manual, onCard ? 0f : 0.5f, 0f, 0f));
             }
-            float exposure = KexConfig.HdrEyeAdaptation.Value ? _exposure * manual : 1.15f * manual;
+            float exposure = KexConfig.HdrEyeAdaptation.Value ? _exposure * manual : manual;
 
             float bloom = Mathf.Clamp(KexConfig.HdrBloom.Value, 0f, 2f);
             RenderTexture near = null, far = null;
@@ -370,7 +373,7 @@ namespace CW.Kex.Fx.Hdr
                 RenderTexture spare = RenderTexture.GetTemporary(w, h, 0, format);
                 float threshold = FloatBuffers ? 1f / Mathf.Max(0.5f, exposure) : 0.78f;
                 _bright.color = new Color(threshold, threshold, threshold, 0f);
-                if (onCard && FloatBuffers) Graphics.Blit(source, near, _cam, 2);
+                if (card && FloatBuffers) Graphics.Blit(source, near, _cam, 2);
                 else Graphics.Blit(source, near, _bright);
                 Blur(near, spare, 1.2f);
                 Blur(spare, near, 2.4f);
@@ -384,13 +387,15 @@ namespace CW.Kex.Fx.Hdr
                 RenderTexture.ReleaseTemporary(spareFar);
             }
 
-            // The frame through the tone curve: x = picture * exposure / 2, shown as 2x - x*x.
+            // The frame through the tone curve (kex-cam.shader pass 1: as it is up to 0.75, brighter bends
+            // over into white). Without that file the old curve stands in: x = picture * exposure / 2,
+            // shown as 2x - x*x.
             float half = Mathf.Clamp01(exposure * 0.5f);
             _tone.color = new Color(half, half, half, 1f);
             // For an HDR display the finished picture is also kept, so it goes through a buffer of its own.
             bool display = HdrOutput.Active;
             RenderTexture to = display ? RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32) : destination;
-            if (onCard) Graphics.Blit(source, to, _cam, 1);
+            if (card) Graphics.Blit(source, to, _cam, 1);
             else Graphics.Blit(source, to, _tone);
 
             if (near != null)
@@ -480,7 +485,7 @@ namespace CW.Kex.Fx.Hdr
 
             Color p = _probe.GetPixel(0, 0);
             float luminance = Mathf.Max(0.02f, (p.r * 0.3f + p.g * 0.59f + p.b * 0.11f) * 2f);
-            float target = Mathf.Clamp(0.34f / luminance, 0.8f, 1.6f);
+            float target = Mathf.Clamp(0.42f / luminance, 0.9f, 1.6f);
             float rate = target > _exposure ? 0.12f : 0.4f;
             _exposure = Mathf.Lerp(_exposure, target, rate);
         }
