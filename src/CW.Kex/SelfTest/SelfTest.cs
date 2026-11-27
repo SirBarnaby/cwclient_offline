@@ -547,6 +547,7 @@ namespace CW.Kex.SelfTest
             KexConfig.HdrSunGlow.Value = true;
             yield return Wait(4f);
             Check("HDR rendering runs", Fx.Hdr.HdrPipeline.Active);
+            if (Fx.Hdr.GameBloom.Count > 0) Check("the game's bloom lays its glow over the HDR picture with CW Kex's blend (" + Fx.Hdr.GameBloom.Count + " held)", Fx.Hdr.GameBloom.OwnBlend);
             yield return Shot("11-hdr");
             yield return ViewTour("21-hdr-view", 6);
 

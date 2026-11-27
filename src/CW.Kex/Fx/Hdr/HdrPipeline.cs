@@ -135,19 +135,35 @@ namespace CW.Kex.Fx.Hdr
     /// The game's own bloom and lens flares, kept at their stock strength while HDR is on. On an
     /// HDR camera that effect switches itself to float buffers and takes everything brighter than
     /// its threshold, however bright: a sunlit wall then throws a flare band across the whole view.
-    /// Held to ordinary buffers it sees what it saw without HDR, and adds its glow on top of the
-    /// HDR picture; the glow of what is brighter than white is <see cref="HdrCamera"/>'s job.
+    /// Held to ordinary buffers it sees what it saw without HDR. Its last step, laying the glow
+    /// over the picture, is written for a picture that ends at white, so that step is handed CW
+    /// Kex's own blend shader (same passes), which adds what the glow added on the plain picture and
+    /// leaves what is brighter than white alone; the glow of that is <see cref="HdrCamera"/>'s job.
     /// </summary>
     internal static class GameBloom
     {
         private sealed class Was
         {
             internal MonoBehaviour Effect;
-            internal FieldInfo Hdr, Blend;
-            internal object HdrWas, BlendWas;
+            internal FieldInfo Hdr, Blend, Shader;
+            internal object HdrWas, BlendWas, ShaderWas;
         }
 
         private static readonly List<Was> Held = new List<Was>();
+        private static Material _own;
+        private static bool _tried;
+
+        /// <summary>CW Kex's stand-in for the shader the effect lays its glow over the picture with, or null.</summary>
+        private static Shader Own()
+        {
+            if (!_tried)
+            {
+                _tried = true;
+                _own = FxMaterials.Direct3D11("kex-blend.shader", true);
+                if (_own == null) Plugin.Log.LogWarning("HDR: kex-blend.shader is not in use; the game's bloom falls back to a plain add");
+            }
+            return _own != null ? _own.shader : null;
+        }
 
         internal static void Hold(Camera c)
         {
@@ -161,14 +177,44 @@ namespace CW.Kex.Fx.Hdr
                 if (known) continue;
                 try
                 {
-                    FieldInfo hdr = m.GetType().GetField("hdr"), blend = m.GetType().GetField("screenBlendMode");
+                    Type t = m.GetType();
+                    FieldInfo hdr = t.GetField("hdr"), blend = t.GetField("screenBlendMode"), shader = t.GetField("screenBlendShader");
                     if (hdr == null || blend == null || !hdr.FieldType.IsEnum || !blend.FieldType.IsEnum) continue;
-                    Held.Add(new Was { Effect = m, Hdr = hdr, Blend = blend, HdrWas = hdr.GetValue(m), BlendWas = blend.GetValue(m) });
-                    hdr.SetValue(m, Enum.ToObject(hdr.FieldType, 2));     // HDRBloomMode.Off
-                    blend.SetValue(m, Enum.ToObject(blend.FieldType, 1)); // BloomScreenBlendMode.Add: screen blending would darken what is brighter than white
+                    var was = new Was { Effect = m, Hdr = hdr, Blend = blend, HdrWas = hdr.GetValue(m), BlendWas = blend.GetValue(m) };
+                    Held.Add(was);
+                    if (!_said)
+                    {
+                        _said = true;
+                        Plugin.Log.LogInfo("HDR: the game's bloom is set to " + was.BlendWas + " blending, HDR mode " + was.HdrWas + ", strength " + Number(t, m, "bloomIntensity") + " over " + Number(t, m, "bloomThreshhold")
+                            + ", lens flares " + (Equals(Value(t, m, "lensflares"), true) ? Value(t, m, "lensflareMode") + " " + Number(t, m, "lensflareIntensity") + " over " + Number(t, m, "lensflareThreshhold") : "off"));
+                    }
+                    hdr.SetValue(m, Enum.ToObject(hdr.FieldType, 2)); // HDRBloomMode.Off: the glow is worked out the way it is on the plain picture
+                    Shader own = shader != null && shader.FieldType == typeof(Shader) ? Own() : null;
+                    if (own != null)
+                    {
+                        // The effect makes itself a new material when it finds this field changed.
+                        was.Shader = shader;
+                        was.ShaderWas = shader.GetValue(m);
+                        shader.SetValue(m, own);
+                    }
+                    else blend.SetValue(m, Enum.ToObject(blend.FieldType, 1)); // BloomScreenBlendMode.Add: the game's screen blend would darken what is brighter than white
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("HDR: the game's bloom could not be held to stock strength: " + e.Message); }
             }
+        }
+
+        private static bool _said;
+
+        private static object Value(Type t, object o, string field)
+        {
+            FieldInfo f = t.GetField(field);
+            return f != null ? f.GetValue(o) : null;
+        }
+
+        private static string Number(Type t, object o, string field)
+        {
+            object v = Value(t, o, field);
+            return v is float ? ((float)v).ToString("F2") : "?";
         }
 
         internal static void Release()
@@ -176,13 +222,21 @@ namespace CW.Kex.Fx.Hdr
             foreach (Was w in Held)
             {
                 if (w.Effect == null) continue;
-                try { w.Hdr.SetValue(w.Effect, w.HdrWas); w.Blend.SetValue(w.Effect, w.BlendWas); }
+                try
+                {
+                    w.Hdr.SetValue(w.Effect, w.HdrWas);
+                    w.Blend.SetValue(w.Effect, w.BlendWas);
+                    if (w.Shader != null) w.Shader.SetValue(w.Effect, w.ShaderWas);
+                }
                 catch (Exception) { }
             }
             Held.Clear();
         }
 
         internal static int Count { get { return Held.Count; } }
+
+        /// <summary>For the self-test: whether the held effects draw with CW Kex's blend shader.</summary>
+        internal static bool OwnBlend { get { foreach (Was w in Held) if (w.Shader == null) return false; return Held.Count > 0; } }
     }
 
     /// <summary>The end of the HDR frame: exposure, tone curve and bloom. Sits on the player's camera.</summary>

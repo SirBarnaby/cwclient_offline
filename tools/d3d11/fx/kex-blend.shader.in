@@ -1,0 +1,152 @@
+// CW Kex's stand-in for the game's "Hidden/Blend", the shader its bloom and lens flare effect lays
+// the glow over the picture with. Same passes in the same order, so the effect can use it as it is.
+// The game's own passes are written for a picture that ends at white: on an HDR picture the screen
+// blend pulls everything brighter than white back down, and the add blend has no white to stop at,
+// which washed the lake sky out. Here the glow adds what it added on the plain picture and no more,
+// and what is brighter than white is left alone. build_fx.py compiles the HLSL between <<< and >>>.
+Shader "Hidden/CWKex/Blend" {
+Properties { _MainTex ("", 2D) = "" {} _ColorBuffer ("", 2D) = "" {} }
+SubShader {
+ ZTest Always ZWrite Off Cull Off Fog { Mode Off }
+
+ // 0: screen blend. On a plain picture this is the game's 1 - (1 - glow)(1 - picture) to the digit.
+ Pass {
+Program "vp" { @VS9 }
+Program "fp" { @PS screen
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_ColorBuffer] 2D 1
+ConstBuffer "$Globals" 16
+Float 0 [_Intensity]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _ColorBuffer : register(t1); SamplerState s1 : register(s1);
+cbuffer G : register(b0) { float _Intensity; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float4 glow = _MainTex.Sample(s0, uv) * _Intensity;
+    float4 c = _ColorBuffer.Sample(s1, uv);
+    return c + saturate(glow) * (1 - saturate(c));
+}
+>>>
+@PS9 screen
+Float 0 [_Intensity]
+SetTexture 0 [_MainTex] 2D
+SetTexture 1 [_ColorBuffer] 2D
+<<<
+sampler2D _MainTex : register(s0);
+sampler2D _ColorBuffer : register(s1);
+float _Intensity : register(c0);
+float4 main(float2 uv : TEXCOORD0) : COLOR
+{
+    float4 glow = tex2D(_MainTex, uv) * _Intensity;
+    float4 c = tex2D(_ColorBuffer, uv);
+    return c + saturate(glow) * (1 - saturate(c));
+}
+>>>
+}
+ }
+
+ // 1: add blend, which on a plain picture stops at white.
+ Pass {
+Program "vp" { @VS9 }
+Program "fp" { @PS add
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_ColorBuffer] 2D 1
+ConstBuffer "$Globals" 16
+Float 0 [_Intensity]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _ColorBuffer : register(t1); SamplerState s1 : register(s1);
+cbuffer G : register(b0) { float _Intensity; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float4 glow = _MainTex.Sample(s0, uv) * _Intensity;
+    float4 c = _ColorBuffer.Sample(s1, uv);
+    return c + min(max(glow, 0), 1 - saturate(c));
+}
+>>>
+@PS9 add
+Float 0 [_Intensity]
+SetTexture 0 [_MainTex] 2D
+SetTexture 1 [_ColorBuffer] 2D
+<<<
+sampler2D _MainTex : register(s0);
+sampler2D _ColorBuffer : register(s1);
+float _Intensity : register(c0);
+float4 main(float2 uv : TEXCOORD0) : COLOR
+{
+    float4 glow = tex2D(_MainTex, uv) * _Intensity;
+    float4 c = tex2D(_ColorBuffer, uv);
+    return c + min(max(glow, 0), 1 - saturate(c));
+}
+>>>
+}
+ }
+
+ // 2: the picture at half size (four samples half a pixel out, as the game's pass takes them),
+ // each sample ending at white as it does on the plain picture.
+ Pass {
+Program "vp" { @VS9 }
+Program "fp" { @PS half
+SetTexture 0 [_MainTex] 2D 0
+ConstBuffer "$Globals" 16
+Vector 0 [_MainTex_TexelSize]
+BindCB "$Globals" 0
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+cbuffer G : register(b0) { float4 _MainTex_TexelSize; }
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    float2 h = _MainTex_TexelSize.xy * 0.5;
+    return (min(_MainTex.Sample(s0, uv + h), 1) + min(_MainTex.Sample(s0, uv - h), 1)
+          + min(_MainTex.Sample(s0, uv + float2(-h.x, h.y)), 1) + min(_MainTex.Sample(s0, uv + float2(h.x, -h.y)), 1)) * 0.25;
+}
+>>>
+@PS9 half
+Vector 0 [_MainTex_TexelSize]
+SetTexture 0 [_MainTex] 2D
+<<<
+sampler2D _MainTex : register(s0);
+float4 _MainTex_TexelSize : register(c0);
+float4 main(float2 uv : TEXCOORD0) : COLOR
+{
+    float2 h = _MainTex_TexelSize.xy * 0.5;
+    return (min(tex2D(_MainTex, uv + h), 1) + min(tex2D(_MainTex, uv - h), 1)
+          + min(tex2D(_MainTex, uv + float2(-h.x, h.y)), 1) + min(tex2D(_MainTex, uv + float2(h.x, -h.y)), 1)) * 0.25;
+}
+>>>
+}
+ }
+
+ // 3: one picture times the other (the lens flare mask).
+ Pass {
+Program "vp" { @VS9 }
+Program "fp" { @PS mask
+SetTexture 0 [_MainTex] 2D 0
+SetTexture 1 [_ColorBuffer] 2D 1
+<<<
+Texture2D _MainTex : register(t0); SamplerState s0 : register(s0);
+Texture2D _ColorBuffer : register(t1); SamplerState s1 : register(s1);
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target
+{
+    return _MainTex.Sample(s0, uv) * _ColorBuffer.Sample(s1, uv);
+}
+>>>
+@PS9 mask
+SetTexture 0 [_MainTex] 2D
+SetTexture 1 [_ColorBuffer] 2D
+<<<
+sampler2D _MainTex : register(s0);
+sampler2D _ColorBuffer : register(s1);
+float4 main(float2 uv : TEXCOORD0) : COLOR
+{
+    return tex2D(_MainTex, uv) * tex2D(_ColorBuffer, uv);
+}
+>>>
+}
+ }
+}
+Fallback Off
+}
