@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using CW.Bots.Core;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace CW.Bots.Tests
+{
+    /// <summary>
+    /// The tidy-up of the walk map, run on the maps the game really baked. The files are the
+    /// game's own caches (BepInEx\config\cw_bots\nav and \spots), copied next to each other into a
+    /// folder named by CW_NAV_DIR. Without that folder the tests pass without doing anything.
+    /// </summary>
+    public class RealMapTests
+    {
+        private readonly ITestOutputHelper _out;
+        public RealMapTests(ITestOutputHelper output) { _out = output; }
+
+        private sealed class Map
+        {
+            public string Name;
+            public float[] X, Y, Z;
+            public byte[] High;
+            public int[] Start, To;
+            public int Count { get { return X.Length; } }
+        }
+
+        private static string Folder { get { return Environment.GetEnvironmentVariable("CW_NAV_DIR"); } }
+
+        private static List<Map> Maps()
+        {
+            var maps = new List<Map>();
+            string dir = Folder;
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(Path.Combine(dir, "nav"))) return maps;
+            foreach (string file in Directory.GetFiles(Path.Combine(dir, "nav"), "*.nav"))
+            {
+                using (var r = new BinaryReader(File.OpenRead(file)))
+                {
+                    if (new string(r.ReadChars(5)) != "CWNAV") continue;
+                    r.ReadInt32();
+                    r.ReadString();
+                    r.ReadSingle();
+                    for (int i = 0; i < 6; i++) r.ReadSingle();
+                    int n = r.ReadInt32();
+                    var m = new Map { Name = Path.GetFileNameWithoutExtension(file), X = new float[n], Y = new float[n], Z = new float[n], High = new byte[n] };
+                    for (int i = 0; i < n; i++) { m.X[i] = r.ReadSingle(); m.Y[i] = r.ReadSingle(); m.Z[i] = r.ReadSingle(); r.ReadByte(); m.High[i] = r.ReadByte(); }
+                    int links = r.ReadInt32();
+                    m.Start = new int[n + 1];
+                    for (int i = 0; i <= n; i++) m.Start[i] = r.ReadInt32();
+                    m.To = new int[links];
+                    for (int i = 0; i < links; i++) { m.To[i] = r.ReadInt32(); r.ReadByte(); }
+                    maps.Add(m);
+                }
+            }
+            maps.Sort(delegate(Map a, Map b) { return string.CompareOrdinal(a.Name, b.Name); });
+            return maps;
+        }
+
+        private static int Nearest(Map m, float x, float y, float z)
+        {
+            int best = -1;
+            float bestD = 144f;
+            for (int i = 0; i < m.Count; i++)
+            {
+                float dx = m.X[i] - x, dy = (m.Y[i] - y) * 2f, dz = m.Z[i] - z;
+                float d = dx * dx + dy * dy + dz * dz;
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+
+        [Fact]
+        public void Every_place_left_on_a_real_map_has_a_way_into_play()
+        {
+            foreach (Map m in Maps())
+            {
+                bool[] keep;
+                int[] region;
+                int regions = NavPrune.Sort(m.Count, m.Start, m.To, out keep, out region);
+                Assert.True(regions >= 1, m.Name + " has no region");
+
+                int kept = 0, inRegion = 0, biggest = 0, funnels = 0;
+                for (int i = 0; i < m.Count; i++)
+                {
+                    if (keep != null && !keep[i]) continue;
+                    kept++;
+                    if (region[i] >= 0) inRegion++;
+                    if (region[i] == 0) biggest++;
+                    if (region[i] >= 0 && NavPrune.Funnel(m.High[i])) funnels++;
+                }
+                // Most of what the bake found is real floor: the tidy-up may not eat the map.
+                Assert.True(kept >= m.Count / 2, m.Name + " keeps only " + kept + " of " + m.Count);
+                Assert.True(biggest >= kept / 3, m.Name + ": the main region is only " + biggest + " of " + kept);
+
+                // Walking only along kept links, every kept place gets to a region.
+                var reach = new bool[m.Count];
+                var stack = new Stack<int>();
+                var back = new List<int>[m.Count];
+                for (int i = 0; i < m.Count; i++)
+                    for (int k = m.Start[i]; k < m.Start[i + 1]; k++)
+                    {
+                        int t = m.To[k];
+                        if (keep != null && (!keep[i] || !keep[t])) continue;
+                        if (back[t] == null) back[t] = new List<int>();
+                        back[t].Add(i);
+                    }
+                for (int i = 0; i < m.Count; i++) if ((keep == null || keep[i]) && region[i] >= 0) { reach[i] = true; stack.Push(i); }
+                while (stack.Count > 0)
+                {
+                    int n = stack.Pop();
+                    if (back[n] == null) continue;
+                    foreach (int p in back[n]) if (!reach[p]) { reach[p] = true; stack.Push(p); }
+                }
+                for (int i = 0; i < m.Count; i++) if (keep == null || keep[i]) Assert.True(reach[i], m.Name + ": place " + i + " is kept and leads nowhere");
+
+                // The camping spots the game had picked before: how many stood where nobody can go, or in a funnel.
+                int spots = 0, lost = 0, inFunnel = 0;
+                string spotFile = Path.Combine(Path.Combine(Folder, "spots"), m.Name + ".spots");
+                if (File.Exists(spotFile))
+                    foreach (string line in File.ReadAllLines(spotFile))
+                    {
+                        string[] f = line.Split(' ');
+                        if (f[0] != "S" || f.Length < 4) continue;
+                        var ci = CultureInfo.InvariantCulture;
+                        int n = Nearest(m, float.Parse(f[1], ci), float.Parse(f[2], ci), float.Parse(f[3], ci));
+                        spots++;
+                        if (n < 0 || region[n] < 0) lost++;
+                        else if (NavPrune.Funnel(m.High[n])) inFunnel++;
+                    }
+
+                _out.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                    "{0,-15} {1,6} places, {2,5} taken off ({3,4:P0}), {4} region(s), main {5,6}, {6,4} drop-only, {7,5} funnel places; old spots {8,3}: {9,2} nowhere, {10,2} in funnels",
+                    m.Name, m.Count, m.Count - kept, (m.Count - kept) / (float)m.Count, regions, biggest, kept - inRegion, funnels, spots, lost, inFunnel));
+            }
+        }
+    }
+}

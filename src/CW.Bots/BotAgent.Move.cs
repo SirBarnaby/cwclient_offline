@@ -23,6 +23,11 @@ namespace CW.Bots
         private string _goalWhy = string.Empty;
         private int _goalStamp;
         private Spot _campSpot;
+        private Spot _lastCamp;
+        private float _campRestUntil;
+        private bool _noRoute;
+        /// <summary>The region of the map the bot is in (see <see cref="NavPrune"/>); -1 on a ledge or before the first route.</summary>
+        private int _region = -1;
         private float _arrivedAt = -1f;
         private float _campFor;
         private bool _campCrouch;
@@ -63,6 +68,7 @@ namespace CW.Bots
         {
             ClearPath();
             Destination = -1;
+            _region = -1;
             _goal = Goal.None;
             _campSpot = null;
             _arrivedAt = -1f;
@@ -184,6 +190,12 @@ namespace CW.Bots
             var b = Brain;
             var mood = b.Mood;
             _goalStamp = dir.ObjectiveStamp;
+            if (_goal == Goal.Camp && _campSpot != null && _arrivedAt > 0f)
+            {
+                // Nobody sits in one place all match: after a camp comes a walk, and the next camp is somewhere else.
+                _lastCamp = _campSpot;
+                _campRestUntil = now + b.Rng.Range(18f, 45f) * (b.P.Is(Archetype.Rat) ? 0.6f : 1f);
+            }
             _campSpot = null;
 
             if (mood.Current == Episode.CrashOut)
@@ -239,9 +251,9 @@ namespace CW.Bots
         private bool TryCamp(BotDirector dir, float now)
         {
             var spots = dir.Spots;
-            if (spots == null || spots.Spots.Count == 0 || !Brain.Rng.Chance(CampWish(dir))) return false;
+            if (spots == null || spots.Spots.Count == 0 || now < _campRestUntil || !Brain.Rng.Chance(CampWish(dir))) return false;
 
-            var spot = spots.Pick(SpotKindsFor(), SpotSeed, Position, 90f);
+            var spot = spots.Pick(SpotKindsFor(), SpotSeed, Position, 90f, _lastCamp, _region);
             if (spot == null) return false;
 
             var p = Brain.P;
@@ -313,27 +325,34 @@ namespace CW.Bots
 
             if (spots != null && spots.Lanes.Count > 0)
             {
-                Vector3 best = spots.Lanes[b.Rng.Next(spots.Lanes.Count)];
+                Vector3 best = Vector3.zero;
+                bool found = false;
                 float bestScore = float.MinValue;
                 Vector3 home = dir.SpawnCentre(Team);
                 bool round = dir.Rounds;
                 for (int i = 0; i < 10; i++)
                 {
-                    Vector3 lane = spots.Lanes[b.Rng.Next(spots.Lanes.Count)];
+                    int pick = b.Rng.Next(spots.Lanes.Count);
+                    // Only lanes of the part of the map the bot is in: there is no way to the others.
+                    if (_region >= 0 && pick < spots.LaneRegion.Count && spots.LaneRegion[pick] != _region) continue;
+                    Vector3 lane = spots.Lanes[pick];
                     float d = Vector3.Distance(lane, Position);
                     if (d < 12f) continue;
                     float score = -Mathf.Abs(d - 45f) * 0.5f + b.Rng.Range(0f, 10f);
                     if ((lane - _lastRoam).sqrMagnitude < 100f) score -= 20f;
                     if (round && home != Vector3.zero) score += Vector3.Distance(lane, home) * 0.3f;
-                    if (score > bestScore) { bestScore = score; best = lane; }
+                    if (score > bestScore) { bestScore = score; best = lane; found = true; }
                 }
-                _lastRoam = best;
-                return best;
+                if (found)
+                {
+                    _lastRoam = best;
+                    return best;
+                }
             }
 
             if (dir.Grid != null)
             {
-                int n = dir.PickRoamTarget(dir.Grid, Position);
+                int n = dir.PickRoamTarget(dir.Grid, Position, _region);
                 if (n >= 0) return dir.Grid.Pos[n];
             }
             return Position + new Vector3(b.Rng.Range(-20f, 20f), 0f, b.Rng.Range(-20f, 20f));
@@ -389,8 +408,8 @@ namespace CW.Bots
         {
             var spots = dir.Spots;
             if (spots == null) return false;
-            var spot = spots.Pick(SpotKindsFor(), SpotSeed, around, radius)
-                       ?? spots.Pick(AnySpot, Brain.P.Seed, around, radius);
+            var spot = spots.Pick(SpotKindsFor(), SpotSeed, around, radius, _lastCamp, _region)
+                       ?? spots.Pick(AnySpot, Brain.P.Seed, around, radius, _lastCamp, _region);
             if (spot == null) return false;
             CampAt(spot, Mathf.Lerp(15f, 45f, Brain.P.Patience), spot.Kind == SpotKind.Corner && Brain.P.Caution > 0.5f, 30f, why, now);
             return true;
@@ -465,11 +484,11 @@ namespace CW.Bots
             }
 
             if (Destination < 0) FocusOn(grid, _goalPos);
-            if (Destination < 0) { State = "no route"; _goal = Goal.None; return false; }
+            if (Destination < 0) { State = "no route"; _goal = Goal.None; _noRoute = true; return false; }
 
             if (Path.Count == 0 || PathIndex >= Path.Count)
             {
-                if (!Repath(dir, grid)) { State = "repathing"; return false; }
+                if (!Repath(dir, grid)) { State = "repathing"; _noRoute = true; return false; }
             }
             AdvanceWaypoint(dir, grid);
             if (PathIndex >= Path.Count)
@@ -512,6 +531,16 @@ namespace CW.Bots
                 case Goal.Roam: _goalUntil = now + Brain.Rng.Range(0.2f, 1.5f); break;
                 case Goal.Follow: _goalUntil = now + 1f; break;
             }
+            // Arrived in a doorway or a narrow gap: no stopping to look around here, on to the next place.
+            if ((_goal == Goal.Investigate || _goal == Goal.Hunt || _goal == Goal.Roam) && StandingInFunnel()) _goalUntil = now;
+        }
+
+        /// <summary>Is the bot standing in a doorway, a gap between two things or a narrow passage?</summary>
+        private bool StandingInFunnel()
+        {
+            var dir = BotDirector.Instance;
+            var grid = dir == null ? null : dir.Grid;
+            return grid != null && grid.Funnel(grid.Nearest(Position, 1.2f));
         }
 
         /// <summary>What to do once there: plant, defuse, hold a capture zone, crouch in a camp spot, teabag.</summary>
@@ -647,7 +676,8 @@ namespace CW.Bots
         private void FocusOn(NavGrid grid, Vector3 focus)
         {
             if (Destination >= 0 && Destination < grid.Count && (grid.Pos[Destination] - focus).sqrMagnitude < 9f) return;
-            int node = grid.Nearest(focus);
+            // Somewhere there is a way to: not a roof or a ledge that can only be dropped from.
+            int node = grid.Nearest(focus, 12f, true, _region);
             if (node < 0 || node == Destination) return;
             Destination = node;
             _repathFails = 0;
@@ -660,6 +690,15 @@ namespace CW.Bots
 
             int start = grid.Nearest(Position);
             if (start < 0) { State = "off mesh"; _repathAt = Time.time + 0.35f; return false; }
+            int region = grid.RegionOf(start);
+            if (region >= 0 && region != _region)
+            {
+                // Dropped off a ledge into the map, or carried to another part of it: the goal was chosen for the old
+                // place. (Walking past a ledge's edge, a place in no region, changes nothing.)
+                bool moved = _region >= 0;
+                _region = region;
+                if (moved || !grid.Goable(Destination, region)) { Destination = -1; _goal = Goal.None; return false; }
+            }
             if (Destination < 0) return false;
 
             if (!dir.Query.FindPath(start, Destination, Path))
@@ -700,7 +739,12 @@ namespace CW.Bots
         private void RouteFailed()
         {
             ClearPath();
-            if (++_repathFails >= 3) { Destination = -1; _repathFails = 0; _goal = Goal.None; }
+            if (++_repathFails < 3) return;
+            // A camping spot nobody can get to is no use to anyone for a while.
+            if (_goal == Goal.Camp && _campSpot != null) { _campSpot.BurnedUntil = Time.time + 180f; _lastCamp = _campSpot; }
+            Destination = -1;
+            _repathFails = 0;
+            _goal = Goal.None;
         }
 
         internal void ClearPath()

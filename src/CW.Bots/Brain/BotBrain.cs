@@ -25,8 +25,10 @@ namespace CW.Bots.Brain
         internal string LastKillerName;
         internal string LastVictimName;
 
-        /// <summary>Account level shown on the scoreboard and what it brings (armour, guns, skills).</summary>
+        /// <summary>The account's level: what it brings into a match (armour, guns, skills).</summary>
         internal int Level;
+        /// <summary>The level on the scoreboard: how well this person plays (see <see cref="GameLevel.ShownFor"/>).</summary>
+        internal int ShownLevel { get { return GameLevel.ShownFor(Raw.Skill, Raw.Seed); } }
         internal Outfit Outfit;
         /// <summary>Queued with friends: shares a clan tag and a team with them this session.</summary>
         internal bool InStack;

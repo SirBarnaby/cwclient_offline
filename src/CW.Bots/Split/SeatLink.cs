@@ -62,7 +62,7 @@ namespace CW.Bots.Split
                 var brain = dir.BindIdentity(agent.Group, userInfo);
                 if (_piNick == null && Refl.TPlayerInfo != null) _piNick = AccessTools.Property(Refl.TPlayerInfo, "Nick");
                 if (_piNick != null && _piNick.CanWrite) _piNick.SetValue(playerInfo, brain.Name, null);
-                Refl.SetPlayerIdentity(playerInfo, brain.Level, brain.P.ClanTag, BotDirector.NickColour(brain.P));
+                Refl.SetPlayerIdentity(playerInfo, brain.ShownLevel, brain.P.ClanTag, BotDirector.NickColour(brain.P));
                 var kit = Plugin.RandomKits.Value ? dir.KitFor(agent.Group, userInfo) : null;
                 if (kit != null) Ai.Loadout.Apply(userInfo, playerInfo, kit);
             }

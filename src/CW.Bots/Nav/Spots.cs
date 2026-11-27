@@ -28,6 +28,8 @@ namespace CW.Bots.Nav
         internal float Score;
         internal float SightLength;
         internal float BurnedUntil;
+        /// <summary>The region of the map it is in (see <see cref="Core.NavPrune"/>); set by <see cref="SpotMap.Bind"/>.</summary>
+        internal int Region;
     }
 
     /// <summary>
@@ -38,7 +40,7 @@ namespace CW.Bots.Nav
     /// </summary>
     internal sealed class SpotMap
     {
-        private const int Version = 2;
+        private const int Version = 3;
         private const int RouteSamples = 220;
         private const int MaxLanes = 90;
         private const int MaxSpots = 64;
@@ -46,6 +48,8 @@ namespace CW.Bots.Nav
         internal string Map = string.Empty;
         internal readonly List<Spot> Spots = new List<Spot>();
         internal readonly List<Vector3> Lanes = new List<Vector3>();
+        /// <summary>The region each lane is in, in step with <see cref="Lanes"/>.</summary>
+        internal readonly List<int> LaneRegion = new List<int>();
         internal string Status = "idle";
         internal bool Cancelled;
 
@@ -103,7 +107,10 @@ namespace CW.Bots.Nav
             for (int n = start; n < grid.Count; n += step)
             {
                 int walls = grid.Enclosure(n);
-                if (walls < 2) continue;
+                // Not in a doorway or a narrow passage (seen from both ends, nowhere to step aside), and only where one can walk to.
+                if (walls < 2 || grid.Funnel(n) || !grid.Goable(n)) continue;
+                // Not in the middle of where everybody walks either.
+                if (traffic[n] > maxTraffic * 0.3f) continue;
                 var spot = Evaluate(grid, n, walls, traffic[n] / Math.Max(1f, maxTraffic), medianY, mask);
                 if (spot != null) candidates.Add(spot);
                 Status = "spots " + n * 100 / grid.Count + "%";
@@ -119,6 +126,7 @@ namespace CW.Bots.Nav
             candidates.Sort((x, y) => y.Score.CompareTo(x.Score));
             foreach (SpotKind kind in Enum.GetValues(typeof(SpotKind))) TakeBest(candidates, kind, 10);
             for (int i = 0; i < candidates.Count && Spots.Count < MaxSpots; i++) TryAdd(candidates[i]);
+            Bind(grid);
             Status = Spots.Count + " spots, " + Lanes.Count + " lanes";
         }
 
@@ -179,7 +187,7 @@ namespace CW.Bots.Nav
             else if (ownTraffic < 0.08f) s.Kind = SpotKind.Flank;
             else s.Kind = SpotKind.Overwatch;
 
-            s.Score = seen * 2f + walls * 1.5f - open * 1.2f + Mathf.Clamp(height, 0f, 6f) - ownTraffic * 6f;
+            s.Score = seen * 2f + walls * 1.5f - open * 1.2f + Mathf.Clamp(height, 0f, 6f) - ownTraffic * 16f;
             if (s.Kind == SpotKind.Sniper) s.Score += farthest * 0.08f;
             return s;
         }
@@ -221,7 +229,7 @@ namespace CW.Bots.Nav
         /// A spot this person would pick, consistently per map: the same seed gets the same favourites.
         /// skip excludes burned spots and the one currently held.
         /// </summary>
-        internal Spot Pick(SpotKind[] kinds, ulong seed, Vector3 near, float maxDist)
+        internal Spot Pick(SpotKind[] kinds, ulong seed, Vector3 near, float maxDist, Spot avoid = null, int region = -1)
         {
             var pool = new List<Spot>();
             for (int k = 0; k < kinds.Length; k++)
@@ -229,7 +237,8 @@ namespace CW.Bots.Nav
                 for (int i = 0; i < Spots.Count; i++)
                 {
                     var s = Spots[i];
-                    if (s.Kind != kinds[k] || Time.time < s.BurnedUntil) continue;
+                    if (s.Kind != kinds[k] || Time.time < s.BurnedUntil || s == avoid) continue;
+                    if (region >= 0 && s.Region != region) continue;
                     if (maxDist > 0f && (s.Pos - near).sqrMagnitude > maxDist * maxDist) continue;
                     pool.Add(s);
                 }
@@ -240,6 +249,27 @@ namespace CW.Bots.Nav
             int top = Math.Min(pool.Count, 5);
             int idx = (int)((seed ^ Core.Rng.Hash(Map)) % (ulong)top);
             return pool[idx];
+        }
+
+        /// <summary>
+        /// Ties the spots and lanes to the map as it is now: each learns its region, and one that is
+        /// not on reachable ground (or stands in a doorway) is dropped, as spots kept from an earlier
+        /// bake can be. Returns how many spots went.
+        /// </summary>
+        internal int Bind(NavGrid grid)
+        {
+            int before = Spots.Count;
+            for (int i = Spots.Count - 1; i >= 0; i--)
+            {
+                int node = grid.Nearest(Spots[i].Pos, 1.5f, true);
+                if (node < 0 || grid.Funnel(node)) Spots.RemoveAt(i);
+                else Spots[i].Region = grid.RegionOf(node);
+            }
+            LaneRegion.Clear();
+            for (int i = Lanes.Count - 1; i >= 0; i--)
+                if (grid.Nearest(Lanes[i], 2f, true) < 0) Lanes.RemoveAt(i);
+            for (int i = 0; i < Lanes.Count; i++) LaneRegion.Add(grid.RegionOf(grid.Nearest(Lanes[i], 2f, true)));
+            return before - Spots.Count;
         }
 
         /// <summary>The busy lane closest to the given view direction (for crosshair placement while moving).</summary>

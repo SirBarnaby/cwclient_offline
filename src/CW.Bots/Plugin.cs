@@ -5,11 +5,11 @@ using CW.Bots.Nav;
 using HarmonyLib;
 using UnityEngine;
 
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 
 namespace CW.Bots
 {
-    [BepInPlugin(Guid, "CW Bots", "3.0.0")]
+    [BepInPlugin(Guid, "CW Bots", "3.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal const string Guid = "com.cw.bots";

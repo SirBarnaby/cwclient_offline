@@ -167,6 +167,26 @@ namespace CW.Bots.Nav
             return true;
         }
 
+        /// <summary>
+        /// Where each spawn point of the map stands on the ground (the point itself where no ground is
+        /// found under it): the same look-down the bake starts from.
+        /// </summary>
+        internal static List<Vector3> SpawnGrounds(int mask)
+        {
+            var grounds = new List<Vector3>();
+            if (Refl.TSpawnPoint == null) return grounds;
+            var sps = Object.FindObjectsOfType(Refl.TSpawnPoint);
+            for (int i = 0; i < sps.Length; i++)
+            {
+                var c = sps[i] as Component;
+                if (c == null) continue;
+                Vector3 p = c.transform.position;
+                RaycastHit hit;
+                grounds.Add(Physics.Raycast(p + Vector3.up * 1.5f, Vector3.down, out hit, 6f, mask) ? hit.point : p);
+            }
+            return grounds;
+        }
+
         private List<Vector3> CollectSeeds()
         {
             var seeds = new List<Vector3>();

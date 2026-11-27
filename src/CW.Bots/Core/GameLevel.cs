@@ -77,6 +77,23 @@ namespace CW.Bots.Core
             return rng.Range(From[b], To[b] + 1);
         }
 
+        /// <summary>
+        /// The level a bot wears on the scoreboard: a reading of how well it plays, nothing else.
+        /// Each skill tier owns a stretch of levels (recruit 1 to 14, regular 15 to 34, veteran 35 to
+        /// 54, elite 55 to 70), and inside its stretch a better player stands higher, so one look at
+        /// the scoreboard says who is dangerous. Guns, skills and armour do not follow this number:
+        /// they come from the account (<see cref="LevelFor"/>), so a low number never takes kit away.
+        /// </summary>
+        public static int ShownFor(float skill, ulong seed)
+        {
+            int tier = SkillProfile.TierOf(skill);
+            float within = MathX.Clamp01(skill) * SkillProfile.TierCount - tier;
+            int from = From[tier], to = To[tier];
+            // One level up or down by the person, so two equal players do not wear the same number.
+            int nudge = (int)((seed >> 17) % 3UL) - 1;
+            return (int)MathX.Clamp((float)Math.Round(from + within * (to - from)) + nudge, from, to);
+        }
+
         public static LevelBand BandOf(int level)
         {
             for (int i = 0; i < To.Length; i++) if (level <= To[i]) return (LevelBand)i;

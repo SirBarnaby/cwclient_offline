@@ -58,6 +58,95 @@ namespace CW.Bots.Nav
             return CoverKind.None;
         }
 
+        /// <summary>For each place its region (see <see cref="Core.NavPrune"/>), -1 for a place in none; null before <see cref="Tidy"/>.</summary>
+        internal int[] Region;
+        internal int Regions { get; private set; }
+
+        /// <summary>The region a place is in: -1 for none (a ledge, a roof), also for a place that does not exist.</summary>
+        internal int RegionOf(int node)
+        {
+            if (node < 0 || node >= Count) return -1;
+            return Region == null ? 0 : Region[node];
+        }
+
+        /// <summary>
+        /// A place a bot standing in region <paramref name="from"/> may choose to go to: part of a
+        /// region, so there is a way there and a way back, and the same region as the bot (someone on
+        /// a ledge, in no region, may head for any).
+        /// </summary>
+        internal bool Goable(int node, int from = -1)
+        {
+            int r = RegionOf(node);
+            return r >= 0 && (from < 0 || from == r);
+        }
+
+        /// <summary>Walls close on both sides, open ahead and behind: a doorway, a gap, a narrow corridor.</summary>
+        internal bool Funnel(int node)
+        {
+            return node >= 0 && node < Count && Core.NavPrune.Funnel(CoverHigh[node]);
+        }
+
+        /// <summary>
+        /// Takes away the places nobody can walk out of or to, and numbers the regions. Done for a
+        /// fresh bake and for a grid read from the cache alike (it is quick). Returns how many places went.
+        /// </summary>
+        internal int Tidy(IList<Vector3> spawns = null)
+        {
+            bool[] keep;
+            int[] region;
+            int[] from = null;
+            if (spawns != null && spawns.Count > 0)
+            {
+                // The bake put a place on the ground right under every spawn point.
+                from = new int[spawns.Count];
+                for (int i = 0; i < from.Length; i++) from[i] = Nearest(spawns[i], 3f);
+            }
+            Regions = Core.NavPrune.Sort(Count, LinkStart, LinkTo, out keep, out region, Core.NavPrune.MinRegion, from);
+            if (Regions == 0 || keep == null)
+            {
+                Region = region;
+                return 0;
+            }
+            int n = Count, kept = 0;
+            var remap = new int[n];
+            for (int i = 0; i < n; i++) remap[i] = keep[i] ? kept++ : -1;
+
+            var pos = new Vector3[kept];
+            var low = new byte[kept];
+            var high = new byte[kept];
+            var regionOf = new int[kept];
+            var start = new int[kept + 1];
+            var to = new List<int>(LinkTo.Length);
+            var flags = new List<byte>(LinkTo.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int j = remap[i];
+                if (j < 0) continue;
+                pos[j] = Pos[i];
+                low[j] = CoverLow[i];
+                high[j] = CoverHigh[i];
+                regionOf[j] = region[i];
+                start[j] = to.Count;
+                for (int k = LinkStart[i]; k < LinkStart[i + 1]; k++)
+                {
+                    int t = remap[LinkTo[k]];
+                    if (t < 0) continue;
+                    to.Add(t);
+                    flags.Add(LinkFlags[k]);
+                }
+            }
+            start[kept] = to.Count;
+            Pos = pos;
+            CoverLow = low;
+            CoverHigh = high;
+            Region = regionOf;
+            LinkStart = start;
+            LinkTo = to.ToArray();
+            LinkFlags = flags.ToArray();
+            BuildIndex();
+            return n - kept;
+        }
+
         internal int Enclosure(int node)
         {
             if (node < 0 || node >= Count) return 0;
@@ -115,7 +204,11 @@ namespace CW.Bots.Nav
             }
         }
 
-        internal int Nearest(Vector3 p, float maxDist = 12f)
+        /// <summary>
+        /// The nearest place within reach. With <paramref name="goable"/> only places one may choose
+        /// to go to from region <paramref name="from"/> (see <see cref="Goable"/>).
+        /// </summary>
+        internal int Nearest(Vector3 p, float maxDist = 12f, bool goable = false, int from = -1)
         {
             if (_buckets == null || Count == 0) return -1;
             int best = -1;
@@ -136,6 +229,7 @@ namespace CW.Bots.Nav
                         for (int i = 0; i < list.Count; i++)
                         {
                             int n = list[i];
+                            if (goable && !Goable(n, from)) continue;
                             Vector3 d = Pos[n] - p;
                             d.y *= 2f;
                             float sq = d.sqrMagnitude;

@@ -441,6 +441,138 @@ namespace CW.Bots.Tests
 
     public class GameLevelTests
     {
+        /// <summary>Links as the nav grid keeps them: for each place, where one can go from it.</summary>
+        private static void Graph(int count, int[][] links, out int[] start, out int[] to)
+        {
+            var list = new System.Collections.Generic.List<int>();
+            start = new int[count + 1];
+            for (int n = 0; n < count; n++)
+            {
+                start[n] = list.Count;
+                for (int k = 0; k < links.Length; k++) if (links[k][0] == n) list.Add(links[k][1]);
+            }
+            start[count] = list.Count;
+            to = list.ToArray();
+        }
+
+        [Fact]
+        public void Places_with_no_way_out_leave_the_map()
+        {
+            // 0..9: a ring walked both ways (the arena). 10..12: a sealed room. 13,14: a pit one can
+            // drop into from 3. 15,16: a ledge one can drop off onto 5.
+            var links = new System.Collections.Generic.List<int[]>();
+            for (int i = 0; i < 10; i++) { links.Add(new[] { i, (i + 1) % 10 }); links.Add(new[] { (i + 1) % 10, i }); }
+            links.Add(new[] { 10, 11 }); links.Add(new[] { 11, 10 }); links.Add(new[] { 11, 12 }); links.Add(new[] { 12, 11 });
+            links.Add(new[] { 3, 13 }); links.Add(new[] { 13, 14 }); links.Add(new[] { 14, 13 });
+            links.Add(new[] { 15, 16 }); links.Add(new[] { 16, 15 }); links.Add(new[] { 16, 5 });
+            int[] start, to;
+            Graph(17, links.ToArray(), out start, out to);
+
+            bool[] keep;
+            int[] region;
+            Assert.Equal(1, NavPrune.Sort(17, start, to, out keep, out region, 5));
+            Assert.NotNull(keep);
+            for (int i = 0; i < 10; i++) { Assert.True(keep[i]); Assert.Equal(0, region[i]); }
+            for (int i = 10; i <= 14; i++) Assert.False(keep[i], "place " + i + " has no way to the arena");
+            Assert.True(keep[15] && keep[16], "a ledge one can drop from stays");
+            Assert.True(region[15] < 0 && region[16] < 0, "but nobody is sent up there");
+        }
+
+        [Fact]
+        public void Two_big_parts_with_no_link_are_two_regions()
+        {
+            // 0..19 and 20..31: two rings the bake found no way between. 32..34: a sealed box.
+            var links = new System.Collections.Generic.List<int[]>();
+            for (int i = 0; i < 20; i++) { links.Add(new[] { i, (i + 1) % 20 }); links.Add(new[] { (i + 1) % 20, i }); }
+            for (int i = 0; i < 12; i++) { links.Add(new[] { 20 + i, 20 + (i + 1) % 12 }); links.Add(new[] { 20 + (i + 1) % 12, 20 + i }); }
+            links.Add(new[] { 32, 33 }); links.Add(new[] { 33, 34 }); links.Add(new[] { 34, 32 });
+            int[] start, to;
+            Graph(35, links.ToArray(), out start, out to);
+
+            bool[] keep;
+            int[] region;
+            Assert.Equal(2, NavPrune.Sort(35, start, to, out keep, out region, 5));
+            for (int i = 0; i < 20; i++) Assert.Equal(0, region[i]);
+            for (int i = 20; i < 32; i++) { Assert.Equal(1, region[i]); Assert.True(keep[i]); }
+            for (int i = 32; i < 35; i++) Assert.False(keep[i]);
+        }
+
+        [Fact]
+        public void The_ground_outside_the_fence_goes_when_the_spawn_points_are_known()
+        {
+            // 0..19: the ground outside, the biggest stretch. 20..31: the yard people spawn in.
+            // 32..35: a small spawn room with a one-way drop into the yard. 36,37: a pit in the yard.
+            var links = new System.Collections.Generic.List<int[]>();
+            for (int i = 0; i < 20; i++) { links.Add(new[] { i, (i + 1) % 20 }); links.Add(new[] { (i + 1) % 20, i }); }
+            for (int i = 0; i < 12; i++) { links.Add(new[] { 20 + i, 20 + (i + 1) % 12 }); links.Add(new[] { 20 + (i + 1) % 12, 20 + i }); }
+            for (int i = 32; i < 35; i++) { links.Add(new[] { i, i + 1 }); links.Add(new[] { i + 1, i }); }
+            links.Add(new[] { 35, 22 });
+            links.Add(new[] { 25, 36 }); links.Add(new[] { 36, 37 }); links.Add(new[] { 37, 36 });
+            int[] start, to;
+            Graph(38, links.ToArray(), out start, out to);
+
+            bool[] keep;
+            int[] region;
+            Assert.Equal(1, NavPrune.Sort(38, start, to, out keep, out region, 5, new[] { 21, 33, -1 }));
+            for (int i = 0; i < 20; i++) Assert.False(keep[i], "outside the fence");
+            for (int i = 20; i < 32; i++) { Assert.True(keep[i]); Assert.Equal(0, region[i]); }
+            for (int i = 32; i < 36; i++) { Assert.True(keep[i], "the spawn room stays"); Assert.Equal(-1, region[i]); }
+            Assert.False(keep[36] || keep[37], "the pit goes");
+
+            // Spawn points that lead nowhere big were read wrong: the map is sorted without them.
+            Assert.Equal(2, NavPrune.Sort(38, start, to, out keep, out region, 5, new[] { 36 }));
+            Assert.Equal(0, region[3]);
+            Assert.Equal(1, region[24]);
+        }
+
+        [Fact]
+        public void A_map_that_hangs_together_is_left_whole()
+        {
+            var links = new System.Collections.Generic.List<int[]>();
+            for (int i = 0; i < 40; i++) { links.Add(new[] { i, (i + 1) % 40 }); links.Add(new[] { (i + 1) % 40, i }); }
+            int[] start, to;
+            Graph(40, links.ToArray(), out start, out to);
+            bool[] keep;
+            int[] region;
+            Assert.Equal(1, NavPrune.Sort(40, start, to, out keep, out region));
+            Assert.Null(keep);
+            Assert.All(region, delegate(int r) { Assert.Equal(0, r); });
+        }
+
+        [Fact]
+        public void A_doorway_is_a_funnel_and_a_corner_is_not()
+        {
+            // Bits: 0 north, 1 north-east, 2 east, 3 south-east, 4 south, 5 south-west, 6 west, 7 north-west.
+            Assert.True(NavPrune.Funnel((1 << 2) | (1 << 6)));                           // walls east and west, open north and south
+            Assert.Equal(0, NavPrune.FunnelAxis((1 << 2) | (1 << 6)) % 4);                // it runs north-south
+            Assert.True(NavPrune.Funnel((1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7))); // a corridor
+            Assert.False(NavPrune.Funnel(0));                                             // open ground
+            Assert.False(NavPrune.Funnel((1 << 2)));                                      // one wall
+            Assert.False(NavPrune.Funnel((1 << 0) | (1 << 1) | (1 << 2)));                // a corner
+            Assert.False(NavPrune.Funnel((1 << 2) | (1 << 6) | (1 << 0)));                // a dead end: walls on three sides
+            Assert.False(NavPrune.Funnel(0xFF));                                          // boxed in
+        }
+
+        [Fact]
+        public void The_scoreboard_level_reads_as_skill()
+        {
+            int last = 0;
+            for (int i = 0; i <= 100; i++)
+            {
+                float skill = i / 100f;
+                int tier = SkillProfile.TierOf(skill);
+                int[] from = { 1, 15, 35, 55 }, to = { 14, 34, 54, 70 };
+                for (ulong seed = 1; seed < 40; seed++)
+                    Assert.InRange(GameLevel.ShownFor(skill, seed * 7919UL << 13), from[tier], to[tier]);
+                // The same person never drops as they get better.
+                int shown = GameLevel.ShownFor(skill, 424242UL);
+                Assert.True(shown >= last, "skill " + skill + " shows " + shown + " after " + last);
+                last = shown;
+            }
+            Assert.True(GameLevel.ShownFor(0.05f, 9UL) <= 14);
+            Assert.True(GameLevel.ShownFor(0.95f, 9UL) >= 55);
+        }
+
         [Fact]
         public void BandsGiveLevelsInTheirRange()
         {

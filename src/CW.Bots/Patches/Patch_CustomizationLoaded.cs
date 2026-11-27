@@ -44,7 +44,7 @@ namespace CW.Bots.Patches
                 var userInfo = Refl.UserInfo(__instance);
                 var playerInfo = Refl.PlayerInfo(__instance);
                 var brain = dir.BindIdentity(group, userInfo);
-                Refl.SetPlayerIdentity(playerInfo, brain.Level, brain.P.ClanTag, BotDirector.NickColour(brain.P));
+                Refl.SetPlayerIdentity(playerInfo, brain.ShownLevel, brain.P.ClanTag, BotDirector.NickColour(brain.P));
 
                 if (!Plugin.RandomKits.Value || userInfo == null) return;
                 var kit = dir.KitFor(group, userInfo);

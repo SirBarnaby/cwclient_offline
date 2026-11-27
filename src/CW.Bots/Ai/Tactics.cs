@@ -62,6 +62,8 @@ namespace CW.Bots.Ai
                 score -= Mathf.Abs(toThreat - Mathf.Lerp(style.IdealMin, style.IdealMax, 0.5f)) * 0.5f;
 
                 if (toThreat < style.IdealMin * 0.5f) score -= 14f;
+                // A doorway's frame hides you from one side and shows you to the other.
+                if (grid.Funnel(n)) score -= 30f;
                 // Being able to peek is worth 10; only pay for the linecasts when that could change the pick.
                 if (kind == CoverKind.Full && score + 10f > bestScore && CanPeek(p, threat, mask)) score += 10f;
 

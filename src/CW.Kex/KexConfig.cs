@@ -156,6 +156,13 @@ namespace CW.Kex
             ReverbTrace = cfg.Bind(au, "TraceMap", true, "Steam Audio traces the map's own geometry for the reverb time; off uses the quick room estimate only.");
             ReverbRays = cfg.Bind(au, "TraceRays", 2048, "Rays per trace (512-4096). More is steadier and costs more of one background core.");
             MuffleBehindWalls = cfg.Bind(au, "MuffleBehindWalls", true, "With Steam Audio on, sounds with a wall between you and them lose their highs.");
+            // 1.4 made the reverb about ten times louder at the same setting: a slider pushed past 100% to hear the old one comes back once.
+            var levels = cfg.Bind(au, "Levels", 1, "Which loudness the reverb setting was chosen for; the plugin keeps this up to date.");
+            if (levels.Value < 2)
+            {
+                if (ReverbAmount.Value > 1f) ReverbAmount.Value = 1f;
+                levels.Value = 2;
+            }
 
             const string gr = "Graphics";
             RainQuality = cfg.Bind(gr, "RainQuality", 2, "0 low, 1 medium, 2 high: how many drops and splashes rain draws.");

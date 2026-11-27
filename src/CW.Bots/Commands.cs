@@ -126,7 +126,7 @@ namespace CW.Bots
             }
             Plugin.GameLevel.Value = GameLevel.NameOf(band);
             dir.SetBand(band);
-            Refl.Print("botlevel: " + GameLevel.NameOf(band) + " - levels show now, new kits from the next respawn");
+            Refl.Print("botlevel: " + GameLevel.NameOf(band) + " - new kits from the next respawn (the level on the scoreboard shows how well a bot plays, not this)");
         }
 
         private static void BotPersonality(BotDirector dir, string[] args)

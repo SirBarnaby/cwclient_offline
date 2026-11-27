@@ -226,6 +226,11 @@ namespace CW.Bots
 
         internal void Adopt(NavGrid grid)
         {
+            var spawns = NavBaker.SpawnGrounds(Mask);
+            int gone = grid.Tidy(spawns);
+            if (gone > 0 || grid.Regions > 1)
+                Plugin.Log.LogInfo("nav for " + grid.Map + ": " + gone + " places nobody can get to from a spawn point (or walk out of) taken off the map, "
+                                   + grid.Count + " left in " + grid.Regions + " region(s), " + spawns.Count + " spawn point(s)");
             Grid = grid;
             Query = new NavQuery(grid);
             LoadLearned(grid);
@@ -233,7 +238,11 @@ namespace CW.Bots
             foreach (var a in _agents.Values) { a.Destination = -1; a.ClearPath(); a.Replan(); }
 
             Spots = SpotMap.Load(grid.Map);
-            if (Spots != null) Plugin.Log.LogInfo("spots for " + grid.Map + ": " + Spots.Status);
+            if (Spots != null)
+            {
+                int lost = Spots.Bind(grid);
+                Plugin.Log.LogInfo("spots for " + grid.Map + ": " + Spots.Status + (lost > 0 ? ", " + lost + " that cannot be walked to dropped" : string.Empty));
+            }
             else StartCoroutine(BakeSpots(grid, false));
         }
 
@@ -295,6 +304,7 @@ namespace CW.Bots
             {
                 Radius = baker.Radius;
                 Height = baker.Height;
+                baker.Result.Tidy(NavBaker.SpawnGrounds(Mask));
                 NavCache.Save(baker.Result);
                 SpotMap.Delete(map);
                 Adopt(baker.Result);
@@ -310,7 +320,7 @@ namespace CW.Bots
             }
         }
 
-        internal int PickRoamTarget(NavGrid grid, Vector3 from)
+        internal int PickRoamTarget(NavGrid grid, Vector3 from, int region = -1)
         {
             if (grid.Count == 0) return -1;
             int best = -1;
@@ -318,13 +328,13 @@ namespace CW.Bots
             for (int i = 0; i < 24; i++)
             {
                 int n = grid.RandomNode(_rng);
-                if (n < 0) continue;
+                if (n < 0 || !grid.Goable(n, region)) continue;
                 float d = Vector3.Distance(grid.Pos[n], from);
                 if (d < 12f) continue;
                 float score = -Mathf.Abs(d - 55f) + grid.Enclosure(n) * 1.5f + (float)_rng.NextDouble() * 8f;
                 if (score > bestScore) { bestScore = score; best = n; }
             }
-            return best >= 0 ? best : grid.RandomNode(_rng);
+            return best >= 0 ? best : grid.Nearest(from, 30f, true, region);
         }
 
         // ------------------------------------------------------------------ bodies and teams

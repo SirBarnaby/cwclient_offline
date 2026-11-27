@@ -25,6 +25,8 @@ namespace CW.Bots
         private bool _onSidearm;
         private bool _knifeRush;
         private readonly Vector3[] _footwork = new Vector3[4];
+        private float _funnelCheckAt, _funnelUntil;
+        private Vector3 _funnelOut;
 
         // What this person does in this particular fight, rolled against the playbook as it starts.
         private readonly DuelRhythm _duel = new DuelRhythm();
@@ -139,6 +141,15 @@ namespace CW.Bots
             }
             else if (Time.time - Cover.CoverPickedAt > 6f) Cover.Forget();
 
+            // A doorway or a narrow gap is no place to fight from: seen from both ends, nowhere to step
+            // aside. Whoever knows better (some regulars, every veteran) goes on through it or backs out
+            // of it, shooting as they go, and fights from beside the opening.
+            if (dir.Grid != null && b.Skill.Positioning > 0.15f && LeaveFunnel(dir, now, dist))
+            {
+                State = "out of the doorway";
+                return MoveButtons(Yaw, _funnelOut) | CrouchButtons(dir, now, dist);
+            }
+
             // The left-right dance: uneven beats, quick and sometimes faked for the good, long lines
             // or none at all for the new.
             int beat = _strafes ? _duel.Tick(b.Rng, b.Skill.Skill, now) : 0;
@@ -174,6 +185,52 @@ namespace CW.Bots
                 if (b.Rng.Chance(b.P.JumpHabit * 0.6f)) move |= Btn.Jump;
             }
             return move | crouch;
+        }
+
+        /// <summary>
+        /// Standing in a funnel with an enemy in view: picks the way out (on toward the enemy when
+        /// pushing or when that end is nearer, else back) and keeps to it until the body is clear.
+        /// False when the bot is not in one, or the passage is too long to leave in a few steps.
+        /// </summary>
+        private bool LeaveFunnel(BotDirector dir, float now, float dist)
+        {
+            var grid = dir.Grid;
+            if (now >= _funnelCheckAt)
+            {
+                _funnelCheckAt = now + 0.2f;
+                int node = grid.Nearest(Position, 1.2f);
+                int axis = node < 0 ? -1 : NavPrune.FunnelAxis(grid.CoverHigh[node]);
+                if (axis < 0) { _funnelUntil = 0f; return false; }
+                if (now >= _funnelUntil)
+                {
+                    Vector3 along = new Vector3(NavGrid.DX[axis], 0f, NavGrid.DZ[axis]).normalized;
+                    Vector3 toTarget = Eyes.ChestPoint - Position;
+                    toTarget.y = 0f;
+                    if (Vector3.Dot(along, toTarget) < 0f) along = -along;
+                    float ahead = FunnelRun(grid, along), behind = FunnelRun(grid, -along);
+                    if (ahead > 4f && behind > 4f) { _funnelUntil = 0f; return false; }
+                    bool onward = behind > 4f || (ahead <= 4f && (WantsPush(dist) || ahead + 0.6f < behind));
+                    _funnelOut = onward ? along : -along;
+                    _funnelUntil = now + 1.5f;
+                }
+            }
+            if (now >= _funnelUntil) return false;
+            if (NavQuery.DirectWalk(Position, Position + _funnelOut * 1.2f, dir.Radius, dir.Height, dir.Mask)) return true;
+            // That way is shut (someone in it, a crate): the other way, once.
+            _funnelOut = -_funnelOut;
+            return NavQuery.DirectWalk(Position, Position + _funnelOut * 1.2f, dir.Radius, dir.Height, dir.Mask);
+        }
+
+        /// <summary>Metres along a direction until the funnel ends in open ground; 99 when it ends in a wall or goes on.</summary>
+        private float FunnelRun(NavGrid grid, Vector3 along)
+        {
+            for (int k = 1; k <= 5; k++)
+            {
+                int node = grid.Nearest(Position + along * (k * 0.8f), 1f);
+                if (node < 0) return 99f;
+                if (!grid.Funnel(node)) return k * 0.8f;
+            }
+            return 99f;
         }
 
         private int CrouchButtons(BotDirector dir, float now, float dist)

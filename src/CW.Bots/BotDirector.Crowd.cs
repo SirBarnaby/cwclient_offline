@@ -103,7 +103,7 @@ namespace CW.Bots
                 var a = AgentByGroup(group);
                 if (a != null) a.Brain = b;
                 Plugin.Log.LogInfo("bot g" + group + " is " + (b.P.ClanTag.Length > 0 ? "[" + b.P.ClanTag + "] " : string.Empty) + p.Name + " (" + p.Tag + ", "
-                                   + SkillProfile.NameOf(p.Tier) + " " + p.Skill.ToString("F2") + ", lvl " + b.Level + (b.InStack ? ", clan stack" : string.Empty) + ")");
+                                   + SkillProfile.NameOf(p.Tier) + " " + p.Skill.ToString("F2") + ", lvl " + b.ShownLevel + " on the scoreboard, kit of lvl " + b.Level + (b.InStack ? ", clan stack" : string.Empty) + ")");
             }
             Refl.SetProfileIdentity(userInfo, b.P.Name, b.P.ClanTag, NickColour(b.P));
             return b;
@@ -184,7 +184,7 @@ namespace CW.Bots
             foreach (var a in _agents.Values)
             {
                 if (a.Brain == null || a.Server == null) continue;
-                try { Refl.SetPlayerIdentity(Refl.PlayerInfo(a.Server), a.Brain.Level, a.Brain.P.ClanTag, NickColour(a.Brain.P)); }
+                try { Refl.SetPlayerIdentity(Refl.PlayerInfo(a.Server), a.Brain.ShownLevel, a.Brain.P.ClanTag, NickColour(a.Brain.P)); }
                 catch (System.Exception e) { Telemetry.Error("bot level", e); }
             }
         }

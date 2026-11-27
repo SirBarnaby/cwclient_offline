@@ -36,7 +36,8 @@ namespace CW.Bots
 
         /// <summary>
         /// How far along their accounts the bots are: "low", "mid", "high", "max" or "mixed" (each bot its own).
-        /// Decides guns, skills, armour and the level on the scoreboard; it has nothing to do with how well they play.
+        /// Decides guns, skills and armour; it has nothing to do with how well they play. The level on the
+        /// scoreboard is not this one: it shows how well a bot plays (recruit 1-14, regular 15-34, veteran 35-54, elite 55-70).
         /// </summary>
         public static string GameLevel
         {
