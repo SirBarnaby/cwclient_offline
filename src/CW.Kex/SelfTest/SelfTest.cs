@@ -270,7 +270,7 @@ namespace CW.Kex.SelfTest
             }
             BotsLink.Console("botstop");
             Check("loading card closed after READY", LoadingCardGone());
-            if (!Check("local player spawned", LocalAlive())) { yield return Shot("05-no-spawn"); Finish(); yield break; }
+            if (!Check("local player spawned", LocalAlive())) { Line(SpawnState()); yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
             Line(Hud());
             Line(GuiProbe.Describe());
@@ -1166,6 +1166,19 @@ namespace CW.Kex.SelfTest
                 me.Spawn();
             }
             catch (Exception e) { Line("spawn: " + e.Message); }
+        }
+
+        /// <summary>Why nobody spawned: the server lets players in only while a round is going (or one player is alone).</summary>
+        private static string SpawnState()
+        {
+            try
+            {
+                ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
+                return "spawn: server match state " + Peer.ServerGame.MatchState + ", client's " + Peer.ClientGame.MatchState + ", players in match " + RealPlayers()
+                     + (me == null ? ", no local player" : ", local player: team chosen " + me.IsTeamChoosed + ", spectator " + me.IsSpectactor
+                        + ", dead " + (me.playerInfo == null ? "?" : me.playerInfo.dead.ToString()));
+            }
+            catch (Exception e) { return "spawn: state could not be read (" + e.Message + ")"; }
         }
 
         private static bool MatchRunning()
