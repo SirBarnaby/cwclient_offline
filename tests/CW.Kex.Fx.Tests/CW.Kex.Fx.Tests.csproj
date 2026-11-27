@@ -19,6 +19,7 @@
     <Compile Include="../../src/CW.Kex/Fx/Audio/Phonon.cs" Link="Fx/Phonon.cs" />
     <Compile Include="../../src/CW.Kex/Fx/Audio/SteamReverb.cs" Link="Fx/SteamReverb.cs" />
     <Compile Include="../../src/CW.Kex/Fx/Audio/RoomAcoustics.cs" Link="Fx/RoomAcoustics.cs" />
+    <Compile Include="../../src/CW.Kex/Players/JsonSlice.cs" Link="Players/JsonSlice.cs" />
     <None Include="$(SteamAudioLib)" Condition="'$(SteamAudioLib)' != '' And Exists('$(SteamAudioLib)')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>

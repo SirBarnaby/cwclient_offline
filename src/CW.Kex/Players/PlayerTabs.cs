@@ -435,18 +435,52 @@ namespace CW.Kex.Players
             if (menu != null) menu._currentSuitIndex = -1;
 
             MasteringMainLoad request = Main.DatabaseObject.GetComponent<MasteringMainLoad>() ?? Main.DatabaseObject.AddComponent<MasteringMainLoad>();
-            DatabaseEvent.SomeAction then = request.SuccessAction;
             _modsArrived = false;
+            _step = Step.Mods;
+            _deadline = Time.realtimeSinceStartup + 10f;
+            int player = Current;
+            // The game's own handler reads the whole answer, attachment catalogue and all (the same for
+            // every player, and already in memory): two seconds of standing still. Only the player's
+            // own two parts are read here.
+            try
+            {
+                HtmlLayer.Request("adm.php?q=customization/player/main_load",
+                    delegate(string text, string url)
+                    {
+                        if (_step != Step.Mods || Current != player) return;
+                        string own = JsonSlice.TopLevel(text, "load"), suits = JsonSlice.TopLevel(text, "load_suits");
+                        if (suits == null || !suits.StartsWith("{", StringComparison.Ordinal)) { WholeMods(request); return; }
+                        try
+                        {
+                            if (own != null && own.StartsWith("{", StringComparison.Ordinal)) Main.UserInfo.Mastering.Initialize(own);
+                            MasteringSuitsInfo.Instance.Initialize(suits);
+                            // What the game does after its first profile load: the chosen attachments go onto the guns.
+                            if (request.SuccessAction != null) request.SuccessAction();
+                        }
+                        catch (Exception e) { Plugin.Log.LogWarning("player " + player + "'s attachments: " + e.Message); }
+                        _modsArrived = true;
+                    },
+                    delegate(Exception e, string url) { if (_step == Step.Mods && Current == player) WholeMods(request); },
+                    string.Empty, string.Empty);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("player " + player + "'s weapon sets: " + e.Message);
+                WholeMods(request);
+            }
+        }
+
+        /// <summary>The game's own way to load the weapon sets: slow, and what there is when the quick way finds nothing.</summary>
+        private static void WholeMods(MasteringMainLoad request)
+        {
+            DatabaseEvent.SomeAction then = request.SuccessAction;
             request.SuccessAction = delegate
             {
                 request.SuccessAction = then;
-                // What the game does after its first profile load: the chosen attachments go onto the guns.
                 try { if (then != null) then(); }
                 catch (Exception e) { Plugin.Log.LogWarning("player " + Current + "'s attachments: " + e.Message); }
                 _modsArrived = true;
             };
-            _step = Step.Mods;
-            _deadline = Time.realtimeSinceStartup + 10f;
             request.Initialize(new object[0]);
         }
 
