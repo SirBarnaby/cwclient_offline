@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace CW.Kex.Fx.Hdr
 {
@@ -55,7 +59,9 @@ namespace CW.Kex.Fx.Hdr
                 var lens = view.GetComponent<Weather.ScreenDrops>();
                 if (lens != null) Object.Destroy(lens);
                 _on = view.gameObject.AddComponent<HdrCamera>();
-                Plugin.Log.LogInfo("HDR on: " + (HdrCamera.FloatBuffers ? "float buffers" : "no float buffers on this card, bloom and tone curve only"));
+                GameBloom.Hold(view);
+                Plugin.Log.LogInfo("HDR on: " + (HdrCamera.FloatBuffers ? "float buffers" : "no float buffers on this card, bloom and tone curve only")
+                    + (GameBloom.Count > 0 ? "; the game's own bloom held to its stock strength" : string.Empty));
             }
             SetHdr(view, HdrCamera.FloatBuffers);
             SceneLights.HdrScale = HdrCamera.FloatBuffers ? Mathf.Clamp(KexConfig.HdrSun.Value, 1f, 2.5f) : 1f;
@@ -72,6 +78,7 @@ namespace CW.Kex.Fx.Hdr
                     var lens = other.GetComponent<Weather.ScreenDrops>();
                     if (lens != null) Object.Destroy(lens);
                     Extra[i] = other.GetComponent<HdrCamera>() ?? other.gameObject.AddComponent<HdrCamera>();
+                    GameBloom.Hold(other);
                 }
                 SetHdr(other, HdrCamera.FloatBuffers);
             }
@@ -82,6 +89,7 @@ namespace CW.Kex.Fx.Hdr
 
         private static void Detach()
         {
+            GameBloom.Release();
             if (_on != null) Object.Destroy(_on);
             _on = null;
             for (int i = 0; i < Extra.Length; i++)
@@ -121,6 +129,60 @@ namespace CW.Kex.Fx.Hdr
             if (c.hdr != on) c.hdr = on;
 #endif
         }
+    }
+
+    /// <summary>
+    /// The game's own bloom and lens flares, kept at their stock strength while HDR is on. On an
+    /// HDR camera that effect switches itself to float buffers and takes everything brighter than
+    /// its threshold, however bright: a sunlit wall then throws a flare band across the whole view.
+    /// Held to ordinary buffers it sees what it saw without HDR, and adds its glow on top of the
+    /// HDR picture; the glow of what is brighter than white is <see cref="HdrCamera"/>'s job.
+    /// </summary>
+    internal static class GameBloom
+    {
+        private sealed class Was
+        {
+            internal MonoBehaviour Effect;
+            internal FieldInfo Hdr, Blend;
+            internal object HdrWas, BlendWas;
+        }
+
+        private static readonly List<Was> Held = new List<Was>();
+
+        internal static void Hold(Camera c)
+        {
+            // Without float buffers the camera is not an HDR one and the effect is as it always was.
+            if (c == null || !HdrCamera.FloatBuffers || Array.IndexOf(Environment.GetCommandLineArgs(), "-kexbloom=game") >= 0) return;
+            foreach (MonoBehaviour m in c.GetComponents<MonoBehaviour>())
+            {
+                if (m == null || m.GetType().Name != "BloomAndLensFlares") continue;
+                bool known = false;
+                foreach (Was w in Held) known |= w.Effect == m;
+                if (known) continue;
+                try
+                {
+                    FieldInfo hdr = m.GetType().GetField("hdr"), blend = m.GetType().GetField("screenBlendMode");
+                    if (hdr == null || blend == null || !hdr.FieldType.IsEnum || !blend.FieldType.IsEnum) continue;
+                    Held.Add(new Was { Effect = m, Hdr = hdr, Blend = blend, HdrWas = hdr.GetValue(m), BlendWas = blend.GetValue(m) });
+                    hdr.SetValue(m, Enum.ToObject(hdr.FieldType, 2));     // HDRBloomMode.Off
+                    blend.SetValue(m, Enum.ToObject(blend.FieldType, 1)); // BloomScreenBlendMode.Add: screen blending would darken what is brighter than white
+                }
+                catch (Exception e) { Plugin.Log.LogWarning("HDR: the game's bloom could not be held to stock strength: " + e.Message); }
+            }
+        }
+
+        internal static void Release()
+        {
+            foreach (Was w in Held)
+            {
+                if (w.Effect == null) continue;
+                try { w.Hdr.SetValue(w.Effect, w.HdrWas); w.Blend.SetValue(w.Effect, w.BlendWas); }
+                catch (Exception) { }
+            }
+            Held.Clear();
+        }
+
+        internal static int Count { get { return Held.Count; } }
     }
 
     /// <summary>The end of the HDR frame: exposure, tone curve and bloom. Sits on the player's camera.</summary>
