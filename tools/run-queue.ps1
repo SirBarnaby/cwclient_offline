@@ -8,13 +8,18 @@
 # is there again after a restart and later test runs need nobody at the PC. To undo that, delete
 # that file from the Startup folder (Win+R, shell:startup).
 #
-# A request file holds up to two lines:
+# When a newer run-queue.ps1 is put in its place, it starts that one in its own stead between two
+# runs, so that a change to it needs nobody at the PC either.
+#
+# A request file holds up to three lines:
 #   args=-force-d3d11 -kexmute        arguments for the game; only -force-d3d9, -force-d3d11 and
 #                                     CW Kex's own -kex... test switches are accepted
 #   visible=yes                       run on the normal desktop instead of the private one (needed
 #                                     for Direct3D 9, which cannot start on a private desktop). The
 #                                     window is kept off the left edge of the screen. Accepted once
 #                                     per start of this script, and only together with -force-d3d9.
+#   cooldown=5                        wait this many minutes (0 to 30) with the game closed before the
+#                                     run, so that a warm PC does not make a later run look slower
 # Nothing else can be asked of it: no other program, no other folder.
 param(
     [string]$Root = 'C:\Users\barna\ReverseEngineering\cw-build',
@@ -22,6 +27,7 @@ param(
     [string]$Runner,                 # hidden-run.ps1; default <root>\run10\tools\hidden-run.ps1
     [int]$IdleHours = 0,             # end after this many hours without a request; 0 = never
     [switch]$NoAutoStart,            # do not put the starter into the Startup folder
+    [int]$VisibleRuns = 1,           # how many "visible=yes" runs one start of this script accepts
     [int]$PollSeconds = 5
 )
 
@@ -65,13 +71,33 @@ if (-not $NoAutoStart) {
     catch { Say ('could not set the start with Windows: ' + $_.Exception.Message) }
 }
 
-$visibleLeft = 1
+$visibleLeft = $VisibleRuns
+$self = $MyInvocation.MyCommand.Path
+$selfStamp = (Get-Item $self).LastWriteTimeUtc
+$cooled = $null
 $idleSince = Get-Date
 $waitSaid = $null
 Say 'started; waiting for requests (close this window to stop)'
 
 while ($true) {
     if (Test-Path (Join-Path $queue 'stop.txt')) { Say 'stop.txt found; ended'; break }
+    # A newer copy of this script takes over: only here, between two runs.
+    $starter = Join-Path $PSScriptRoot 'Start CW Kex test runs.cmd'
+    if ((Get-Item $self).LastWriteTimeUtc -ne $selfStamp -and (Test-Path $starter)) {
+        Start-Sleep 3   # the copy may still be arriving
+        $errors = $null
+        [void][Management.Automation.Language.Parser]::ParseFile($self, [ref]$null, [ref]$errors)
+        if ($errors -and $errors.Count -gt 0) {
+            Say 'a newer run-queue.ps1 is there but does not read as a script; staying with this one'
+            $selfStamp = (Get-Item $self).LastWriteTimeUtc
+        }
+        else {
+            Say 'a newer run-queue.ps1 is there; it takes over'
+            $mutex.ReleaseMutex(); $mutex.Dispose()
+            Start-Process -FilePath $env:ComSpec -ArgumentList ('/c "' + $starter + '"') -WindowStyle Hidden
+            exit 0
+        }
+    }
     $req = Get-ChildItem -Path $queue -Filter '*.run.txt' -File | Sort-Object Name | Select-Object -First 1
     if (-not $req) {
         if ($IdleHours -gt 0 -and ((Get-Date) - $idleSince).TotalHours -ge $IdleHours) { Say 'no request for a long time; ended'; break }
@@ -82,8 +108,10 @@ while ($true) {
     $name = $req.Name -replace '\.run\.txt$', ''
     $private = $true
     $gameArgs = ''
+    $cooldown = 0
     foreach ($l in @(Get-Content $req.FullName)) {
         if ($l -match '^\s*visible\s*=\s*yes\s*$') { $private = $false }
+        if ($l -match '^\s*cooldown\s*=\s*(\d{1,2})\s*$') { $cooldown = [Math]::Min(30, [int]$Matches[1]) }
         if ($l -match '^\s*args\s*=\s*(.*)$') { $gameArgs = $Matches[1].Trim() }
     }
     $ok = $name -cmatch '^[a-z0-9][a-z0-9-]{0,40}$'
@@ -104,6 +132,12 @@ while ($true) {
         continue
     }
     $waitSaid = $null
+    if ($cooldown -gt 0 -and $cooled -ne $name) {
+        $cooled = $name
+        Say ('request ' + $name + ' waits ' + $cooldown + ' min for the PC to cool down')
+        Start-Sleep ($cooldown * 60)
+        continue   # looks again: the game may have been opened meanwhile
+    }
 
     $out = Join-Path $logs $name
     $command = "& '" + $Runner + "' -OutDir '" + $out + "' -CfgBefore '" + $cfg + "'"
