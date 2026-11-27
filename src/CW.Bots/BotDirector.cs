@@ -231,6 +231,20 @@ namespace CW.Bots
             if (gone > 0 || grid.Regions > 1)
                 Plugin.Log.LogInfo("nav for " + grid.Map + ": " + gone + " places nobody can get to from a spawn point (or walk out of) taken off the map, "
                                    + grid.Count + " left in " + grid.Regions + " region(s), " + spawns.Count + " spawn point(s)");
+            if (grid.Regions > 1 && spawns.Count > 0)
+            {
+                // Which part of the map each spawn point stands in: the way to tell a second play area from a link the bake missed.
+                var where = new System.Text.StringBuilder();
+                for (int i = 0; i < spawns.Count; i++)
+                {
+                    int n = grid.Nearest(spawns[i], 3f);
+                    where.Append(spawns[i].x.ToString("0", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+                         .Append(spawns[i].y.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+                         .Append(spawns[i].z.ToString("0", System.Globalization.CultureInfo.InvariantCulture)).Append(':')
+                         .Append(n < 0 ? "off" : grid.RegionOf(n).ToString()).Append(' ');
+                }
+                Plugin.Log.LogInfo("nav for " + grid.Map + ": spawn points (x,y,z:region) " + where);
+            }
             Grid = grid;
             Query = new NavQuery(grid);
             LoadLearned(grid);

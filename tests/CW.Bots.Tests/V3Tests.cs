@@ -501,28 +501,57 @@ namespace CW.Bots.Tests
         public void The_ground_outside_the_fence_goes_when_the_spawn_points_are_known()
         {
             // 0..19: the ground outside, the biggest stretch. 20..31: the yard people spawn in.
-            // 32..35: a small spawn room with a one-way drop into the yard. 36,37: a pit in the yard.
+            // 32..35: a spawn deck, high up: one drops off it into the yard (35 to 22) and, as the
+            // bake has it, over the fence too (34 to 3). 36,37: a pit in the yard.
             var links = new System.Collections.Generic.List<int[]>();
             for (int i = 0; i < 20; i++) { links.Add(new[] { i, (i + 1) % 20 }); links.Add(new[] { (i + 1) % 20, i }); }
             for (int i = 0; i < 12; i++) { links.Add(new[] { 20 + i, 20 + (i + 1) % 12 }); links.Add(new[] { 20 + (i + 1) % 12, 20 + i }); }
             for (int i = 32; i < 35; i++) { links.Add(new[] { i, i + 1 }); links.Add(new[] { i + 1, i }); }
-            links.Add(new[] { 35, 22 });
+            links.Add(new[] { 35, 22 }); links.Add(new[] { 34, 3 });
             links.Add(new[] { 25, 36 }); links.Add(new[] { 36, 37 }); links.Add(new[] { 37, 36 });
             int[] start, to;
             Graph(38, links.ToArray(), out start, out to);
 
+            // Three people spawn in the yard and one on the deck: only that one leads outside.
             bool[] keep;
             int[] region;
-            Assert.Equal(1, NavPrune.Sort(38, start, to, out keep, out region, 5, new[] { 21, 33, -1 }));
+            Assert.Equal(1, NavPrune.Sort(38, start, to, out keep, out region, 5, new[] { 21, 26, 30, 33, -1 }));
             for (int i = 0; i < 20; i++) Assert.False(keep[i], "outside the fence");
             for (int i = 20; i < 32; i++) { Assert.True(keep[i]); Assert.Equal(0, region[i]); }
-            for (int i = 32; i < 36; i++) { Assert.True(keep[i], "the spawn room stays"); Assert.Equal(-1, region[i]); }
+            for (int i = 32; i < 36; i++) { Assert.True(keep[i], "the spawn deck stays"); Assert.Equal(-1, region[i]); }
             Assert.False(keep[36] || keep[37], "the pit goes");
+
+            // Everyone spawns on the deck: the yard under it and the ground beyond are both where they lead.
+            Assert.Equal(2, NavPrune.Sort(38, start, to, out keep, out region, 5, new[] { 32, 33 }));
+            Assert.Equal(0, region[3]);
+            Assert.Equal(1, region[24]);
 
             // Spawn points that lead nowhere big were read wrong: the map is sorted without them.
             Assert.Equal(2, NavPrune.Sort(38, start, to, out keep, out region, 5, new[] { 36 }));
             Assert.Equal(0, region[3]);
             Assert.Equal(1, region[24]);
+        }
+
+        [Fact]
+        public void A_big_spawn_deck_leads_to_the_yard_and_not_back()
+        {
+            // 0..11: the yard. 12..19: a deck big enough to be a region, with a drop into the yard.
+            var links = new System.Collections.Generic.List<int[]>();
+            for (int i = 0; i < 12; i++) { links.Add(new[] { i, (i + 1) % 12 }); links.Add(new[] { (i + 1) % 12, i }); }
+            for (int i = 0; i < 8; i++) { links.Add(new[] { 12 + i, 12 + (i + 1) % 8 }); links.Add(new[] { 12 + (i + 1) % 8, 12 + i }); }
+            links.Add(new[] { 15, 4 });
+            int[] start, to;
+            Graph(20, links.ToArray(), out start, out to);
+
+            bool[] keep;
+            int[] region;
+            Assert.Equal(2, NavPrune.Sort(20, start, to, out keep, out region, 5, new[] { 2, 13 }));
+            Assert.Null(keep);
+            bool[] leads = NavPrune.Leads(20, start, to, region, 2);
+            int yard = region[0], deck = region[12];
+            Assert.True(leads[deck * 2 + yard], "off the deck into the yard");
+            Assert.False(leads[yard * 2 + deck], "no way back up");
+            Assert.True(leads[yard * 2 + yard] && leads[deck * 2 + deck]);
         }
 
         [Fact]

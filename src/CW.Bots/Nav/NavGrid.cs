@@ -76,9 +76,18 @@ namespace CW.Bots.Nav
         /// </summary>
         internal bool Goable(int node, int from = -1)
         {
-            int r = RegionOf(node);
-            return r >= 0 && (from < 0 || from == r);
+            return CanGo(from, RegionOf(node));
         }
+
+        /// <summary>Can a body in region <paramref name="from"/> (-1: in none) get to region <paramref name="to"/>?</summary>
+        internal bool CanGo(int from, int to)
+        {
+            if (to < 0) return false;
+            if (from < 0 || from == to) return true;
+            return _leads != null && from < Regions && to < Regions && _leads[from * Regions + to];
+        }
+
+        private bool[] _leads;
 
         /// <summary>Walls close on both sides, open ahead and behind: a doorway, a gap, a narrow corridor.</summary>
         internal bool Funnel(int node)
@@ -105,6 +114,7 @@ namespace CW.Bots.Nav
             if (Regions == 0 || keep == null)
             {
                 Region = region;
+                _leads = Regions > 1 ? Core.NavPrune.Leads(Count, LinkStart, LinkTo, Region, Regions) : null;
                 return 0;
             }
             int n = Count, kept = 0;
@@ -143,6 +153,7 @@ namespace CW.Bots.Nav
             LinkStart = start;
             LinkTo = to.ToArray();
             LinkFlags = flags.ToArray();
+            _leads = Regions > 1 ? Core.NavPrune.Leads(Count, LinkStart, LinkTo, Region, Regions) : null;
             BuildIndex();
             return n - kept;
         }

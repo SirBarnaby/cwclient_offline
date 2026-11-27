@@ -175,6 +175,11 @@ namespace CW.Kex.SelfTest
             int ownerId = (int)Main.UserInfo.userID;
             if (Check("the switch to player two starts", CW.Kex.Players.PlayerTabs.Begin(2)))
             {
+                // A first visit still asks the server for the player: what is on screen half a second in?
+                yield return Wait(0.5f);
+                Line("half a second into the switch: profile " + (Main.UserInfo != null && Main.UserInfo.ProfileLoaded ? "in the menu (" + Main.UserInfo.nick + ")" : "not yet there")
+                     + (CW.Kex.Players.PlayerTabs.Busy ? ", weapon sets still loading" : ", all loaded"));
+                yield return Shot("01a-player-two-half-a-second-in");
                 until = Time.realtimeSinceStartup + 40f;
                 while (CW.Kex.Players.PlayerTabs.Busy && Time.realtimeSinceStartup < until) yield return Wait(0.2f);
                 yield return Wait(1.5f);

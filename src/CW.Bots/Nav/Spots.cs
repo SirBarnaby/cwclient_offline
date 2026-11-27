@@ -50,6 +50,7 @@ namespace CW.Bots.Nav
         internal readonly List<Vector3> Lanes = new List<Vector3>();
         /// <summary>The region each lane is in, in step with <see cref="Lanes"/>.</summary>
         internal readonly List<int> LaneRegion = new List<int>();
+        private NavGrid _grid;
         internal string Status = "idle";
         internal bool Cancelled;
 
@@ -238,7 +239,7 @@ namespace CW.Bots.Nav
                 {
                     var s = Spots[i];
                     if (s.Kind != kinds[k] || Time.time < s.BurnedUntil || s == avoid) continue;
-                    if (region >= 0 && s.Region != region) continue;
+                    if (region >= 0 && !(_grid != null ? _grid.CanGo(region, s.Region) : s.Region == region)) continue;
                     if (maxDist > 0f && (s.Pos - near).sqrMagnitude > maxDist * maxDist) continue;
                     pool.Add(s);
                 }
@@ -258,6 +259,7 @@ namespace CW.Bots.Nav
         /// </summary>
         internal int Bind(NavGrid grid)
         {
+            _grid = grid;
             int before = Spots.Count;
             for (int i = Spots.Count - 1; i >= 0; i--)
             {

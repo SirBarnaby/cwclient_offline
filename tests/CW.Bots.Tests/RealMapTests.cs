@@ -72,6 +72,40 @@ namespace CW.Bots.Tests
         }
 
         [Fact]
+        public void On_day7_the_ground_outside_the_fence_goes()
+        {
+            Map m = Maps().Find(delegate(Map x) { return x.Name == "day7"; });
+            if (m == null) return;
+            // The map's spawn points as the game logged them (x, y, z). One stands on a deck 7 m up,
+            // from where the bake has a drop over the fence.
+            float[] at =
+            {
+                15, -0.2f, 24, 28, -0.2f, 0, 46, -0.2f, 22, 29, -0.2f, -16, -6, -0.2f, -3, 5, -0.2f, 10, 14, -0.2f, 14, 38, -0.2f, -11, 35, -0.2f, 6,
+                27, -0.2f, 19, 55, 6.9f, -4, 5, -0.1f, -18, -6, -0.2f, -3, 1, -0.1f, -11, 28, -0.2f, -11, -20, -0.2f, 27, 35, -0.2f, 21
+            };
+            var spawns = new int[at.Length / 3];
+            for (int i = 0; i < spawns.Length; i++) spawns[i] = Nearest(m, at[i * 3], at[i * 3 + 1], at[i * 3 + 2]);
+
+            bool[] keep;
+            int[] region;
+            int regions = NavPrune.Sort(m.Count, m.Start, m.To, out keep, out region, NavPrune.MinRegion, spawns);
+            Assert.Equal(1, regions);
+            int kept = 0, yard = 0, outside = 0;
+            for (int i = 0; i < m.Count; i++)
+            {
+                if (!keep[i]) continue;
+                kept++;
+                if (region[i] == 0) yard++;
+                // The yard lies inside x -22..58, z -18..38; the ground beyond (at -0.2) runs to the edge of the bake.
+                if (m.Y[i] < 1f && (m.X[i] < -27f || m.X[i] > 63f || m.Z[i] < -30f || m.Z[i] > 60f)) outside++;
+            }
+            _out.WriteLine("day7 with its spawn points: " + kept + " of " + m.Count + " places kept, " + yard + " in the yard");
+            Assert.Equal(0, outside);
+            Assert.InRange(yard, 2900, 3200);
+            Assert.InRange(kept, yard, yard + 800);
+        }
+
+        [Fact]
         public void Every_place_left_on_a_real_map_has_a_way_into_play()
         {
             foreach (Map m in Maps())

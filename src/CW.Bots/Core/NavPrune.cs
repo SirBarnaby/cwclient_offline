@@ -11,10 +11,11 @@ namespace CW.Bots.Core
     ///
     /// A "region" is a part of the map in which every place can be reached from every other, big
     /// enough to be somewhere people play (<see cref="MinRegion"/> places). Most maps have one; some
-    /// have a second the bake found no link to. Where the spawn points are known, only what a body
-    /// can get to from one of them counts: on several maps the biggest stretch of floor the bake
-    /// found is the ground outside the fence. Places that cannot get to any region are thrown away
-    /// with the ways into them. Places that can get to one but are in none (a spawn ledge one drops
+    /// have a second the bake found no link to. Where the spawn points are known, a region must hold
+    /// one, or be where at least half of them lead (an arena under spawn ledges): on several maps the
+    /// biggest stretch of floor the bake found is the ground outside the fence, which one spawn point
+    /// on a high deck "leads" to by a drop over it. Places that cannot get to any region, or that no
+    /// spawn point leads to, are thrown away with the ways into them. Places that can get to one but are in none (a spawn ledge one drops
     /// off, a low roof) stay, so a body there still finds its way down, but they are never chosen as
     /// somewhere to go, and nobody is sent to a region other than the one they are in.
     /// </summary>
@@ -22,9 +23,6 @@ namespace CW.Bots.Core
     {
         /// <summary>The fewest places that make a region: about a hundred square metres of floor.</summary>
         public const int MinRegion = 200;
-
-        /// <summary>The fewest places that make a region of a group people spawn in.</summary>
-        public const int MinSpawnRegion = 24;
 
         /// <summary>
         /// <paramref name="keep"/>: the places to keep (null: keep all). <paramref name="region"/>:
@@ -106,53 +104,58 @@ namespace CW.Bots.Core
                 sizes.Add(size);
             }
 
-            // What a body can get to from a spawn point, and the groups that hold one.
+            // From each spawn point: what a body can get to, the group it stands in, and the groups it leads to.
             bool[] reached = null;
-            bool[] spawnGroup = null;
+            bool[] home = null;
+            int[] votes = null;
+            int voters = 0;
             if (spawns != null)
             {
-                var seen = new bool[count];
-                var home = new bool[sizes.Count];
-                int top = 0;
+                var stamp = new int[count];
+                var groupStamp = new int[sizes.Count];
+                home = new bool[sizes.Count];
+                votes = new int[sizes.Count];
                 for (int i = 0; i < spawns.Length; i++)
                 {
                     int s = spawns[i];
                     if (s < 0 || s >= count) continue;
                     home[group[s]] = true;
-                    if (seen[s]) continue;
-                    seen[s] = true;
+                    int mark = ++voters, top = 0;
+                    stamp[s] = mark;
                     stack[top++] = s;
-                }
-                bool any = top > 0;
-                while (top > 0)
-                {
-                    int n = stack[--top];
-                    for (int k = linkStart[n]; k < linkStart[n + 1]; k++)
+                    while (top > 0)
                     {
-                        int t = linkTo[k];
-                        if (seen[t]) continue;
-                        seen[t] = true;
-                        stack[top++] = t;
+                        int n = stack[--top];
+                        int g = group[n];
+                        if (groupStamp[g] != mark) { groupStamp[g] = mark; votes[g]++; }
+                        for (int k = linkStart[n]; k < linkStart[n + 1]; k++)
+                        {
+                            int t = linkTo[k];
+                            if (stamp[t] == mark) continue;
+                            stamp[t] = mark;
+                            stack[top++] = t;
+                        }
                     }
                 }
-                if (any) { reached = seen; spawnGroup = home; }
+                if (voters > 0)
+                {
+                    reached = new bool[count];
+                    for (int n = 0; n < count; n++) reached[n] = stamp[n] != 0;
+                }
             }
 
-            // The big groups are the regions, numbered from the biggest. A group people spawn in
-            // counts when it is small too (a spawn room with one way out, or none the bake found).
+            // The big groups are the regions, numbered from the biggest.
             int need = Math.Min(minRegion, Math.Max(1, count / 4));
-            int needHome = Math.Min(need, MinSpawnRegion);
             var big = new System.Collections.Generic.List<int>();
-            var first = new int[sizes.Count];
-            for (int n = count - 1; n >= 0; n--) first[group[n]] = n;
             for (int pass = 0; pass < 2 && big.Count == 0; pass++)
             {
-                // If nothing a spawn point leads to is big enough, the spawn points were read wrong: go without them.
-                if (pass == 1) { if (reached == null) break; reached = null; spawnGroup = null; }
+                // If nowhere people spawn is big enough, the spawn points were read wrong: go without them.
+                if (pass == 1) { if (reached == null) break; reached = null; }
                 for (int g = 0; g < sizes.Count; g++)
                 {
-                    if (reached != null && !reached[first[g]]) continue;
-                    if (sizes[g] >= need || (spawnGroup != null && spawnGroup[g] && sizes[g] >= needHome)) big.Add(g);
+                    if (sizes[g] < need) continue;
+                    if (reached != null && !home[g] && votes[g] * 2 < voters) continue;
+                    big.Add(g);
                 }
             }
             big.Sort(delegate(int a, int b) { return sizes[b].CompareTo(sizes[a]); });
@@ -186,6 +189,36 @@ namespace CW.Bots.Core
             }
             for (int n = 0; n < count; n++) if (!stay[n]) { keep = stay; break; }
             return big.Count;
+        }
+
+        /// <summary>
+        /// Which regions lead to which: entry [a * regions + b] says a body in region a can get to
+        /// region b (a spawn deck one drops off into the yard leads to the yard, not the other way).
+        /// </summary>
+        public static bool[] Leads(int count, int[] linkStart, int[] linkTo, int[] region, int regions)
+        {
+            var leads = new bool[regions * regions];
+            if (regions < 2) { if (regions == 1) leads[0] = true; return leads; }
+            var stamp = new int[count];
+            var stack = new int[count];
+            for (int r = 0; r < regions; r++)
+            {
+                int mark = r + 1, top = 0;
+                for (int n = 0; n < count; n++) if (region[n] == r) { stamp[n] = mark; stack[top++] = n; }
+                while (top > 0)
+                {
+                    int n = stack[--top];
+                    if (region[n] >= 0) leads[r * regions + region[n]] = true;
+                    for (int k = linkStart[n]; k < linkStart[n + 1]; k++)
+                    {
+                        int t = linkTo[k];
+                        if (stamp[t] == mark) continue;
+                        stamp[t] = mark;
+                        stack[top++] = t;
+                    }
+                }
+            }
+            return leads;
         }
 
         /// <summary>

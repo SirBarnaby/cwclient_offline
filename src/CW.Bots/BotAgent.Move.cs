@@ -334,7 +334,7 @@ namespace CW.Bots
                 {
                     int pick = b.Rng.Next(spots.Lanes.Count);
                     // Only lanes of the part of the map the bot is in: there is no way to the others.
-                    if (_region >= 0 && pick < spots.LaneRegion.Count && spots.LaneRegion[pick] != _region) continue;
+                    if (_region >= 0 && pick < spots.LaneRegion.Count && !dir.Grid.CanGo(_region, spots.LaneRegion[pick])) continue;
                     Vector3 lane = spots.Lanes[pick];
                     float d = Vector3.Distance(lane, Position);
                     if (d < 12f) continue;
@@ -693,11 +693,10 @@ namespace CW.Bots
             int region = grid.RegionOf(start);
             if (region >= 0 && region != _region)
             {
-                // Dropped off a ledge into the map, or carried to another part of it: the goal was chosen for the old
-                // place. (Walking past a ledge's edge, a place in no region, changes nothing.)
-                bool moved = _region >= 0;
+                // Dropped off a ledge into the map, or carried to another part of it: a goal there is no way to from
+                // here goes. (Walking past a ledge's edge, a place in no region, changes nothing.)
                 _region = region;
-                if (moved || !grid.Goable(Destination, region)) { Destination = -1; _goal = Goal.None; return false; }
+                if (!grid.Goable(Destination, region)) { Destination = -1; _goal = Goal.None; return false; }
             }
             if (Destination < 0) return false;
 
