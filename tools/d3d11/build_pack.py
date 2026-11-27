@@ -26,7 +26,10 @@ HLSLC = os.environ.get('HLSLC', '/root/d3d11/tool/hlslc')
 # Shaders the pack builds from their Direct3D 9 programs although the game ships Direct3D 11 ones.
 # The bullet smoke trail's fade runs below zero; Direct3D 9 cuts a vs_2_0 colour off at 0 and the
 # game's Direct3D 11 program does not, which drew black streaks on an HDR picture.
-FORCE = {'Custom/TracerSmoke'}
+# The three FXAA shaders' Direct3D 11 pixel programs read the picture position from the slot where
+# their vertex programs put the screen position, so maps that ship those builds (lighthouse, site
+# and seven more) drew the view upside down at quarter size.
+FORCE = {'Custom/TracerSmoke', 'Hidden/FXAA Preset 2', 'Hidden/FXAA Preset 3', 'Hidden/FXAA II'}
 
 
 class Sub:

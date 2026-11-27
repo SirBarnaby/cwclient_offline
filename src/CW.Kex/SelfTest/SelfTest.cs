@@ -275,6 +275,7 @@ namespace CW.Kex.SelfTest
             yield return Shot("05-in-match");
             Line(TerrainState());
             Line(CameraEffects());
+            yield return ViewInPlace();
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-kexfxprobe") >= 0) yield return EffectProbe();
 
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
@@ -392,6 +393,77 @@ namespace CW.Kex.SelfTest
         /// -kexfxprobe: a picture with each whole-screen effect of the player's camera switched off in
         /// turn, and the shaders each one draws with, to find the one behind a fault in the picture.
         /// </summary>
+        /// <summary>
+        /// The player's view with the game's whole-screen effects on, set against the same view with
+        /// them off. The effects tint and blur, so the two stay alike in shape; an effect that draws
+        /// the view shifted, shrunk or upside down (the game's own Direct3D 11 FXAA did) does not.
+        /// </summary>
+        private static IEnumerator ViewInPlace()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) yield break;
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var effects = new List<MonoBehaviour>();
+            foreach (MonoBehaviour m in cam.GetComponents<MonoBehaviour>())
+            {
+                if (m == null || !m.enabled) continue;
+                Type t = m.GetType();
+                if (t.GetMethod("OnRenderImage", all) == null || t.Namespace != null && t.Namespace.StartsWith("CW.Kex")) continue;
+                effects.Add(m);
+            }
+            if (effects.Count == 0) yield break;
+            yield return new WaitForEndOfFrame();
+            float[] with = Brightness();
+            foreach (MonoBehaviour m in effects) m.enabled = false;
+            yield return Wait(0.5f);
+            yield return new WaitForEndOfFrame();
+            float[] without = Brightness();
+            foreach (MonoBehaviour m in effects) if (m != null) m.enabled = true;
+            yield return Wait(0.3f);
+            if (with == null || without == null) { Line("view with camera effects on against off: no picture could be read"); yield break; }
+            double a = 0, b = 0;
+            for (int i = 0; i < with.Length; i++) { a += with[i]; b += without[i]; }
+            a /= with.Length; b /= with.Length;
+            double ab = 0, aa = 0, bb = 0;
+            for (int i = 0; i < with.Length; i++)
+            {
+                double x = with[i] - a, y = without[i] - b;
+                ab += x * y; aa += x * x; bb += y * y;
+            }
+            // A flat picture (looking at a wall or the sky) has no shape to compare.
+            if (aa < 1e-4 || bb < 1e-4) { Line("view with camera effects on against off: too flat to compare"); yield break; }
+            double alike = ab / Math.Sqrt(aa * bb);
+            Line("view with camera effects on against off: " + alike.ToString("0.00", CultureInfo.InvariantCulture) + " alike (1 = same shape)");
+            Check("camera effects leave the view in place", alike > 0.6);
+        }
+
+        /// <summary>The finished frame's brightness on a 64 by 36 grid; null when it cannot be read.</summary>
+        private static float[] Brightness()
+        {
+            try
+            {
+                var picture = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+                picture.ReadPixels(new Rect(0f, 0f, Screen.width, Screen.height), 0, 0);
+                picture.Apply();
+                Color32[] px = picture.GetPixels32();
+                int w = picture.width, h = picture.height;
+                UnityEngine.Object.Destroy(picture);
+                const int gw = 64, gh = 36;
+                var grid = new float[gw * gh];
+                for (int gy = 0; gy < gh; gy++)
+                    for (int gx = 0; gx < gw; gx++)
+                    {
+                        int x0 = gx * w / gw, x1 = (gx + 1) * w / gw, y0 = gy * h / gh, y1 = (gy + 1) * h / gh;
+                        long sum = 0; int n = 0;
+                        for (int y = y0; y < y1; y += 2)
+                            for (int x = x0; x < x1; x += 2) { Color32 c = px[y * w + x]; sum += c.r + 2 * c.g + c.b; n++; }
+                        grid[gy * gw + gx] = n > 0 ? sum / (float)(n * 4 * 255) : 0f;
+                    }
+                return grid;
+            }
+            catch (Exception) { return null; }
+        }
+
         private static IEnumerator EffectProbe()
         {
             Camera cam = Camera.main;
