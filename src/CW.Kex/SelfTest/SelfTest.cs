@@ -37,12 +37,22 @@ namespace CW.Kex.SelfTest
         private static int _pass, _fail;
         /// <summary>The game mode hosted when the map asked for has no deathmatch (so no gun game); -1 otherwise.</summary>
         private static int _tourMode = -1;
+        /// <summary>
+        /// The stages <c>-kexonly=&lt;stage&gt;</c> asked for (the switch can be given more than once); null runs
+        /// them all. A run always goes from the menu into a match and spawns; the stages are what it
+        /// does besides: menu, gun, play, views, display, storm, sound, split, extra. A stage that is
+        /// not one of these (<c>-kexonly=spawn</c>) leaves only that short way in and out.
+        /// </summary>
+        private static HashSet<string> _only;
+        private static int _spawnHeld;
         private static volatile string _step = "start";
         private static float _stepSince, _deadline;
         private static volatile int _frame;
         private static volatile bool _finished;
 
         private static bool Running => _dir != null && !_finished;
+
+        private static bool Do(string stage) { return _only == null || _only.Contains(stage); }
 
         internal static void StartIfRequested(MonoBehaviour host)
         {
@@ -55,6 +65,13 @@ namespace CW.Kex.SelfTest
             Directory.CreateDirectory(_dir);
             KeepPreviousRun();
             Line("CW Kex self-test " + Plugin.Version + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                if (!a.StartsWith("-kexonly=", StringComparison.OrdinalIgnoreCase)) continue;
+                if (_only == null) _only = new HashSet<string>();
+                _only.Add(a.Substring(9).ToLowerInvariant());
+            }
+            if (_only != null) Line("short run: only " + string.Join(", ", new List<string>(_only).ToArray()));
             // Nobody is at the PC, so the window may never get focus; keep the game ticking anyway.
             Application.runInBackground = true;
             // The test flips settings to show them; none of that is written to the player's settings file.
@@ -148,6 +165,8 @@ namespace CW.Kex.SelfTest
             Check("CREATE GAME button patched into the main menu", info != null && info.Transpilers.Count > 0);
             yield return Shot("01-main-menu");
 
+            if (Do("menu"))
+            {
             // 1b. The player tabs: over to player two and back.
             Step("player tabs");
             var tabs = Harmony.GetPatchInfo(AccessTools.Method(typeof(MainGUI), "InterfaceGUI"));
@@ -201,6 +220,7 @@ namespace CW.Kex.SelfTest
             }
             Line("second speaker devices: " + string.Join(" | ", WaveOut.DeviceNames().ToArray()));
             Line("second speaker: " + (SecondSpeaker.Active ? "on \"" + SecondSpeaker.OpenedName + "\"" : "off"));
+            }
 
             // 3. Create game window, set up a gun game.
             Step("create game window");
@@ -270,6 +290,7 @@ namespace CW.Kex.SelfTest
             }
             BotsLink.Console("botstop");
             Check("loading card closed after READY", LoadingCardGone());
+            if (_spawnHeld > 0) Line("spawn: held back " + _spawnHeld + " time(s) until the game had told the server that loading is finished");
             if (!Check("local player spawned", LocalAlive())) { Line(SpawnState()); yield return Shot("05-no-spawn"); Finish(); yield break; }
             yield return Wait(4f);
             Line(Hud());
@@ -280,7 +301,7 @@ namespace CW.Kex.SelfTest
             yield return ViewInPlace();
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-kexfxprobe") >= 0) yield return EffectProbe();
 
-            if (_tourMode < 0)
+            if (_tourMode < 0 && Do("gun"))
             {
             ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
             int expected = GunGameServer.GunAt(0);
@@ -312,6 +333,8 @@ namespace CW.Kex.SelfTest
             }
             else Line("players in match: " + RealPlayers());
 
+            if (Do("play"))
+            {
             // 6. Movement and bots over half a minute.
             Step("play 30 s");
             BotsLink.Console("botstart");
@@ -335,12 +358,13 @@ namespace CW.Kex.SelfTest
                 if (p == null || p.playerInfo == null || Decoy(p)) continue;
                 Line("  " + p.playerInfo.Nick + (_tourMode < 0 ? ": level " + (GunGameServer.LevelOf(p.ID) + 1) : string.Empty));
             }
+            }
 
             // 7. The effects, one after another, each with a picture.
-            yield return EffectsTour();
+            if (Do("views") || Do("display") || Do("storm") || Do("sound") || Do("split")) yield return EffectsTour();
 
             // 8. Extra steps other plugins' tests add, still in the match.
-            yield return ExtraSteps();
+            if (Do("extra")) yield return ExtraSteps();
 
             int matchErrors = Diagnostics.GameLogMirror.Count - errorsAtLoad;
             Check("no game errors during the match (" + matchErrors + ")", matchErrors == 0);
@@ -600,7 +624,7 @@ namespace CW.Kex.SelfTest
                 Line("Direct3D 11: " + Fx.Dx11.ShaderPack.Describe());
                 Check("the engine accepted every Direct3D 11 shader of the pack", Fx.Dx11.ShaderPack.Refused.Count == 0);
             }
-            yield return ViewTour("20-view", 6);
+            if (Do("views")) yield return ViewTour("20-view", 6);
             Line("smooth hosting " + (KexConfig.SmoothHosting.Value ? "on" : "off") + ": own view sent " + OwnSendRate() + " times a second, shown " + CVars.p_interpolateTime.ToString("F3") + " s late");
 
             KexConfig.Hdr.Value = true;
@@ -610,9 +634,9 @@ namespace CW.Kex.SelfTest
             Check("HDR rendering runs", Fx.Hdr.HdrPipeline.Active);
             if (Fx.Hdr.GameBloom.Count > 0) Check("the game's bloom lays its glow over the HDR picture with CW Kex's blend (" + Fx.Hdr.GameBloom.Count + " held)", Fx.Hdr.GameBloom.OwnBlend);
             yield return Shot("11-hdr");
-            yield return ViewTour("21-hdr-view", 6);
+            if (Do("views")) yield return ViewTour("21-hdr-view", 6);
 
-            if (Fx.Dx11.ShaderPack.OnDirect3D11)
+            if (Fx.Dx11.ShaderPack.OnDirect3D11 && Do("display"))
             {
                 // HDR on the display. The test cannot see an HDR screen, so it checks that frames reach
                 // the 16-bit swap chain and photographs the frame it sends, with paper white as white.
@@ -634,6 +658,8 @@ namespace CW.Kex.SelfTest
                 yield return ViewTour("24-hdr-display-view", 6, true);
             }
 
+            if (Do("storm"))
+            {
             KexConfig.Weather.Value = "storm";
             KexConfig.ScreenDrops.Value = true;
             KexConfig.WetSurfaces.Value = true;
@@ -660,7 +686,10 @@ namespace CW.Kex.SelfTest
                 yield return Shot("14-debris-and-blast");
             }
             else Line("debris: nothing solid in front of the camera to hit");
+            }
 
+            if (Do("sound"))
+            {
             // The game pauses its sound while its window is not the one in use. For this check the
             // sound engine runs, at no volume, so nothing is heard over the player's own work.
             bool wasPaused = AudioListener.pause;
@@ -693,8 +722,9 @@ namespace CW.Kex.SelfTest
             else
                 Check("Steam Audio reverb started", ringing);
             KexConfig.SteamAudio.Value = false;
+            }
 
-            if (BotsLink.Available)
+            if (BotsLink.Available && Do("split"))
             {
                 BotsLink.Console("split 2");
                 yield return Wait(6f);
@@ -1162,6 +1192,10 @@ namespace CW.Kex.SelfTest
             {
                 ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
                 if (me == null || me.playerInfo == null || !me.playerInfo.dead && !me.IsSpectactor) return;
+                // The game tells the server that loading is finished two seconds after the map is in.
+                // Until then the server answers nobody: a spawn asked for earlier happens there and the
+                // client never hears of it, and stays a spectator for the rest of the match.
+                if (me.loadingState != LoadingState.clientFinishedLoading) { _spawnHeld++; return; }
                 if (!me.IsTeamChoosed) me.ChooseTeam(PlayerType.bear);
                 me.Spawn();
             }
