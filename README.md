@@ -65,6 +65,10 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   have a keyboard and mouse of their own.
 - **One settings page.** A CW KEX button in Settings opens every switch above in groups: Gun game,
   Movement, Sound, Weather, HDR, PhysX effects, Split-screen, Player controls.
+- **Starts every time.** `Play Contract Wars.cmd` starts the local server, then the game. When Windows has
+  reserved the server's port for its virtual machines (Hyper-V, WSL), the server moves to the next free
+  port and the game follows (`CWServer\choose-port.ps1`). A start that comes up as a tiny window, or as
+  a window as large as the desktop, is put back to the size and full screen you chose.
 - **Skill reset.** The game's own Skills reset button now works offline (server patch below), so you
   can pick your own skills; unlock-all no longer re-unlocks them.
 
@@ -132,6 +136,7 @@ must run elevated, as its manifest asks.
 | `tests/CW.Bots.Tests` | xunit tests for the Unity-free bot brain (`src/CW.Bots/Core`), net8 |
 | `tests/CW.Kex.Fx.Tests` | xunit tests for the reverb against the real Steam Audio library |
 | `tests/CW.Kex.Typecheck` | Compiles the effects against a stand-in engine, for machines without the game |
+| `src/Play Contract Wars.cmd`, `src/CWServer/choose-port.ps1` | The launcher in the game folder and its port picker (into `CWServer\`) |
 | `server/cw-server-skill-reset.patch` | Patch for EFT-SDK/CW.Server: working skill reset, unlock-all respects it |
 | `lib/` | Publicized `Assembly-CSharp.dll` (made from game files, never committed) |
 
