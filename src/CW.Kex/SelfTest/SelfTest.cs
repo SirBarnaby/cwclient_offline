@@ -684,6 +684,27 @@ namespace CW.Kex.SelfTest
             Line("rain on the gun: " + Fx.Weather.WeatherDirector.GunRainReport);
             Line("wet world: " + Fx.Weather.WeatherDirector.WorldReport);
             yield return Shot("13-storm-wet");
+            // The drops on the gun, close. The spawn is often under a roof, where none reach the gun:
+            // there the test lets them land anyway, since the picture is of how they are drawn.
+            bool roofed = Fx.Weather.WeatherDirector.OpenSky < 0.5f;
+            Fx.Weather.WeatherDirector.GunUnderOpenSky = roofed;
+            if (roofed) Line("under a roof: drops are let onto the gun for the next pictures");
+            yield return Wait(3f);
+            Check("drops sit on the gun (" + Fx.Weather.WeatherDirector.GunRainReport + ")", Fx.Weather.WeatherDirector.GunBeads > 0);
+            Line("drops drawn: " + Fx.Weather.WeatherDirector.GunRainDraw);
+            yield return Shot("12b-gun-rain");
+            yield return FrameClip.Record(Path.Combine(_dir, "clip-gun-rain.rgb"), 4f, 20f, null);
+            Line(FrameClip.Last);
+            // The same drops big and red: behind what covers them, then on top of everything.
+            Fx.Weather.GunRain.Probe = 1;
+            yield return Wait(0.5f);
+            Line("drops drawn (big, red): " + Fx.Weather.WeatherDirector.GunRainDraw);
+            yield return Shot("12c-gun-rain-probe");
+            Fx.Weather.GunRain.Probe = 2;
+            yield return Wait(0.5f);
+            yield return Shot("12d-gun-rain-probe-on-top");
+            Fx.Weather.GunRain.Probe = 0;
+            Fx.Weather.WeatherDirector.GunUnderOpenSky = false;
             // The ground ahead: puddles, drips off edges, splashes, filmed with the view tipped down.
             yield return LookDown(22f);
             yield return Wait(2f);
@@ -891,7 +912,7 @@ namespace CW.Kex.SelfTest
             }
             bool recoilBefore = KexConfig.TarkovRecoil.Value;
             KexConfig.TarkovRecoil.Value = true;
-            float next = 0.5f, highest = 0f, spreadBefore = gun.currentAccuracy;
+            float next = 0.5f, highest = 0f, spreadBefore = gun.currentAccuracy, spreadMost = spreadBefore;
             int shots = 0;
             yield return FrameClip.Record(Path.Combine(_dir, "clip-tarkov-recoil.rgb"), 4f, 24f, t =>
             {
@@ -902,11 +923,12 @@ namespace CW.Kex.SelfTest
                     next += 60f / 650f;
                 }
                 highest = Mathf.Max(highest, Movement.TarkovRecoil.Climb);
+                spreadMost = Mathf.Max(spreadMost, gun.currentAccuracy);
             });
             Line(FrameClip.Last);
             Check("Tarkov recoil: " + shots + " shots climbed the gun " + highest.ToString("F1") + " deg and it settled back (" + Movement.TarkovRecoil.Climb.ToString("F2") + " deg left)",
                   shots > 10 && highest > 1f && Mathf.Abs(Movement.TarkovRecoil.Climb) < 0.3f);
-            Line("Tarkov recoil: spread grew " + (gun.currentAccuracy - spreadBefore).ToString("F2") + " over the burst (a quarter of the game's own growth)");
+            Line("Tarkov recoil: spread grew at most " + (spreadMost - spreadBefore).ToString("F2") + " over the burst (a quarter of the game's own growth), " + gun.currentAccuracy.ToString("F2") + " after");
             KexConfig.TarkovRecoil.Value = recoilBefore;
             BotsLink.Console("botstart");
         }
@@ -1332,9 +1354,26 @@ namespace CW.Kex.SelfTest
                 // client never hears of it, and stays a spectator for the rest of the match.
                 if (me.loadingState != LoadingState.clientFinishedLoading) { _spawnHeld++; return; }
                 if (!me.IsTeamChoosed) me.ChooseTeam(PlayerType.bear);
-                me.Spawn();
+                // Tactical conquest only spawns at a point the team holds (the spawn menu's choice).
+                int point = OwnPoint();
+                if (point >= 0) me.Spawn(point);
+                else me.Spawn();
             }
             catch (Exception e) { Line("spawn: " + e.Message); }
+        }
+
+        /// <summary>In tactical conquest, the number of a point bear holds (its home base first); -1 in other modes.</summary>
+        private static int OwnPoint()
+        {
+            if (_tourMode != (int)GameMode.TacticalConquest) return -1;
+            int best = -1;
+            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(typeof(TacticalPoint)))
+            {
+                var tp = (TacticalPoint)o;
+                if (tp.pointState == TacticalPointState.bear_homeBase) return tp.NumberOfPoint;
+                if (tp.pointState == TacticalPointState.bear_captured) best = tp.NumberOfPoint;
+            }
+            return best;
         }
 
         /// <summary>Why nobody spawned: the server lets players in only while a round is going (or one player is alone).</summary>

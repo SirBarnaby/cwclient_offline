@@ -23,6 +23,23 @@ namespace CW.Bots.Nav
         internal float Cell = 0.75f;
         internal Vector3 Min, Max;
 
+        private float _lowest = float.NaN;
+
+        /// <summary>The height of the lowest walkable place on the map.</summary>
+        internal float LowestY
+        {
+            get
+            {
+                if (float.IsNaN(_lowest))
+                {
+                    float m = float.MaxValue;
+                    for (int i = 0; i < Count; i++) if (Pos[i].y < m) m = Pos[i].y;
+                    _lowest = Count == 0 ? 0f : m;
+                }
+                return _lowest;
+            }
+        }
+
         internal Vector3[] Pos;
         internal byte[] CoverLow;
         internal byte[] CoverHigh;
@@ -61,6 +78,23 @@ namespace CW.Bots.Nav
         /// <summary>For each place its region (see <see cref="Core.NavPrune"/>), -1 for a place in none; null before <see cref="Tidy"/>.</summary>
         internal int[] Region;
         internal int Regions { get; private set; }
+
+        private int _main = -2;
+
+        /// <summary>The region with the most places (the body of the map), -1 when there are none.</summary>
+        internal int MainRegion
+        {
+            get
+            {
+                if (_main != -2) return _main;
+                _main = -1;
+                if (Region == null || Regions <= 0) return _main;
+                var size = new int[Regions];
+                for (int i = 0; i < Region.Length; i++) if (Region[i] >= 0 && Region[i] < Regions) size[Region[i]]++;
+                for (int r = 0; r < Regions; r++) if (_main < 0 || size[r] > size[_main]) _main = r;
+                return _main;
+            }
+        }
 
         /// <summary>The region a place is in: -1 for none (a ledge, a roof), also for a place that does not exist.</summary>
         internal int RegionOf(int node)
@@ -101,6 +135,8 @@ namespace CW.Bots.Nav
         /// </summary>
         internal int Tidy(IList<Vector3> spawns = null)
         {
+            _main = -2;
+            _lowest = float.NaN;
             bool[] keep;
             int[] region;
             int[] from = null;

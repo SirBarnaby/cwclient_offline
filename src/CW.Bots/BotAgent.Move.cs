@@ -26,6 +26,8 @@ namespace CW.Bots
         private Spot _lastCamp;
         private float _campRestUntil;
         private bool _noRoute;
+        /// <summary>A long route for this bot is being worked out (see <see cref="LongRoutes"/>).</summary>
+        private bool _routePending;
         /// <summary>The region of the map the bot is in (see <see cref="NavPrune"/>); -1 on a ledge or before the first route.</summary>
         private int _region = -1;
         private float _arrivedAt = -1f;
@@ -66,6 +68,7 @@ namespace CW.Bots
 
         private void ResetMovement()
         {
+            _routePending = false;
             ClearPath();
             Destination = -1;
             _region = -1;
@@ -517,7 +520,13 @@ namespace CW.Bots
 
             if (Path.Count == 0 || PathIndex >= Path.Count)
             {
-                if (!Repath(dir, grid)) { State = "repathing"; _noRoute = true; return false; }
+                if (!Repath(dir, grid))
+                {
+                    // Waiting for a long route is not being stranded.
+                    State = _routePending ? "working out the way" : "repathing";
+                    if (!_routePending) _noRoute = true;
+                    return false;
+                }
             }
             AdvanceWaypoint(dir, grid);
             if (PathIndex >= Path.Count)
@@ -800,20 +809,33 @@ namespace CW.Bots
             }
             if (Destination < 0) return false;
 
-            RouteTaste(dir);
-            bool found = dir.Query.FindPath(start, Destination, Path);
-            if (!found && (dir.Query.RimLove > 0f || dir.Query.Exposure > 0f || dir.Query.Variety > 0f))
-            {
-                // A taste can make a long way too long to search: the plain way, then.
-                dir.Query.ClearTaste();
-                found = dir.Query.FindPath(start, Destination, Path);
-            }
-            dir.Query.ClearTaste();
-            if (!found)
+            // A long route being worked out over the last few frames.
+            int waited = dir.Long != null ? dir.Long.Take(this, Destination, Path) : LongRoutes.NotAsked;
+            if (waited == NavQuery.Searching) { _routePending = true; return false; }
+            _routePending = false;
+            if (waited == NavQuery.NoWay)
             {
                 _repathAt = Time.time + 0.35f;
                 RouteFailed();
                 return false;
+            }
+
+            if (waited != NavQuery.Found)
+            {
+                RouteTaste(dir);
+                bool found = dir.Query.FindPath(start, Destination, Path);
+                // Too far to search in one go: worked out over the next frames, taste and all.
+                bool tooLong = !found && dir.Query.RanOut && dir.Long != null;
+                if (tooLong) dir.Long.Ask(this, start, Destination, dir.Query);
+                dir.Query.ClearTaste();
+                if (tooLong) { _routePending = true; return false; }
+                if (!found)
+                {
+                    _repathAt = Time.time + 0.35f;
+                    RouteFailed();
+                    return false;
+                }
+                if (dir.Long != null) dir.Long.Forget(this);
             }
 
             _repathFails = 0;

@@ -9,10 +9,11 @@ using UnityEngine;
 
 namespace CW.Bots
 {
-    [BepInPlugin(Guid, "CW Bots", "3.4.0")]
+    [BepInPlugin(Guid, "CW Bots", Version)]
     public class Plugin : BaseUnityPlugin
     {
         internal const string Guid = "com.cw.bots";
+        internal const string Version = "3.4.0";
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<bool> AutoBake;
@@ -169,7 +170,7 @@ namespace CW.Bots
             SelfTest.StartIfRequested(dir);
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
-            Log.LogInfo("CW.Bots 3.0 ready - console: " + string.Join(", ", Commands.Names));
+            Log.LogInfo("CW.Bots " + Version + " ready - console: " + string.Join(", ", Commands.Names));
         }
     }
 }

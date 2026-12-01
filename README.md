@@ -20,15 +20,31 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   view down instead of snapping. Jump, gravity, wind, fall damage and every speed modifier stay the
   game's own.
 - **View roll.** A small tilt when moving sideways, like `cl_rollangle`.
+- **Jump and landing bob.** Legs push off with a small dip, and a landing sinks the view by how fast
+  you came down, then springs back: a hop off a crate barely nods, a two-storey drop thumps. One
+  slider (0-200%) scales it and the game's own jump and fall curves.
+- **Tarkov recoil (0.12).** A switch for recoil the way Escape from Tarkov played it around patch 0.12:
+  each shot kicks the gun up and a little to the side and back into the shoulder, the view follows part
+  of the way, and the gun settles back toward where you aimed. Full auto climbs, then holds a band. The
+  bullets go where the gun points; the game's own growing spread is cut to a quarter while it is on.
+  Built from what is publicly known of 0.12 and tuned by feel; nothing is read from Tarkov. A strength
+  slider (50-150%) sits under it.
 - **Second speaker.** Pick an output device; kill streaks, kill and XP sounds, sonar beeps, banners,
   round-end calls and (with "Menu sounds too") menu clicks play there instead of the main mix, as in
   NFM:LIT.
 - **Steam Audio reverb.** Rooms ring the way their size and walls say: Steam Audio traces the map's own
-  collision geometry, gunfire indoors rings hard, and sounds behind a wall lose their highs. Needs
-  `phonon.dll` (Steam Audio 4.6, the 32-bit build) in `BepInEx/plugins/CWKex/`.
+  collision geometry, gunfire indoors rings hard, and sounds behind a wall lose their highs. Reverb
+  and the indoor gunfire ring each go up to 400%. Needs `phonon.dll` (Steam Audio 4.6, the 32-bit
+  build) in `BepInEx/plugins/CWKex/`.
+- **Gunfire carries far.** A shot is heard several times further than the game's hearing radius,
+  still a hard crack at a few hundred metres but dulled by the air (the highs go with distance).
+- **Loud moments.** After a close bang, the rest of the mix ducks and takes one to two seconds to come
+  back, like ears recovering.
 - **Weather.** Clear, rain or storm, picked in the create game window. Streaks that stop at roofs,
   splashes where they land, drops that run down the lens and bend the picture, drops on the gun in your
   hands, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
+  The world reacts: water pours off roof edges and ledges and drips with a plip, puddles form on flat
+  ground and ripple, and footsteps splash, more so in a puddle.
 - **HDR.** Brighter-than-white light with a filmic tone curve, bloom and eye adaptation; gunfire and
   explosions light the walls around them; the sun glows and hides behind buildings. This is rendering
   inside the game: the game's Direct3D 9 cannot send an HDR10 signal to the monitor.
@@ -52,7 +68,7 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
 - **Skill reset.** The game's own Skills reset button now works offline (server patch below), so you
   can pick your own skills; unlock-all no longer re-unlocks them.
 
-## Bots (CW.Bots 3.0)
+## Bots (CW.Bots 3.4)
 
 A separate plugin that replaces the stock bots with players who feel like a real public server.
 
@@ -66,8 +82,20 @@ A separate plugin that replaces the stock bots with players who feel like a real
 - **Accounts.** Separate from skill: low accounts carry plain guns and few skills, high ones tuned guns
   and more skills, the oldest W-task guns and FORT armour.
 - **Mouse aim.** Aim moves like a hand on a mouse: a reaction delay after first sight, a fast flick
-  that overshoots and settles, tracking with lag, recoil pulled down by skill, bursts at range, taps
-  and counter-strafes. Nobody snaps through walls; they react to what they saw or heard.
+  that overshoots and settles, tracking with lag, recoil pulled down by skill, taps and counter-strafes.
+  Up close and at middle range they hold the trigger until the target drops or the magazine is empty;
+  only at range do they fire bursts. Nobody snaps through walls; they react to what they saw or heard.
+- **Off open ground.** Caught in the open, the ones who know better get to cover a few steps away,
+  shooting as they go, and fight from beside it: up from low cover to shoot, or out from a wall and
+  back in, sometimes from the other side. Arriving somewhere open, they step over to cover to look
+  around. Routes avoid wide open ground when an enemy is about.
+- **Moves people make.** Some lives go round the edge of the map; machine gunners run with the pistol
+  out between fights; after a kill some move to a new spot; team-mates go straight for the trade, some
+  go round to flank while a team-mate has the enemy busy, snipers may quickscope, and a dry magazine
+  gets a "reloading" call.
+- **Far goals on big maps.** A route across lighthouse, interchange or evac2 is worked out over a few
+  frames instead of being given up on, so a bot sent to a far capture point goes there. A bot that
+  slips out of the map starts again on real spawn ground.
 - **Camping spots.** Each map gets its own corners, windows, ledges and long sightlines, found once
   and remembered. Campers, snipers and lurkers pick the ones that suit them; pushers stay on the move.
 - **Plays the mode.** Deathmatch roams and hunts sounds; Team Elimination trades and holds; Target
@@ -82,7 +110,8 @@ A separate plugin that replaces the stock bots with players who feel like a real
 Console: `bots <n|off|status>`, `botskill <0-3> [mixed]`, `botmix`, `botchat`, `botantics`,
 `botlevel`, `botpersonality`, `botmoves`, `botroster`, `botspots [rebake]`, `botkits [reroll]`,
 `navbake`, `navinfo`, `navforget`, `navdraw`, `botdebug`, `botperf`, `split <1-4>`, `botreport`
-(per-bot stats to `BepInEx/cw_bots_report.txt`). Settings live in `com.cw.bots.cfg`.
+(per-bot stats to `BepInEx/cw_bots_report.txt`), `botcam [seconds]` (films a bot from behind into
+`BepInEx/kex-selftest/`). Settings live in `com.cw.bots.cfg`.
 
 Bot self-test: put one run per line in `BepInEx/config/cw-bots-selftest.txt`, for example
 `mode=2 bots=9 difficulty=2 mixed=1 seconds=180` (mode 0 deathmatch, 1 team elimination, 2 target

@@ -22,6 +22,7 @@ namespace CW.Bots
         private static Core.FastField _fGroup, _fPlayerInfo, _fController, _fBotCmd;
         private static Core.FastField _fDead, _fPlayerType;
         private static Core.FastField _fState, _fRootCamera, _fCharController;
+        private static System.Reflection.MethodInfo _setMovePosition;
         private static Core.FastField _fEuler, _fIsSeat;
         private static Core.FastField _fCmdEuler;
         private static Core.FastField _fBotType;
@@ -83,6 +84,7 @@ namespace CW.Bots
             _fState = AccessTools.Field(TBaseMoveController, "state");
             _fRootCamera = AccessTools.Field(TBaseMoveController, "rootCamera");
             _fCharController = AccessTools.Field(TBaseMoveController, "controller");
+            _setMovePosition = AccessTools.PropertySetter(TBaseMoveController, "Position");
 
             _fEuler = AccessTools.Field(TMoveState, "euler");
             _fIsSeat = AccessTools.Field(TMoveState, "isSeat");
@@ -258,6 +260,17 @@ namespace CW.Bots
 
         internal static object AmmoOwner(object ammo) { return ammo == null || _fAmmoOwner == null ? null : _fAmmoOwner.GetValue(ammo); }
         internal static float HearRadius(object weapon) { return weapon == null || _fHearRadius == null ? 0f : (float)_fHearRadius.GetValue(weapon); }
+
+        /// <summary>
+        /// Puts a body's centre at <paramref name="centre"/> the way the game itself does (controller,
+        /// move state and model together), so the next move step starts from there.
+        /// </summary>
+        internal static bool SetMovePosition(object moveController, Vector3 centre)
+        {
+            if (moveController == null || _setMovePosition == null) return false;
+            _setMovePosition.Invoke(moveController, new object[] { centre });
+            return true;
+        }
 
         internal static bool TryPosition(object netPlayer, out Vector3 pos)
         {

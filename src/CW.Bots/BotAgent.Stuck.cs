@@ -74,6 +74,7 @@ namespace CW.Bots
                     break;
             }
 
+            FellOut(dir);
             NoRouteWatch(dir);
 
             if (now < _backOffUntil) buttons = (buttons & ~(Btn.Up | Btn.Down)) | Btn.Down;
@@ -119,6 +120,51 @@ namespace CW.Bots
             _noRouteMoved = false;
         }
 
+        /// <summary>
+        /// A body that slipped through the floor falls for ever (or until the game kills it, which
+        /// scores a death): once it is well below the lowest walkable place, it starts again from spawn.
+        /// </summary>
+        private void FellOut(BotDirector dir)
+        {
+            if (dir.Grid == null || dir.Grid.Count == 0 || Position.y > dir.Grid.LowestY - 6f || Time.time < _fellOutAt + 3f) return;
+            _fellOutAt = Time.time;
+            Stats.Respawns++;
+            Plugin.Log.LogInfo((Brain != null ? Brain.Name : "bot") + " fell out of the map at " + Position.ToString("F1") + ": starting again from spawn" + FloorAbove());
+            Vector3 home;
+            if (dir.FreshStart(this, out home)) MoveBodyTo(home);
+            ClearPath();
+            Destination = -1;
+            _goal = Goal.None;
+        }
+
+        private float _fellOutAt = -10f;
+        private static int _floorsTold;
+
+        /// <summary>For the log, the first few times: what is above the place the body fell to, and whether the body collides with each.</summary>
+        private string FloorAbove()
+        {
+            if (_floorsTold >= 6 || _ccTransform == null) return string.Empty;
+            _floorsTold++;
+            int body = _ccTransform.gameObject.layer;
+            Vector3 from = new Vector3(Position.x, Position.y + 120f, Position.z);
+            RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, 118f);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            var sb = new System.Text.StringBuilder(" (body layer " + body + " " + LayerMask.LayerToName(body) + "; above it:");
+            int told = 0;
+            for (int i = 0; i < hits.Length && told < 4; i++)
+            {
+                Collider c = hits[i].collider;
+                if (c == null) continue;
+                int floor = c.gameObject.layer;
+                sb.Append(' ').Append(c.name).Append('@').Append(hits[i].point.y.ToString("F1")).Append(" layer ").Append(floor).Append(' ').Append(LayerMask.LayerToName(floor))
+                  .Append(c.isTrigger ? " trigger" : string.Empty).Append(c is MeshCollider ? " mesh" : string.Empty)
+                  .Append(Physics.GetIgnoreLayerCollision(body, floor) ? " passes" : " solid").Append(';');
+                told++;
+            }
+            if (told == 0) sb.Append(" nothing;");
+            return sb.Append(')').ToString();
+        }
+
         /// <summary>The stretch of route the bot was on when it jammed gets a mark against it.</summary>
         private void BlameStretch(BotDirector dir)
         {
@@ -126,10 +172,19 @@ namespace CW.Bots
             dir.Query.Learned.Blame(Path[PathIndex - 1], Path[PathIndex]);
         }
 
+        /// <summary>
+        /// Puts the body standing on <paramref name="feet"/>. The controller's position is the middle of
+        /// the body, not its feet: putting the middle where the feet go sank the body to its knees in
+        /// the floor, and it fell through the map (lighthouse's home bases, every restart from spawn).
+        /// </summary>
         private bool MoveBodyTo(Vector3 feet)
         {
-            if (_ccTransform == null) return false;
-            _ccTransform.position = feet + Vector3.up * 0.1f;
+            if (_ccTransform == null || _cc == null) return false;
+            // Never onto a place with no floor under it.
+            if (!Nav.NavQuery.HasFloor(feet, Refl.LevelLayers)) return false;
+            // Half the body, plus the controller's skin (0.08 by default) and a little air.
+            Vector3 centre = feet + Vector3.up * (_cc.height * 0.5f - _cc.center.y + 0.13f);
+            if (!Refl.SetMovePosition(_mc, centre)) _ccTransform.position = centre;
             Position = _ccTransform.position;
             return true;
         }

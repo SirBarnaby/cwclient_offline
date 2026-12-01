@@ -60,8 +60,9 @@ namespace CW.Kex.Movement
             float a = Amount;
             if (a <= 0f) return;
             float depth = Mathf.Min((down - 1f) * DipPerSpeed, MostDip) * a;
-            // A velocity that peaks the spring at about this depth.
-            _dipSpeed -= depth * Mathf.Sqrt(Stiffness) * 1.35f;
+            // A kick that sinks the view to about three quarters of this depth before it springs back
+            // (a little under critical, a kick of v peaks at about 0.45 v / sqrt(k)).
+            _dipSpeed -= depth * Mathf.Sqrt(Stiffness) * 1.6f;
             _nod += Mathf.Min(down * 0.18f, 2.2f) * a;
         }
 
@@ -85,11 +86,13 @@ namespace CW.Kex.Movement
         private static void AfterLateUpdate(ClientMoveController __instance)
         {
             if (__instance.camRoot == null || __instance.armsRoot == null || !LocalView.Is(__instance)) return;
-            float dt = Mathf.Min(Time.deltaTime, 0.05f);
-            // Semi-implicit spring step, split so a long frame stays steady.
-            for (int i = 0; i < 2; i++)
+            float dt = Mathf.Min(Time.deltaTime, 0.1f);
+            // Semi-implicit spring steps of at most 4 ms, so a slow frame moves the same as a fast
+            // one (big steps damp far too much: at 15 frames a second a landing sank half as far).
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.004f), 1, 25);
+            float h = dt / steps;
+            for (int i = 0; i < steps; i++)
             {
-                float h = dt * 0.5f;
                 _dipSpeed += (-Stiffness * _dip - Damping * _dipSpeed) * h;
                 _dip += _dipSpeed * h;
             }

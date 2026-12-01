@@ -21,6 +21,12 @@ namespace CW.Kex.Fx.Weather
         /// <summary>0..1: how open the sky is above the player (1 in the open, 0 under a roof).</summary>
         internal static float OpenSky { get; private set; }
 
+        /// <summary>
+        /// For the self-test only: rain lands on the gun as if the sky were open. The test's spawn is
+        /// often under a roof, where no drop reaches the gun, and the picture is of how drops are drawn.
+        /// </summary>
+        internal static bool GunUnderOpenSky;
+
         private static RoofMap _roof;
         private static RainField _rain;
         private static RainWorld _world;
@@ -38,6 +44,12 @@ namespace CW.Kex.Fx.Weather
         {
             get { return _gun == null ? "not raining on a gun" : _gun.LandingPoints + " landing points, " + _gun.Beads + " beads"; }
         }
+
+        /// <summary>For the self-test: where the drops on the gun are drawn and by which camera.</summary>
+        internal static string GunRainDraw { get { return _gun == null ? "no rain on a gun" : _gun.Describe(FxHost.View); } }
+
+        /// <summary>For the self-test: how many drops sit on the gun now.</summary>
+        internal static int GunBeads { get { return _gun == null ? 0 : _gun.Beads; } }
 
         /// <summary>For the self-test: the edges water pours off and the puddles found around the player.</summary>
         internal static string WorldReport
@@ -138,7 +150,7 @@ namespace CW.Kex.Fx.Weather
             {
                 // Drawn in LateTick, once the gun's animation has moved its parts for this frame.
                 if (_gun == null) _gun = new GunRain();
-                _gunRate = Amount * OpenSky * Mathf.Lerp(0.7f, 1f, _storm);
+                _gunRate = Amount * (GunUnderOpenSky ? 1f : OpenSky) * Mathf.Lerp(0.7f, 1f, _storm);
                 _gunDt = dt;
                 _gunFrame = Time.frameCount;
             }
@@ -373,6 +385,7 @@ namespace CW.Kex.Fx.Weather
             _lens = null;
             if (_gun != null) _gun.Destroy();
             _gun = null;
+            GunUnderOpenSky = false;
             if (_sky != null) _sky.Destroy();
             _sky = null;
             if (_curtains != null) _curtains.Destroy();

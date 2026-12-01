@@ -49,7 +49,7 @@ namespace CW.Bots
             BotAgent who = null;
             float nextCaption = 0f;
             bool placed = false;
-            yield return FrameClip.Record(path, seconds, 20f, t =>
+            System.Action follow = () =>
             {
                 if (who == null || !who.Alive || !who.Spawned) { who = Pick(dir); placed = false; }
                 if (who == null) return;
@@ -62,13 +62,23 @@ namespace CW.Bots
                 rig.transform.position = placed ? Vector3.Lerp(rig.transform.position, want, 0.2f) : want;
                 rig.transform.rotation = Quaternion.LookRotation(head + ahead * 6f - Vector3.up * 0.6f - rig.transform.position, Vector3.up);
                 placed = true;
+            };
+            // Placed a frame before the first picture, so the clip does not open on wherever the camera was made.
+            follow();
+            yield return null;
+            // Unity 4 does not run an IEnumerator yielded straight from a coroutine (it waits a frame and
+            // moves on): the recording must be a coroutine of its own.
+            yield return dir.StartCoroutine(FrameClip.Record(path, seconds, 20f, t =>
+            {
+                follow();
+                if (who == null) return;
                 if (t >= nextCaption)
                 {
                     nextCaption += 1f;
                     captions.Append(t.ToString("F0")).Append(" s  ").Append(who.Brain != null ? who.Brain.Name : "?").Append(": ").Append(who.StateDetail())
                             .Append(who.OpenNow ? " [open ground]" : string.Empty).Append("\r\n");
                 }
-            });
+            }));
             Object.Destroy(rig);
             dir.ShowDebug = debug;
             try { File.WriteAllText(Path.ChangeExtension(path, ".captions.txt"), captions.ToString()); }

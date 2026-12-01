@@ -391,7 +391,11 @@ namespace CW.Bots
             var b = BrainFor(group);
             if (b != null) Roster.Leave(b.Name);
             var a = AgentByGroup(group);
-            if (a != null) _heading.Remove(a);
+            if (a != null)
+            {
+                _heading.Remove(a);
+                if (Long != null) Long.Forget(a);
+            }
             _agents.Remove(group);
             _brains.Remove(group);
             _bodies.Remove(group);

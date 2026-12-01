@@ -19,6 +19,8 @@ namespace CW.Bots
 
         internal NavGrid Grid;
         internal NavQuery Query;
+        /// <summary>Routes too long for one quick search, worked out a slice a frame.</summary>
+        internal LongRoutes Long;
         internal SpotMap Spots;
         internal float Radius = 0.4f;
         internal float Height = 1.74f;
@@ -50,6 +52,8 @@ namespace CW.Bots
         private float _roundStart;
         private readonly Vector3[] _spawnSum = new Vector3[2];
         private readonly int[] _spawnCount = new int[2];
+        /// <summary>The last places each team's bots really spawned at (a restart goes to one of them).</summary>
+        private readonly List<Vector3>[] _spawnsSeen = { new List<Vector3>(), new List<Vector3>() };
         private readonly float[] _contactCall = { -99f, -99f };
         private readonly Dictionary<BotAgent, int> _heading = new Dictionary<BotAgent, int>();
         private readonly List<int> _dead = new List<int>();
@@ -163,6 +167,7 @@ namespace CW.Bots
             }
 
             PruneAgents();
+            if (Long != null) Long.Step(Query != null ? Query.Learned : null);
             BindBodies(game, slowTick);
             TrackMatch(game, now);
             if (slowTick) { _nextObjectives = now + 0.5f; RefreshObjectives(game); RefreshMode(game); SaveLearned(false); }
@@ -207,10 +212,11 @@ namespace CW.Bots
             Blackboard.Clear();
             Grid = null;
             Query = null;
+            Long = null;
             Spots = null;
             _bakedMap = string.Empty;
             Mask = Refl.LevelLayers;
-            for (int t = 0; t < 2; t++) { _spawnSum[t] = Vector3.zero; _spawnCount[t] = 0; }
+            for (int t = 0; t < 2; t++) { _spawnSum[t] = Vector3.zero; _spawnCount[t] = 0; _spawnsSeen[t].Clear(); }
 
             if (string.IsNullOrEmpty(map)) return;
 
@@ -247,6 +253,7 @@ namespace CW.Bots
             }
             Grid = grid;
             Query = new NavQuery(grid);
+            Long = new LongRoutes(grid);
             LoadLearned(grid);
             _bakedMap = grid.Map;
             foreach (var a in _agents.Values) { a.Destination = -1; a.ClearPath(); a.Replan(); }
@@ -449,6 +456,18 @@ namespace CW.Bots
             if (team < 0 || team > 1) return;
             _spawnSum[team] += at;
             _spawnCount[team]++;
+            List<Vector3> seen = _spawnsSeen[team];
+            if (seen.Count >= 24) seen.RemoveAt(0);
+            seen.Add(at);
+        }
+
+        /// <summary>One of the places this team's bots last spawned at, or false when none is known yet.</summary>
+        internal bool SomeSpawn(int team, out Vector3 at)
+        {
+            at = Vector3.zero;
+            if (team < 0 || team > 1 || _spawnsSeen[team].Count == 0) return false;
+            at = _spawnsSeen[team][_rng.Next(_spawnsSeen[team].Count)];
+            return true;
         }
 
         internal Vector3 SpawnCentre(int team)

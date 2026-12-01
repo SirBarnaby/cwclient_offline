@@ -62,6 +62,16 @@ namespace CW.Kex.Fx.Weather
 
         /// <summary>Test runs list every part of the arms and gun and what was made of it.</summary>
         internal static bool Explain;
+
+        /// <summary>
+        /// For the self-test: 0 as normal; 1 draws every drop six times as big and red, behind what
+        /// covers it; 2 the same on top of everything (shows whether a drop is drawn at all, and where).
+        /// </summary>
+        internal static int Probe;
+        private Material _probeMaterial;
+        private int _probeShown;
+        private Vector3 _firstDrawn;
+        private bool _haveFirst;
         private static int _handsLayer = -2;
         private bool _handsOnly;
 
@@ -130,6 +140,8 @@ namespace CW.Kex.Fx.Weather
             float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.5f, 0.55f, 1f);
             float baseLight = Mathf.Lerp(215f * sky, 255f, flash) / 255f;
             bool any = false;
+            _haveFirst = false;
+            ProbeMaterial();
             for (int i = 0; i < MaxBeads; i++)
             {
                 Bead b = _beads[i];
@@ -188,6 +200,12 @@ namespace CW.Kex.Fx.Weather
                     }
                 }
                 var colour = new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * bl), (byte)(240f * fade));
+                if (Probe > 0)
+                {
+                    colour = new Color32(255, 30, 30, 255);
+                    size *= 6f;
+                }
+                if (!_haveFirst) { _firstDrawn = toWorld.MultiplyPoint3x4(drawn.MultiplyPoint3x4(at)); _haveFirst = true; }
                 Vector3 dAcross = drawn.MultiplyVector(across), dUphill = drawn.MultiplyVector(uphill);
                 QuadMesh.Set(_dropVertices, _dropColors, i, drawn.MultiplyPoint3x4(at), dAcross, dUphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
 
@@ -230,6 +248,36 @@ namespace CW.Kex.Fx.Weather
             Upload(_trailMesh, _trailVertices, _trailColors, bounds);
             Upload(_ringMesh, _ringVertices, _ringColors, bounds);
             Show(any);
+        }
+
+        /// <summary>Puts the on-top material on the drops while <see cref="Probe"/> is 2, and back after.</summary>
+        private void ProbeMaterial()
+        {
+            if (_holder == null || _probeShown == Probe) return;
+            _probeShown = Probe;
+            if (Probe == 2 && _probeMaterial == null) _probeMaterial = FxMaterials.OnTop(Procedural.Droplet);
+            Transform drops = _holder.transform.childCount > 2 ? _holder.transform.GetChild(2) : null;
+            if (drops != null) drops.renderer.sharedMaterial = Probe == 2 ? _probeMaterial : _dropMaterial;
+        }
+
+        /// <summary>For the self-test: where the drops are drawn and who draws them.</summary>
+        internal string Describe(Camera view)
+        {
+            if (_holder == null) return "no drops object";
+            Transform drops = _holder.transform.childCount > 2 ? _holder.transform.GetChild(2) : null;
+            Renderer r = drops != null ? drops.renderer : null;
+            string cams = string.Empty;
+            foreach (Camera c in Camera.allCameras)
+                if (c.enabled && (c.cullingMask & (1 << _layer)) != 0) cams += (cams.Length > 0 ? ", " : string.Empty) + c.name + " (depth " + c.depth.ToString("F0") + ", near " + c.nearClipPlane.ToString("F3") + ")";
+            string where = "none";
+            if (_haveFirst && view != null)
+            {
+                Vector3 p = view.WorldToScreenPoint(_firstDrawn);
+                where = p.x.ToString("F0") + "," + p.y.ToString("F0") + " at " + p.z.ToString("F3") + " m";
+            }
+            return "layer " + _layer + " (" + LayerMask.LayerToName(_layer) + "), drawn by: " + (cams.Length > 0 ? cams : "no camera")
+                   + "; renderer " + (r == null ? "missing" : (r.enabled ? "on" : "off") + (r.isVisible ? ", seen" : ", not seen")) + "; first drop on screen at " + where
+                   + "; gun squash " + StartData.WeaponShaders.Replace._lastWeaponAspect.ToString("F3");
         }
 
         /// <summary>
@@ -601,6 +649,7 @@ namespace CW.Kex.Fx.Weather
             Object.Destroy(_dropMaterial);
             Object.Destroy(_trailMaterial);
             Object.Destroy(_ringMaterial);
+            if (_probeMaterial != null) Object.Destroy(_probeMaterial);
         }
     }
 }

@@ -74,30 +74,68 @@ namespace CW.Bots.Nav
             return -1;
         }
 
+        /// <summary>True when the last <see cref="FindPath"/> gave up for its budget, not for want of a way.</summary>
+        internal bool RanOut { get; private set; }
+
         internal bool FindPath(int start, int goal, List<int> outPath)
         {
             outPath.Clear();
-            if (start < 0 || goal < 0 || start >= _g.Count || goal >= _g.Count) return false;
+            RanOut = false;
+            if (!Begin(start, goal)) return false;
             if (start == goal) { outPath.Add(start); return true; }
+            int r = Step(MaxExpansions, outPath);
+            RanOut = r == Searching;
+            return r == Found;
+        }
 
+        internal const int Searching = 0, Found = 1, NoWay = -1;
+        private int _goal = -1;
+        private int _spent;
+
+        /// <summary>Starts a search that <see cref="Step"/> carries on, a slice at a time if need be.</summary>
+        internal bool Begin(int start, int goal)
+        {
+            _goal = -1;
+            if (start < 0 || goal < 0 || start >= _g.Count || goal >= _g.Count) return false;
+            _goal = goal;
+            _spent = 0;
             _run++;
             _open.Clear();
             LastExpanded = 0;
-
             Touch(start);
             _gScore[start] = 0f;
             _came[start] = -1;
             _open.Push(start, Heuristic(start, goal));
+            return true;
+        }
 
+        /// <summary>
+        /// Carries the search on for at most <paramref name="budget"/> more places: <see cref="Found"/>
+        /// (the route is in <paramref name="outPath"/>), <see cref="NoWay"/>, or <see cref="Searching"/>
+        /// when the budget ran out first. Nothing else may use this query between the slices.
+        /// </summary>
+        internal int Step(int budget, List<int> outPath)
+        {
+            int goal = _goal;
+            if (goal < 0) return NoWay;
+            int stop = _spent + budget;
             while (_open.Count > 0)
             {
                 int cur = _open.Pop();
                 if (_closed[cur]) continue;
                 _closed[cur] = true;
 
-                if (cur == goal) { Rebuild(goal, outPath); return true; }
+                if (cur == goal) { outPath.Clear(); Rebuild(goal, outPath); _goal = -1; return Found; }
 
-                if (++LastExpanded > MaxExpansions) break;
+                if (++_spent > stop)
+                {
+                    // Not finished: back on the heap, to be taken first next time.
+                    _closed[cur] = false;
+                    _open.Push(cur, _gScore[cur] + Heuristic(cur, goal));
+                    _spent--;
+                    LastExpanded = _spent;
+                    return Searching;
+                }
 
                 int s = _g.LinkStart[cur], e = _g.LinkStart[cur + 1];
                 for (int i = s; i < e; i++)
@@ -137,7 +175,21 @@ namespace CW.Bots.Nav
                     _open.Push(nb, tentative + Heuristic(nb, goal));
                 }
             }
-            return false;
+            LastExpanded = _spent;
+            _goal = -1;
+            return NoWay;
+        }
+
+        /// <summary>Takes the route taste of <paramref name="other"/> (and its learned stretches) for a search of this one.</summary>
+        internal void TasteOf(NavQuery other)
+        {
+            Salt = other.Salt;
+            Variety = other.Variety;
+            Exposure = other.Exposure;
+            RimLove = other.RimLove;
+            HasThreat = other.HasThreat;
+            ThreatAt = other.ThreatAt;
+            Learned = other.Learned;
         }
 
         /// <summary>This bot's taste for the square <paramref name="n"/> lies in, 0 to 1.</summary>
@@ -198,6 +250,15 @@ namespace CW.Bots.Nav
                 if (DirectWalk(pos, _g.Pos[path[i]], radius, height, mask)) { best = i; break; }
             }
             return best;
+        }
+
+        /// <summary>Solid floor (not a trigger volume) within a little of <paramref name="feet"/>.</summary>
+        internal static bool HasFloor(Vector3 feet, int mask)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(feet + Vector3.up * 1.2f, Vector3.down, 2.6f, mask);
+            for (int i = 0; i < hits.Length; i++)
+                if (hits[i].collider != null && !hits[i].collider.isTrigger) return true;
+            return false;
         }
 
         internal static bool DirectWalk(Vector3 a, Vector3 b, float radius, float height, int mask)

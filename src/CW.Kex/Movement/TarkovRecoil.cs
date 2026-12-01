@@ -101,7 +101,7 @@ namespace CW.Kex.Movement
             _pitchV += force;
             _yawV += force * Mathf.Tan(angle) * 0.85f;
             _backV += 0.7f * force / Kick;
-            _rollV += Random.Range(-1f, 1f) * force * 0.9f;
+            _rollV += Random.Range(-1f, 1f) * force * 0.5f;
         }
 
         private static float NatureForce(WeaponNature nature, bool bolt)
@@ -131,10 +131,12 @@ namespace CW.Kex.Movement
                 _for = __instance;
                 Reset();
             }
-            float dt = Mathf.Min(Time.deltaTime, 0.05f);
-            for (int i = 0; i < 2; i++)
+            float dt = Mathf.Min(Time.deltaTime, 0.1f);
+            // Steps of at most 4 ms: the shoulder spring is stiff, and a slow frame must not damp it away.
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.004f), 1, 25);
+            float h = dt / steps;
+            for (int i = 0; i < steps; i++)
             {
-                float h = dt * 0.5f;
                 Spring(ref _pitch, ref _pitchV, Stiffness, Damping, h);
                 Spring(ref _yaw, ref _yawV, Stiffness, Damping, h);
                 Spring(ref _back, ref _backV, BackStiffness, BackDamping, h);

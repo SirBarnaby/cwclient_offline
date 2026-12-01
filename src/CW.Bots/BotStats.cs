@@ -238,7 +238,8 @@ namespace CW.Bots
                       + "; joins " + Joins + ", leaves " + Leaves + ", rage quits " + RageQuits + ", dropped by the server " + Drops
                       + ", turned away " + Refusals + ", errors " + Errors);
             lines.Add("  nav: " + (dir.Grid == null ? "none" : dir.Grid.Count + " nodes") + ", bake " + dir.BakeStatus
-                      + ", spots " + (dir.Spots == null ? "none" : dir.Spots.Status));
+                      + ", spots " + (dir.Spots == null ? "none" : dir.Spots.Status)
+                      + (dir.Long == null ? string.Empty : ", long routes worked out " + dir.Long.Worked + " (most " + dir.Long.Longest + " places)"));
 
             foreach (var a in dir.Agents)
             {

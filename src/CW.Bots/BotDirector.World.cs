@@ -81,17 +81,21 @@ namespace CW.Bots
             home = Vector3.zero;
             if (Grid == null || Grid.Count == 0) return false;
             Vector3 centre = SpawnCentre(a.Team);
-            for (int tries = 0; tries < 12; tries++)
+            for (int tries = 0; tries < 16; tries++)
             {
-                int node;
-                if (centre != Vector3.zero)
-                {
-                    Vector3 near = centre + new Vector3((float)(_rng.NextDouble() * 16.0 - 8.0), 0f, (float)(_rng.NextDouble() * 16.0 - 8.0));
-                    node = Grid.Nearest(near, 10f);
-                }
-                else node = Grid.RandomNode(_rng);
+                // Where this team's bots really spawned (in tactical conquest the team's spawns lie far
+                // apart, and their middle can be a cliff or the sea), else near the middle of them.
+                Vector3 near, seen;
+                if (SomeSpawn(a.Team, out seen)) near = seen + new Vector3((float)(_rng.NextDouble() * 6.0 - 3.0), 0f, (float)(_rng.NextDouble() * 6.0 - 3.0));
+                else if (centre != Vector3.zero) near = centre + new Vector3((float)(_rng.NextDouble() * 16.0 - 8.0), 0f, (float)(_rng.NextDouble() * 16.0 - 8.0));
+                else near = Grid.Pos[Grid.RandomNode(_rng)];
+                // A place in play (not a roof or a sealed box), with floor under it.
+                int node = Grid.Nearest(near, 8f, true);
                 if (node < 0) continue;
+                // A spawn room the walk map has no way out of (lighthouse's home base) only as a last resort.
+                if (tries < 12 && !Grid.CanGo(Grid.RegionOf(node), Grid.MainRegion)) continue;
                 Vector3 at = Grid.Pos[node];
+                if (!NavQuery.HasFloor(at, Mask)) continue;
                 if (HumanCanSee(at + Vector3.up * 1.5f)) continue;
                 home = at;
                 return true;
