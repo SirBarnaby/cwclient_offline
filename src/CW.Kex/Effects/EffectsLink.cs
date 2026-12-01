@@ -82,6 +82,11 @@ namespace CW.Kex.Effects
                 if (!FxHost.InMatch) return;
                 try
                 {
+                    // A rifle's own sound object plays its automatic fire loop: it gets a voice once, and
+                    // Unity wires it in from the next burst.
+                    var gun = __instance as Component;
+                    if (gun != null && gun.GetComponent<Fx.Audio.KexVoice>() == null && gun.GetComponent<AudioSource>() != null)
+                        Fx.Audio.KexVoice.On(gun.gameObject, Fx.Audio.SoundKind.Gunshot);
                     var muzzle = _holder.GetValue(__instance) as Transform;
                     if (muzzle == null) return;
                     Camera view = FxHost.View;

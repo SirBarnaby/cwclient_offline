@@ -26,7 +26,7 @@ namespace CW.Kex.Fx.Audio
         private static AudioListener _listener;
         private static float _nextListenerSearch;
         private static bool _preloaded, _missingSaid;
-        private static int _sceneForMatch = -1;
+        private static int _sceneForMatch = -1, _sceneSignature;
 
         private static readonly float[] Directions = RoomAcoustics.Directions(ProbeRays);
         private static readonly float[] Distances = NewDistances();
@@ -49,6 +49,8 @@ namespace CW.Kex.Fx.Audio
         private static volatile float _kick;
         private static volatile int _seenFrames;
         private static float _wet, _kickNow;
+        private static volatile bool _perSound = true;
+        private static bool _misfitSaid;
 
         /// <summary>What the reverb is doing, for the settings page and the log.</summary>
         /// <summary>What the reverb is doing, for the settings page. Put together only when asked for.</summary>
@@ -96,9 +98,15 @@ namespace CW.Kex.Fx.Audio
 
             if (_sceneForMatch != FxHost.MatchSerial)
             {
+                // A new round on the same map keeps the scene Steam Audio already has.
                 _sceneForMatch = FxHost.MatchSerial;
-                _simFresh = false;
-                QueueScene();
+                int signature = SceneGeometry.Signature();
+                if (signature != _sceneSignature || !_core.HasScene)
+                {
+                    _sceneSignature = signature;
+                    _simFresh = false;
+                    QueueScene();
+                }
             }
             EnsureWorker();
 
@@ -117,6 +125,12 @@ namespace CW.Kex.Fx.Audio
             }
             _core.SetReverbTimes(low, mid, high);
             _wetTarget = RoomAcoustics.WetLevel(_room) * Mathf.Clamp(KexConfig.ReverbAmount.Value, 0f, 2f);
+            _perSound = KexConfig.ReverbPerSound.Value;
+            if (SoundBus.Misfit && !_misfitSaid)
+            {
+                _misfitSaid = true;
+                Plugin.Log.LogWarning("Steam Audio: sounds hand their filters blocks of another size than the listener; the reverb hears the whole mix");
+            }
             _statusFixed = null;
             _statusTraced = traced;
             _statusRing = mid;
@@ -148,6 +162,7 @@ namespace CW.Kex.Fx.Audio
             if (_filter != null) UnityEngine.Object.Destroy(_filter);
             _filter = null;
             _sceneForMatch = -1;
+            _sceneSignature = 0;
             _simFresh = false;
             Status = "off";
         }
@@ -257,7 +272,7 @@ namespace CW.Kex.Fx.Audio
                 _probeAt = (_probeAt + 1) % ProbeRays;
                 var dir = new Vector3(Directions[i * 3], Directions[i * 3 + 1], Directions[i * 3 + 2]);
                 RaycastHit hit;
-                Distances[i] = FxHost.MapRay(ear, dir, RoomAcoustics.Reach, out hit) ? hit.distance : -1f;
+                Distances[i] = FxHost.SoundRay(ear, dir, RoomAcoustics.Reach, out hit) ? hit.distance : -1f;
             }
             if (_probeAt < ProbePerFrame) _room = RoomAcoustics.Estimate(Directions, Distances, WallAbsorption);
         }
@@ -365,6 +380,8 @@ namespace CW.Kex.Fx.Audio
             _seenFrames = frames;
             Blocks++;
             SteamReverb core = _core;
+            // What the voices sent this block (see SoundVoices); taken every block so the bus stays in step.
+            float[] input = SoundBus.Take(data.Length, channels, core != null && _perSound);
             if (core == null) return;
 
             _wet += (_wetTarget - _wet) * 0.12f;
@@ -375,7 +392,7 @@ namespace CW.Kex.Fx.Audio
 
             // Everything heard goes into the room at full level (the room's own level is set where it comes back out); gunfire goes in harder.
             float send = 1f + 1.2f * _kickNow * Mathf.Clamp01(KexConfig.GunfireRing.Value);
-            core.Process(data, channels, send, _wet);
+            core.Process(data, channels, send, _wet, input);
         }
 
     }

@@ -58,6 +58,7 @@ namespace CW.Kex
             Audio.SecondSpeaker.Tick,
             Audio.SecondSpeakerPreview.Tick,
             Effects.EffectsLink.Tick,
+            Effects.SoundLink.Tick,
             Net.HostNet.Tick,
             GunGame.SwapCarry.Tick,
             Movement.HoldToAim.Tick,

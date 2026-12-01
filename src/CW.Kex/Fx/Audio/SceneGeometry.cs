@@ -61,9 +61,30 @@ namespace CW.Kex.Fx.Audio
             return unreadable;
         }
 
+        /// <summary>
+        /// A cheap fingerprint of the map's solid meshes (how many, how many corners), without copying
+        /// any of them: the same map in the next round gives the same number, so its scene is kept.
+        /// </summary>
+        internal static int Signature()
+        {
+            unchecked
+            {
+                int h = 17, n = 0;
+                foreach (MeshCollider mc in (MeshCollider[])Object.FindObjectsOfType(typeof(MeshCollider)))
+                {
+                    if (!Usable(mc) || mc.sharedMesh == null) continue;
+                    n++;
+                    h += mc.sharedMesh.vertexCount * 31 + (int)(mc.transform.position.x * 4f) * 7 + (int)(mc.transform.position.z * 4f);
+                }
+                foreach (TerrainCollider tc in (TerrainCollider[])Object.FindObjectsOfType(typeof(TerrainCollider)))
+                    if (tc.enabled && tc.terrainData != null) h += tc.terrainData.heightmapResolution * 977;
+                return n == 0 ? 0 : h * 397 + n;
+            }
+        }
+
         private static bool Usable(Collider c)
         {
-            return c != null && c.enabled && !c.isTrigger && c.gameObject.activeInHierarchy && c.attachedRigidbody == null;
+            return c != null && c.enabled && !c.isTrigger && c.gameObject.activeInHierarchy && c.attachedRigidbody == null && !Acoustics.Passes(c);
         }
 
         private static void Add(List<float> vertices, Vector3 p)

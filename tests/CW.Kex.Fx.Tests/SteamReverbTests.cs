@@ -87,7 +87,7 @@ namespace CW.Kex.Fx.Tests
                 r.SetReverbTimes(seconds, seconds, seconds);
                 var block = new float[Block * 2];
                 // Let the glide to the new time settle before the clap.
-                for (int i = 0; i < 40; i++) { Array.Clear(block, 0, block.Length); r.Process(block, 2, 1f, 1f); }
+                for (int i = 0; i < 40; i++) { Array.Clear(block, 0, block.Length); r.Process(block, 2, 1f, 1f, null); }
 
                 double early = 0.0, late = 0.0;
                 int blocks = (int)(1.0 * Rate / Block) + 1;
@@ -95,7 +95,7 @@ namespace CW.Kex.Fx.Tests
                 {
                     Array.Clear(block, 0, block.Length);
                     if (b == 0) { block[0] = 1f; block[1] = 1f; }
-                    r.Process(block, 2, 1f, 1f);
+                    r.Process(block, 2, 1f, 1f, null);
                     double e = 0.0;
                     for (int i = 0; i < block.Length; i++)
                     {
@@ -119,7 +119,7 @@ namespace CW.Kex.Fx.Tests
                 {
                     r.SetReverbTimes(seconds, seconds, seconds);
                     var block = new float[Block * 2];
-                    for (int i = 0; i < 40; i++) { Array.Clear(block, 0, block.Length); r.Process(block, 2, 1f, 1f); }
+                    for (int i = 0; i < 40; i++) { Array.Clear(block, 0, block.Length); r.Process(block, 2, 1f, 1f, null); }
                     var rng = new Random(5);
                     double dry = 0.0, wet = 0.0, peak = 0.0;
                     int blocks = (int)(5.0 * Rate / Block);
@@ -130,7 +130,7 @@ namespace CW.Kex.Fx.Tests
                         if (b * Block < Rate / 2)
                             for (int i = 0; i < Block; i++) { float x = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.3f; input[i * 2] = x; input[i * 2 + 1] = x; }
                         Array.Copy(input, block, block.Length);
-                        r.Process(block, 2, 1f, 1f);
+                        r.Process(block, 2, 1f, 1f, null);
                         for (int i = 0; i < block.Length; i++)
                         {
                             double w = block[i] - input[i];

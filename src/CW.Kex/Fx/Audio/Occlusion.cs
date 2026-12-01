@@ -18,6 +18,7 @@ namespace CW.Kex.Fx.Audio
         {
             public AudioSource Source;
             public AudioLowPassFilter Filter;
+            public KexVoice Voice;
             public float Target = Open, Now = Open;
         }
 
@@ -128,17 +129,20 @@ namespace CW.Kex.Fx.Audio
             AudioSource s = t.Source;
             t.Target = Open;
             if (!s.isPlaying || !s.enabled || !Positioned(s)) return;
+            // What happens to you and the interface stays plain.
+            if (t.Voice == null) t.Voice = s.GetComponent<KexVoice>();
+            if (t.Voice != null && t.Voice.Kind == SoundKind.Plain) return;
             Vector3 from = _ear.position, to = s.transform.position;
             float dist = Vector3.Distance(from, to);
             if (dist < NearSkip || dist > s.maxDistance + 5f) return;
 
             RaycastHit near, far;
             // Through soldiers: the listener's own head box is at the ear, and a body is not a wall.
-            if (!FxHost.MapLine(from, to, out near)) return;
+            if (!FxHost.SoundLine(from, to, out near)) return;
             // The last stretch before the sound belongs to whatever makes it.
             if (near.distance > dist - 0.6f) return;
             float thickness = 1f;
-            if (FxHost.MapLine(to, from, out far))
+            if (FxHost.SoundLine(to, from, out far))
                 thickness = Mathf.Max(0f, dist - near.distance - far.distance);
             t.Target = Mathf.Lerp(ThinWall, ThickWall, Mathf.Clamp01(thickness / 1.2f));
         }

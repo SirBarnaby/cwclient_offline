@@ -166,6 +166,8 @@ namespace CW.Kex.Settings
             Slide(gui, Text.GunfireRing, KexConfig.GunfireRing, 0f, 1f, Percent(KexConfig.GunfireRing.Value), 0.01f);
             Check(gui, Text.TraceMap, KexConfig.ReverbTrace, on);
             Check(gui, Text.Muffle, KexConfig.MuffleBehindWalls, on);
+            Check(gui, Text.ReverbPerSound, KexConfig.ReverbPerSound, on);
+            Slide(gui, Text.LoudMoments, KexConfig.AudioHdr, 0f, 1f, Percent(KexConfig.AudioHdr.Value), 0.01f);
         }
 
         private static void Weather(MainGUI gui)

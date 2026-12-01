@@ -74,6 +74,37 @@ namespace CW.Kex.Fx
             return MapRay(from, along / length, length, out nearest);
         }
 
+        /// <summary>
+        /// The nearest surface that stops sound along a ray: like <see cref="MapRay"/>, and also through
+        /// invisible map fences, wind volumes and foliage (<see cref="Audio.Acoustics"/>).
+        /// </summary>
+        internal static bool SoundRay(Vector3 from, Vector3 direction, float reach, out RaycastHit nearest)
+        {
+            if (!MapRay(from, direction, reach, out nearest)) return false;
+            if (!Audio.Acoustics.Passes(nearest.collider)) return true;
+
+            bool found = false;
+            RaycastHit[] hits = Physics.RaycastAll(from, direction, reach, SolidMask);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider c = hits[i].collider;
+                if (IsSoldier(c) || Audio.Acoustics.Passes(c)) continue;
+                if (found && hits[i].distance >= nearest.distance) continue;
+                nearest = hits[i];
+                found = true;
+            }
+            return found;
+        }
+
+        /// <summary>The same along the line from one point to another.</summary>
+        internal static bool SoundLine(Vector3 from, Vector3 to, out RaycastHit nearest)
+        {
+            Vector3 along = to - from;
+            float length = along.magnitude;
+            if (length < 0.001f) { nearest = default(RaycastHit); return false; }
+            return SoundRay(from, along / length, length, out nearest);
+        }
+
         // The game names each hit box after its bone: NPC_Head, NPC_Spine1, NPC_L Thigh and so on.
         // Remembered per collider, so a name is read once and not for every ray.
         private static readonly Dictionary<int, bool> SoldierBoxes = new Dictionary<int, bool>();
@@ -110,7 +141,7 @@ namespace CW.Kex.Fx
         // make a new one every frame.
         private static readonly Action ReverbTick = Audio.Reverb.Tick, OcclusionTick = Audio.Occlusion.Tick,
             WeatherTick = Weather.WeatherDirector.Tick, HdrTick = Hdr.HdrPipeline.Tick, DebrisTick = Debris.DebrisField.Tick,
-            SunTick = SceneLights.Tick, SpeakersTick = Split.PlayerSpeakers.Tick;
+            SunTick = SceneLights.Tick, SpeakersTick = Split.PlayerSpeakers.Tick, LoudnessTick = Audio.Loudness.Tick;
 
         /// <summary>
         /// Every frame from the plugin's runner; <paramref name="view"/> is the player's camera while a
@@ -132,6 +163,7 @@ namespace CW.Kex.Fx
             Run("debris", DebrisTick);
             Run("sun", SunTick);
             Run("player speakers", SpeakersTick);
+            Run("loud moments", LoudnessTick);
         }
 
         /// <summary>
@@ -155,6 +187,7 @@ namespace CW.Kex.Fx
             try
             {
                 Audio.Reverb.OnGunshot(muzzle, own);
+                Audio.Loudness.Gunshot(muzzle, own);
                 Hdr.MuzzleGlow.Flash(muzzle, forward, own);
                 Debris.DebrisField.Casing(muzzle, forward, own);
                 // Only for the player's own gun: its barrel line is the line of sight, which is known exactly.
@@ -185,6 +218,7 @@ namespace CW.Kex.Fx
                 Debris.DebrisField.Explosion(point, radius);
                 Hdr.MuzzleGlow.Blast(point, radius);
                 Audio.Reverb.Kick(1f);
+                Audio.Loudness.Explosion(point);
             }
             catch (Exception e) { Failed("explosion", e); }
         }

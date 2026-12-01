@@ -68,6 +68,8 @@ namespace CW.Kex
         internal static ConfigEntry<bool> ReverbTrace;
         internal static ConfigEntry<int> ReverbRays;
         internal static ConfigEntry<bool> MuffleBehindWalls;
+        internal static ConfigEntry<bool> ReverbPerSound;
+        internal static ConfigEntry<float> AudioHdr;
 
         // Weather, HDR and PhysX effects (Settings > CW Kex > Graphics).
         internal static ConfigEntry<int> RainQuality;
@@ -160,6 +162,8 @@ namespace CW.Kex
             ReverbTrace = cfg.Bind(au, "TraceMap", true, "Steam Audio traces the map's own geometry for the reverb time; off uses the quick room estimate only.");
             ReverbRays = cfg.Bind(au, "TraceRays", 2048, "Rays per trace (512-4096). More is steadier and costs more of one background core.");
             MuffleBehindWalls = cfg.Bind(au, "MuffleBehindWalls", true, "With Steam Audio on, sounds with a wall between you and them lose their highs.");
+            ReverbPerSound = cfg.Bind(au, "ReverbPerSound", true, "Each sound sends its own share to the reverb: gunfire most, footsteps and reloads little, hits on you and the interface none. Off sends the whole mix.");
+            AudioHdr = cfg.Bind(au, "LoudMoments", 0.7f, "Audio HDR (0-1): how far the storm, rain, ambience and small sounds drop for a moment under gunfire and blasts close by. 0 is off.");
             // 1.4 made the reverb about ten times louder at the same setting: a slider pushed past 100% to hear the old one comes back once.
             var levels = cfg.Bind(au, "Levels", 1, "Which loudness the reverb setting was chosen for; the plugin keeps this up to date.");
             if (levels.Value < 2)

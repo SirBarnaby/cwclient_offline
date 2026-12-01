@@ -91,7 +91,8 @@ namespace CW.Kex.Fx.Audio
         {
             float indoors = Clamp((e.Roof - 0.25f) / 0.5f, 0f, 1f);
             float walls = Clamp((e.Enclosure - 0.3f) / 0.3f, 0f, 1f);
-            return Clamp(0.12f + 0.38f * walls + 0.5f * indoors * (0.4f + 0.6f * walls), 0f, 1f);
+            // Walls under open sky slap back but do not make a room: their share grows with the roof.
+            return Clamp(0.1f + walls * (0.28f + 0.12f * indoors) + 0.5f * indoors * (0.4f + 0.6f * walls), 0f, 1f);
         }
 
         internal static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }

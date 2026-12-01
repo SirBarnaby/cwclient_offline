@@ -145,6 +145,8 @@ namespace CW.Kex
         internal static string GunfireRing => T("Gunfire indoors", "Выстрелы в помещении");
         internal static string TraceMap => T("Trace the map for the reverb", "Трассировать карту для реверберации");
         internal static string Muffle => T("Muffle sounds behind walls", "Глушить звуки за стенами");
+        internal static string ReverbPerSound => T("Loud sounds ring more than quiet ones", "Громкие звуки звучат в помещении сильнее тихих");
+        internal static string LoudMoments => T("Loud moments (audio HDR)", "Громкие моменты (аудио HDR)");
 
         internal static string RainDetail => T("Rain detail", "Детализация дождя");
         internal static string RainOnLens => T("Raindrops on the screen", "Капли на экране");

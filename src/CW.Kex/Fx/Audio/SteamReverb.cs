@@ -339,9 +339,11 @@ namespace CW.Kex.Fx.Audio
         /// is how much of the sound goes into the room, <paramref name="wet"/> how loud the room
         /// answers. A block of another length than the one it was built for is left untouched.
         /// </summary>
-        internal void Process(float[] data, int channels, float send, float wet)
+        /// <param name="input">What goes into the room, laid out like <paramref name="data"/>; null sends <paramref name="data"/> itself.</param>
+        internal void Process(float[] data, int channels, float send, float wet, float[] input)
         {
             if (!Ready || channels < 1 || data.Length != _frameSize * channels) return;
+            float[] src = input != null && input.Length == data.Length ? input : data;
             lock (_audioGate)
             {
                 if (_disposed) return;
@@ -359,13 +361,13 @@ namespace CW.Kex.Fx.Audio
                 };
 
                 int right = channels > 1 ? 1 : 0;
-                for (int i = 0; i < _frameSize; i++) _scratch[i] = data[i * channels] * send;
+                for (int i = 0; i < _frameSize; i++) _scratch[i] = src[i * channels] * send;
                 Marshal.Copy(_scratch, 0, _inLeft, _frameSize);
                 for (int i = 0; i < _frameSize; i++)
                 {
                     // A short delay line on the right ear's send.
                     float delayed = _delay[_delayAt];
-                    _delay[_delayAt] = data[i * channels + right] * send;
+                    _delay[_delayAt] = src[i * channels + right] * send;
                     if (++_delayAt >= _delay.Length) _delayAt = 0;
                     _scratch[i] = delayed;
                 }
