@@ -154,7 +154,7 @@ namespace CW.Kex.Fx.Tests
             {
                 var odd = new float[512 * 2];
                 odd[0] = 0.5f;
-                r.Process(odd, 2, 1f, 1f);
+                r.Process(odd, 2, 1f, 1f, null);
                 Assert.Equal(0.5f, odd[0]);
                 Assert.Equal(0f, odd[100]);
             }
@@ -193,7 +193,7 @@ namespace CW.Kex.Fx.Tests
             RoomEstimate yard = Probe((x, y, z) => y > 0.3f ? -1f : 6f);
             Assert.InRange(RoomAcoustics.WetLevel(field), 0.05f, 0.2f);
             Assert.True(RoomAcoustics.WetLevel(room) > 0.9f, "closed room: " + RoomAcoustics.WetLevel(room));
-            Assert.InRange(RoomAcoustics.WetLevel(yard), 0.25f, 0.6f);
+            Assert.InRange(RoomAcoustics.WetLevel(yard), 0.18f, 0.5f); // walls under open sky: a slap, not a room
             Console.WriteLine("level: open ground {0:F2}, walled yard {1:F2}, closed room {2:F2}", RoomAcoustics.WetLevel(field), RoomAcoustics.WetLevel(yard), RoomAcoustics.WetLevel(room));
             Assert.Equal(0f, field.Roof);
             Assert.Equal(1f, room.Roof);
