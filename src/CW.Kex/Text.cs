@@ -127,7 +127,10 @@ namespace CW.Kex
         internal static string GroundStick => T("Stay on the ground going downhill", "Не отрываться от земли на спуске");
         internal static string SmoothCrouch => T("Crouch and stand smoothly", "Плавно приседать и вставать");
         internal static string CrouchTime => T("Crouch time", "Время приседания");
-        internal static string MovementNote => T("Movement applies to everyone in a match you host.", "Передвижение действует на всех в матче, который вы создали.");
+        internal static string LenientJump => T("Forgiving jumps (Half-Life 2 style)", "Прощающие прыжки (как в Half-Life 2)");
+        internal static string CameraBob => T("Camera bob", "Покачивание камеры");
+        internal static string MovementNote => T("Movement applies to everyone in a match you host. Hold to aim is on the CONTROLS tab, beside hold to walk and crouch.",
+            "Передвижение действует на всех в матче, который вы создали. Прицеливание с удержанием включается на вкладке УПРАВЛЕНИЕ.");
 
         internal static string KnifeSteals => T("A knife kill steals a level", "Убийство ножом крадёт уровень");
         internal static string SuicideDemotes => T("Dying by your own hand costs a level", "Самоубийство отнимает уровень");

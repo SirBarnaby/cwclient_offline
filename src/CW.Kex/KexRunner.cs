@@ -60,6 +60,7 @@ namespace CW.Kex
             Effects.EffectsLink.Tick,
             Net.HostNet.Tick,
             GunGame.SwapCarry.Tick,
+            Movement.HoldToAim.Tick,
             SelfTest.SelfTest.Tick,
             Diagnostics.HiddenWindow.Tick,
             Diagnostics.WindowGuard.Tick,

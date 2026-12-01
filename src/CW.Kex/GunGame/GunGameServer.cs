@@ -214,7 +214,8 @@ namespace CW.Kex.GunGame
             secondaryIndex = __instance.SecondaryIndex;
             primaryIndex = __instance.PrimaryIndex;
             secondaryMod = primaryMod = false;
-            secondaryMods = primaryMods = string.Empty;
+            secondaryMods = __instance.SecondaryMods;
+            primaryMods = __instance.PrimaryMods;
         }
 
         private static float Repair(BaseNetPlayer p, int weapon)
@@ -255,8 +256,8 @@ namespace CW.Kex.GunGame
             }
             p.PrimaryMod = false;
             p.SecondaryMod = false;
-            p.PrimaryMods = string.Empty;
-            p.SecondaryMods = string.Empty;
+            p.PrimaryMods = GunMods.Basic(p.PrimaryIndex);
+            p.SecondaryMods = GunMods.Basic(p.SecondaryIndex);
         }
 
         /// <summary>The level's gun stays in hand: the sidearm key and the toggle key do nothing.</summary>
@@ -415,8 +416,8 @@ namespace CW.Kex.GunGame
             float secRepair = p.SecondaryIndex != 127 ? p.UserInfo.weaponsStates[p.SecondaryIndex].repair_info : 0f;
             float priRepair = p.PrimaryIndex != 127 ? p.UserInfo.weaponsStates[p.PrimaryIndex].repair_info : 0f;
             SwapCarry.Remember(p.ID, saved);
-            p.SpawnPlayerObject(pos, euler, p.SecondaryIndex, p.PrimaryIndex, false, false, secRepair, priRepair, string.Empty, string.Empty, p.WeaponKit);
-            p.ToClient("SpawnFromServer", (int)p.playerInfo.playerType, pos, euler, p.SecondaryIndex, p.PrimaryIndex, false, false, secRepair, priRepair, string.Empty, string.Empty, p.WeaponKit);
+            p.SpawnPlayerObject(pos, euler, p.SecondaryIndex, p.PrimaryIndex, false, false, secRepair, priRepair, p.SecondaryMods, p.PrimaryMods, p.WeaponKit);
+            p.ToClient("SpawnFromServer", (int)p.playerInfo.playerType, pos, euler, p.SecondaryIndex, p.PrimaryIndex, false, false, secRepair, priRepair, p.SecondaryMods, p.PrimaryMods, p.WeaponKit);
 
             p.Health = health;
             p.Armor = armor;

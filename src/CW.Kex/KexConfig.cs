@@ -49,6 +49,8 @@ namespace CW.Kex
         internal static ConfigEntry<float> StickHeight;
         internal static ConfigEntry<bool> SmoothCrouch;
         internal static ConfigEntry<float> CrouchTime;
+        internal static ConfigEntry<bool> LenientJump;
+        internal static ConfigEntry<float> CameraBob;
 
         // Second speaker (Settings > Video & Audio).
         internal static ConfigEntry<string> SecondSpeakerDevice;
@@ -143,6 +145,8 @@ namespace CW.Kex
             StickHeight = cfg.Bind(mv, "StickHeight", 0.3f, "How far down, in metres, the stick reaches (Source: 18 units, about 0.34 m).");
             SmoothCrouch = cfg.Bind(mv, "SmoothCrouch", true, "The view glides down and up when you crouch and stand instead of jumping.");
             CrouchTime = cfg.Bind(mv, "CrouchTime", 0.2f, "Seconds the view takes to go between standing and crouching.");
+            LenientJump = cfg.Bind(mv, "LenientJump", true, "Forgiving jumps as in Half-Life 2 and Counter-Strike: a jump pressed just before landing or just after running off an edge still happens, and jump stands you up from a crouch.");
+            CameraBob = cfg.Bind(mv, "CameraBob", 0.4f, "How much the view bobs with each step (0 still, 1 the game's own).");
 
             const string sp = "Second speaker";
             SecondSpeakerDevice = cfg.Bind(sp, "Device", string.Empty, "Output device name; empty is off.");

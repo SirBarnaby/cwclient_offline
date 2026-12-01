@@ -51,6 +51,7 @@ namespace CW.Bots
         private Transform _ccTransform;
         private Transform _eye;
         private object _moveState;
+        private object _mc;
         private int _refsForGroup = -1;
         private bool _wasAlive;
         private int _doctrineNature = -1;
@@ -310,9 +311,13 @@ namespace CW.Bots
 
         private bool ResolveRefs()
         {
-            if (_refsForGroup == Group && _cc != null && _ccTransform != null && _moveState != null) return true;
-
+            // The server builds a new body (a pooled one) for every spawn, gun game's in-place gun swaps
+            // too: the old body sits in the pool, still "alive" to Unity, at the pool's corner of the
+            // world. Reading it made bots aim and walk from where that body was left (looking down at
+            // nothing, "no way on from (0, 0, 0)"), so the controller is checked every frame.
             var mc = Refl.Controller(Server);
+            if (_refsForGroup == Group && _cc != null && _ccTransform != null && _moveState != null && ReferenceEquals(mc, _mc)) return true;
+            _mc = mc;
             if (mc == null) { _cc = null; _ccTransform = null; _moveState = null; return false; }
 
             _cc = Refl.CharController(mc);

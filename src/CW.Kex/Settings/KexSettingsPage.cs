@@ -131,6 +131,8 @@ namespace CW.Kex.Settings
             Check(gui, Text.GroundStick, KexConfig.GroundStick, KexConfig.SourceMovement.Value);
             Check(gui, Text.SmoothCrouch, KexConfig.SmoothCrouch);
             Slide(gui, Text.CrouchTime, KexConfig.CrouchTime, 0.05f, 0.4f, KexConfig.CrouchTime.Value.ToString("0.00") + Text.Seconds, 0.01f);
+            Check(gui, Text.LenientJump, KexConfig.LenientJump, KexConfig.SourceMovement.Value);
+            Slide(gui, Text.CameraBob, KexConfig.CameraBob, 0f, 1f, Percent(KexConfig.CameraBob.Value), 0.01f);
             Check(gui, Text.SmoothHosting, KexConfig.SmoothHosting);
             Note(gui, Text.MovementNote);
         }

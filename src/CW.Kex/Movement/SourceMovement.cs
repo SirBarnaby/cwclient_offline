@@ -54,6 +54,7 @@ namespace CW.Kex.Movement
             if (input.GetKey(UKeyCode.right)) side++;
             if (input.GetKey(UKeyCode.left)) side--;
             bool rayGround = c.RayCastGroundCheck();
+            Jumps.Tick(c, state.isGrounded || c.IsGrounded || rayGround);
 
             var axes = new Vector2(side, forward);
             axes.Normalize();
@@ -61,16 +62,23 @@ namespace CW.Kex.Movement
             wishDir.y = 0f;
 
             c.SitCheck(input, dt);
+            // A crouched player who presses jump stands up and jumps, as in Half-Life 2 and Counter-Strike.
+            if (state.isSeat && Jumps.Lenient && input.GetKeyDown(UKeyCode.jump) && OnGroundBefore(c, state, rayGround) && Jumps.Headroom(c))
+            {
+                state.isSeat = false;
+                c.OnStand();
+            }
             if (Main.UserInfo.settings.binds.holdWalk) state.isWalk = input.GetKey(UKeyCode.walk);
             else if (input.GetKeyDown(UKeyCode.walk)) state.isWalk = !state.isWalk;
 
             bool grounded = c.IsGrounded;
             if (grounded) state.velocity.y = 0f;
 
-            bool canJump = (state.isGrounded || grounded || rayGround) && !state.isSeat;
+            bool onGroundNow = state.isGrounded || grounded || rayGround;
             bool jumped = false;
-            if (input.GetKeyDown(UKeyCode.jump) && canJump)
+            if (!state.isSeat && Jumps.Wants(c, input.GetKeyDown(UKeyCode.jump), onGroundNow, dt))
             {
+                Jumps.Done(c);
                 if (grounded)
                 {
                     c.OnJumpUp();
@@ -80,6 +88,7 @@ namespace CW.Kex.Movement
                 c._timeSinceLastJump = Time.fixedTime;
                 jumped = true;
             }
+            else if (state.isSeat) Jumps.Forget(c);
 
             c.PrepareVelocity();
             float wishSpeed = WishSpeed(c, forward, side);
@@ -166,12 +175,17 @@ namespace CW.Kex.Movement
             c.controllerTransform.position = before;
         }
 
+        private static bool OnGroundBefore(BaseMoveController c, MoveState state, bool rayGround)
+        {
+            return state.isGrounded || c.IsGrounded || rayGround;
+        }
+
         /// <summary>The speed the game would have given you, with a softer landing penalty.</summary>
         private static float WishSpeed(BaseMoveController c, int forward, int side)
         {
             MoveState state = c.state;
             BaseNetPlayer player = c.player;
-            float speed = CVars.g_runSpeed * state.speedReducer * player.boots * Mathf.Max(state.jumpReducer, 0.6f);
+            float speed = CVars.g_runSpeed * state.speedReducer * player.boots * Mathf.Max(state.jumpReducer, Jumps.Lenient ? 0.85f : 0.6f);
             if (state.isSeat) speed *= CVars.g_seatMult * c.seatBonusMult;
             else if (state.isWalk) speed *= CVars.g_walkMult;
             else if (forward < 0 || (forward == 0 && side != 0)) speed *= 0.85f;
