@@ -26,6 +26,20 @@ namespace CW.Bots.Nav
 
         internal int LastExpanded { get; private set; }
 
+        /// <summary>
+        /// Set by the caller just before <see cref="FindPath"/> and cleared after. <see cref="Salt"/>
+        /// and <see cref="Variety"/> give each bot its own taste in routes: the map is cut into
+        /// squares a few metres wide and each bot finds some of them a little longer to cross than
+        /// others, so where two ways are about as long, different bots take different ones (a person
+        /// has their favourite routes too). <see cref="Exposure"/> makes open ground with nothing to
+        /// hide behind dearer; with <see cref="HasThreat"/> only cover against <see cref="ThreatAt"/> counts.
+        /// </summary>
+        internal int Salt;
+        internal float Variety, Exposure;
+        internal bool HasThreat;
+        internal Vector3 ThreatAt;
+        private const float TasteCell = 7f;
+
         internal NavQuery(NavGrid grid)
         {
             _g = grid;
@@ -87,7 +101,10 @@ namespace CW.Bots.Nav
                     Touch(nb);
                     if (_closed[nb]) continue;
 
-                    float step = Vector3.Distance(_g.Pos[cur], _g.Pos[nb]) + _edgeCost[nb];
+                    float step = Vector3.Distance(_g.Pos[cur], _g.Pos[nb]);
+                    if (Variety > 0f) step *= 1f + Variety * Taste(nb);
+                    if (Exposure > 0f && Exposed(nb)) step *= 1f + Exposure;
+                    step += _edgeCost[nb];
                     byte f = _g.LinkFlags[i];
                     if (f == LinkFlag.Jump) step += 1.5f;
                     else if (f == LinkFlag.Drop) step += 0.75f;
@@ -106,6 +123,33 @@ namespace CW.Bots.Nav
                 }
             }
             return false;
+        }
+
+        /// <summary>This bot's taste for the square <paramref name="n"/> lies in, 0 to 1.</summary>
+        private float Taste(int n)
+        {
+            Vector3 p = _g.Pos[n];
+            unchecked
+            {
+                uint h = (uint)Mathf.FloorToInt(p.x / TasteCell) * 73856093u ^ (uint)Mathf.FloorToInt(p.z / TasteCell) * 19349663u ^ (uint)Salt * 83492791u;
+                h ^= h >> 13;
+                h *= 0x5bd1e995u;
+                h ^= h >> 15;
+                return (h & 0xffff) / 65535f;
+            }
+        }
+
+        private bool Exposed(int n)
+        {
+            if (HasThreat) return _g.CoverAgainst(n, ThreatAt) == CoverKind.None;
+            return (_g.CoverHigh[n] | _g.CoverLow[n]) == 0;
+        }
+
+        /// <summary>Back to plain shortest routes.</summary>
+        internal void ClearTaste()
+        {
+            Variety = Exposure = 0f;
+            HasThreat = false;
         }
 
         private void Touch(int n)

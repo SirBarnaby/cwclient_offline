@@ -81,6 +81,7 @@ namespace CW.Bots
             HoldUntil = 0f;
             TeabagUntil = 0f;
             _lookPitchBias = Brain == null ? 0f : Gaze.RollBias(Brain.Rng);
+            ResetRoutes();
         }
 
         /// <summary>Where the view rests when there is nothing to look at: near level, never at the floor.</summary>
@@ -253,7 +254,16 @@ namespace CW.Bots
             var spots = dir.Spots;
             if (spots == null || spots.Spots.Count == 0 || now < _campRestUntil || !Brain.Rng.Chance(CampWish(dir))) return false;
 
-            var spot = spots.Pick(SpotKindsFor(), SpotSeed, Position, 90f, _lastCamp, _region);
+            Spot spot = null;
+            Vector3 battle;
+            // Players who read the game take a vantage point over where the fighting is; the others
+            // settle into a favourite spot nearby.
+            if (dir.Blackboard.Contact(Team, 25f, out battle) && Brain.Rng.Chance(0.3f + 0.6f * Brain.Skill.Positioning))
+            {
+                bool far = _weapon.IsSniper || Brain.P.Is(Archetype.Marksman);
+                spot = spots.PickToward(SpotKindsFor(), SpotSeed, Position, 90f, battle, far ? 35f : 14f, far ? 90f : 42f, _lastCamp, _region);
+            }
+            if (spot == null) spot = spots.Pick(SpotKindsFor(), SpotSeed, Position, 90f, _lastCamp, _region);
             if (spot == null) return false;
 
             var p = Brain.P;
@@ -377,7 +387,15 @@ namespace CW.Bots
 
             if (attack && open)
             {
-                if (dir.Planter == this) { SetGoal(Goal.Objective, o.SitePos, now + 30f, 1.5f, "plant"); _interactState = "planting"; return true; }
+                if (dir.Planter == this)
+                {
+                    // The planter comes in by its lane too, then goes straight for the spot.
+                    if (ByLane(dir, o.SitePos, now, "to plant")) return true;
+                    SetGoal(Goal.Objective, o.SitePos, now + 30f, 1.5f, "plant");
+                    _interactState = "planting";
+                    return true;
+                }
+                if (ByLane(dir, o.SitePos, now, "push site")) return true;
                 if (TryGuard(dir, o.SitePos, 28f, now, "escort site")) return true;
                 SetGoal(Goal.Objective, o.SitePos + Jitter(6f), now + 20f, 3f, "push site");
                 return true;
@@ -385,6 +403,7 @@ namespace CW.Bots
             if (!attack && planted && o.BeaconUp)
             {
                 if (dir.Defuser == this) { SetGoal(Goal.Objective, o.BeaconPos, now + 30f, 0.9f, "defuse"); _interactState = "defusing"; return true; }
+                if (ByLane(dir, o.BeaconPos, now, "retake")) return true;
                 SetGoal(Goal.Objective, o.BeaconPos + Jitter(7f), now + 12f, 3f, "retake");
                 return true;
             }
@@ -513,11 +532,40 @@ namespace CW.Bots
                 _linkJump = true;
                 _linkJumpAt = now + 0.5f;
             }
-            int ahead = Mathf.Min(Path.Count - 1, PathIndex + 3);
-            lookAhead = grid.Pos[Path[ahead]];
+            lookAhead = LookAlong(grid, moveDir);
             State = _goalWhy;
             _steerFrame = Time.frameCount;
             return true;
+        }
+
+        /// <summary>
+        /// Where to look while walking a route: the next corner of it (where the way turns by more
+        /// than about 35 degrees, which is where somebody could be waiting), or a point some 12 m
+        /// down it on a straight stretch. Never the next step on the grid: those zig-zag, and the
+        /// view would swing with every one.
+        /// </summary>
+        private Vector3 LookAlong(NavGrid grid, Vector3 heading)
+        {
+            Vector3 last = Position;
+            Vector3 lastDir = heading;
+            float run = 0f;
+            int end = Mathf.Min(Path.Count, PathIndex + 24);
+            for (int i = PathIndex; i < end; i++)
+            {
+                Vector3 p = grid.Pos[Path[i]];
+                Vector3 step = p - last;
+                step.y = 0f;
+                float len = step.magnitude;
+                if (len < 0.05f) continue;
+                step /= len;
+                if (run > 2.5f && Vector3.Dot(step, lastDir) < 0.82f) return last;
+                run += len;
+                if (run >= 12f) return p;
+                // The general way, not the last cell's wobble.
+                lastDir = (lastDir * 2f + step).normalized;
+                last = p;
+            }
+            return Path.Count > 0 ? grid.Pos[Path[end - 1]] : _goalPos;
         }
 
         private void OnArrived(float now)
@@ -596,6 +644,8 @@ namespace CW.Bots
                 exact = false;
                 if (now < _glanceUntil) point = _glancePoint;
                 else havePoint = PickGlance(dir, now, moving, lookAhead, out point);
+                // A good player checks an angle with a quick flick and is back; a newcomer turns their head slowly.
+                if (havePoint) urgency = Mathf.Lerp(0.45f, 0.95f, Brain.Skill.CornerChecking);
             }
 
             float rest = RestPitch;
@@ -627,7 +677,11 @@ namespace CW.Bots
             if (!Brain.Rng.Chance(s.CornerChecking * 0.85f + 0.1f)) return false;
 
             Vector3 facing;
-            if (Camping && _campSpot != null) facing = Quaternion.Euler(0f, _campSpot.WatchYaw + Brain.Rng.Range(-50f, 50f), 0f) * Vector3.forward;
+            bool still = Camping || !moving;
+            // Holding a spot, the ones who know the game now and then check the way behind them.
+            if (still && Brain.Rng.Chance(0.25f * s.CornerChecking * s.GameSense))
+                facing = Quaternion.Euler(0f, (Camping && _campSpot != null ? _campSpot.WatchYaw : Yaw) + 180f + Brain.Rng.Range(-45f, 45f), 0f) * Vector3.forward;
+            else if (Camping && _campSpot != null) facing = Quaternion.Euler(0f, _campSpot.WatchYaw + Brain.Rng.Range(-50f, 50f), 0f) * Vector3.forward;
             else if (moving && lookAhead != Vector3.zero) facing = (lookAhead - Position).normalized;
             else facing = Quaternion.Euler(0f, Yaw + Brain.Rng.Range(-120f, 120f), 0f) * Vector3.forward;
             facing.y = 0f;
@@ -639,7 +693,7 @@ namespace CW.Bots
             if (!found) return false;
 
             _glancePoint = point;
-            _glanceUntil = now + Brain.Rng.Range(0.4f, 1.3f);
+            _glanceUntil = now + Brain.Rng.Range(0.4f, 1.3f) * Mathf.Lerp(1.1f, 0.35f, s.CornerChecking);
             return true;
         }
 
@@ -700,7 +754,10 @@ namespace CW.Bots
             }
             if (Destination < 0) return false;
 
-            if (!dir.Query.FindPath(start, Destination, Path))
+            RouteTaste(dir);
+            bool found = dir.Query.FindPath(start, Destination, Path);
+            dir.Query.ClearTaste();
+            if (!found)
             {
                 _repathAt = Time.time + 0.35f;
                 RouteFailed();

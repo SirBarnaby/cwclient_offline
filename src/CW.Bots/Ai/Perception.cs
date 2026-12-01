@@ -108,7 +108,12 @@ namespace CW.Bots.Ai
                 if (!CanSee(eyePos, eye.position, chest, dir.Mask)) continue;
 
                 float score = dist * (1f + angle / 90f);
-                if (ReferenceEquals(sp, Target)) score *= 0.6f;
+                // The most dangerous enemy first: one whose sights are on us beats a nearer one looking
+                // away. Seeing that takes game sense; newcomers lock onto whoever they saw first.
+                float facing = Vector3.Dot(eye.forward, (eyePos - eye.position) / Mathf.Max(0.01f, dist));
+                if (facing > 0.97f) score *= Mathf.Lerp(0.9f, 0.4f, skill.GameSense);
+                else if (facing > 0.85f) score *= Mathf.Lerp(0.95f, 0.7f, skill.GameSense);
+                if (ReferenceEquals(sp, Target)) score *= Mathf.Lerp(0.4f, 0.75f, skill.GameSense);
                 if (wasHitBy) score *= 0.2f;
                 if (score < bestScore)
                 {

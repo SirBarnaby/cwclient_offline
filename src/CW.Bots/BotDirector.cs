@@ -566,6 +566,18 @@ namespace CW.Bots
 
         internal void SetHeading(BotAgent a, int point) { _heading[a] = point; }
 
+        /// <summary>How many living team-mates of <paramref name="self"/> are coming in by each lane (left, middle, right).</summary>
+        internal void LanesInUse(BotAgent self, int[] used)
+        {
+            for (int i = 0; i < used.Length; i++) used[i] = 0;
+            foreach (var a in _agents.Values)
+            {
+                if (a == self || a.Team != self.Team || !a.Alive) continue;
+                int l = a.Lane;
+                if (l >= 0 && l < used.Length) used[l]++;
+            }
+        }
+
         // ------------------------------------------------------------------ debug overlay
 
         private void OnGUI()

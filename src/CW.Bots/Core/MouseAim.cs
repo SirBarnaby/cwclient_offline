@@ -170,7 +170,10 @@ namespace CW.Bots.Core
             {
                 float err = HandError(goalYaw, goalPitch);
                 bool dwelling = _phase == Phase.Dwell && _clock < _waitUntil;
-                float threshold = MathX.Lerp(4f, 1.5f, urgency);
+                // Small drifts of where to look (the way ahead bending, a lane edging across) are
+                // followed with a steady hand; only a real change of direction is a stroke of the mouse.
+                // Re-stroking for every few degrees is what made the view swing in steps.
+                float threshold = MathX.Lerp(18f, 1.5f, urgency * urgency);
                 if (!dwelling && err > threshold) PlanGlance(goalYaw, goalPitch, urgency);
                 else if (err > 0.05f)
                 {

@@ -253,6 +253,38 @@ namespace CW.Bots.Nav
         }
 
         /// <summary>
+        /// A vantage point over a fight: a spot of one of <paramref name="kinds"/> that watches toward
+        /// <paramref name="battle"/> (where the enemy was last seen) from a range the weapon likes,
+        /// with walls around it. A player who wants to take part goes to such a place, not to the
+        /// nearest corner facing nowhere.
+        /// </summary>
+        internal Spot PickToward(SpotKind[] kinds, ulong seed, Vector3 near, float maxDist, Vector3 battle, float idealMin, float idealMax, Spot avoid = null, int region = -1)
+        {
+            var pool = new List<KeyValuePair<float, Spot>>();
+            for (int i = 0; i < Spots.Count; i++)
+            {
+                var s = Spots[i];
+                if (Array.IndexOf(kinds, s.Kind) < 0 || Time.time < s.BurnedUntil || s == avoid) continue;
+                if (region >= 0 && !(_grid != null ? _grid.CanGo(region, s.Region) : s.Region == region)) continue;
+                if (maxDist > 0f && (s.Pos - near).sqrMagnitude > maxDist * maxDist) continue;
+                Vector3 to = battle - s.Pos;
+                to.y = 0f;
+                float d = to.magnitude;
+                if (d < idealMin * 0.6f) continue; // in the middle of it: not a vantage point
+                float yaw = s.WatchYaw * Mathf.Deg2Rad;
+                float facing = d > 0.1f ? (Mathf.Sin(yaw) * to.x + Mathf.Cos(yaw) * to.z) / d : 0f;
+                if (facing < 0.3f) continue;
+                float band = d < idealMin ? -(idealMin - d) * 0.2f : d > idealMax ? -(d - idealMax) * 0.12f : 4f;
+                pool.Add(new KeyValuePair<float, Spot>(s.Score + facing * 6f + band, s));
+            }
+            if (pool.Count == 0) return null;
+            pool.Sort((a, b) => b.Key.CompareTo(a.Key));
+            int top = Math.Min(pool.Count, 4);
+            int idx = (int)((seed ^ Core.Rng.Hash(Map)) % (ulong)top);
+            return pool[idx].Value;
+        }
+
+        /// <summary>
         /// Ties the spots and lanes to the map as it is now: each learns its region, and one that is
         /// not on reachable ground (or stands in a doorway) is dropped, as spots kept from an earlier
         /// bake can be. Returns how many spots went.

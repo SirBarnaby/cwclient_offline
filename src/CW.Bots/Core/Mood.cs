@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace CW.Bots.Core
@@ -42,9 +43,24 @@ namespace CW.Bots.Core
         {
             get
             {
-                float a = _p.Aggression + Tilt * 0.45f + (Confidence - 0.5f) * 0.3f;
+                float a = _p.Aggression + Tilt * 0.45f + (Confidence - 0.5f) * 0.3f + Desperation * MathX.Lerp(0.45f, 0.1f, _p.Caution);
                 if (Current == Episode.CrashOut) a = 1f;
                 return MathX.Clamp01(a);
+            }
+        }
+
+        /// <summary>
+        /// Losing badly (deaths piling up, far more deaths than kills): a player who keeps losing the
+        /// slow game tries something else, pushes and takes fights. Cautious ones change least.
+        /// Wears off with every kill.
+        /// </summary>
+        public float Desperation
+        {
+            get
+            {
+                float behind = Math.Max(0, Deaths - Kills - 2) * 0.06f;
+                float streak = Math.Max(0, DeathStreak - 1) * 0.15f;
+                return MathX.Clamp01(behind + streak);
             }
         }
 
