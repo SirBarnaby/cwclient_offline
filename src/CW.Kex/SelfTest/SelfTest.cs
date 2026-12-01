@@ -11,6 +11,7 @@ using CW.Kex.Audio;
 using CW.Kex.GunGame;
 using CW.Kex.ServerCreator;
 using HarmonyLib;
+using CW.Shared;
 using UnityEngine;
 
 namespace CW.Kex.SelfTest
@@ -40,7 +41,7 @@ namespace CW.Kex.SelfTest
         /// <summary>
         /// The stages <c>-kexonly=&lt;stage&gt;</c> asked for (the switch can be given more than once); null runs
         /// them all. A run always goes from the menu into a match and spawns; the stages are what it
-        /// does besides: menu, gun, play, views, display, storm, sound, split, extra. A stage that is
+        /// does besides: menu, gun, play, feel, views, display, storm, sound, split, extra. A stage that is
         /// not one of these (<c>-kexonly=spawn</c>) leaves only that short way in and out.
         /// </summary>
         private static HashSet<string> _only;
@@ -365,7 +366,10 @@ namespace CW.Kex.SelfTest
             }
             }
 
-            // 7. The effects, one after another, each with a picture.
+            // 7. How moving and shooting feel (1.7): landing bob, Tarkov-style recoil, filmed.
+            if (Do("feel")) yield return FeelTour();
+
+            // The effects, one after another, each with a picture.
             if (Do("views") || Do("display") || Do("storm") || Do("sound") || Do("split")) yield return EffectsTour();
 
             // 8. Extra steps other plugins' tests add, still in the match.
@@ -678,7 +682,16 @@ namespace CW.Kex.SelfTest
             yield return Wait(_only != null ? 5f : 14f);
             yield return Alive();
             Line("rain on the gun: " + Fx.Weather.WeatherDirector.GunRainReport);
+            Line("wet world: " + Fx.Weather.WeatherDirector.WorldReport);
             yield return Shot("13-storm-wet");
+            // The ground ahead: puddles, drips off edges, splashes, filmed with the view tipped down.
+            yield return LookDown(22f);
+            yield return Wait(2f);
+            yield return Shot("13b-storm-ground");
+            yield return FrameClip.Record(Path.Combine(_dir, "clip-storm.rgb"), 5f, 20f, null);
+            Line(FrameClip.Last);
+            Line("wet world after a look around: " + Fx.Weather.WeatherDirector.WorldReport);
+            yield return LookDown(-22f);
 
             KexConfig.PhysXEffects.Value = 2;
             yield return Wait(0.5f);
@@ -832,6 +845,72 @@ namespace CW.Kex.SelfTest
         }
 
         /// <summary>Respawns the player if they died, so the next picture is of the match and not of the respawn screen.</summary>
+        /// <summary>Tips the local player's view down by <paramref name="degrees"/> (negative: up), as the mouse would.</summary>
+        private static IEnumerator LookDown(float degrees)
+        {
+            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            var mover = me != null ? me.Controller as ClientMoveController : null;
+            if (mover != null && mover.state != null) mover.state.euler.x = Mathf.Clamp(mover.state.euler.x + degrees, 180f, 360f);
+            yield return null;
+        }
+
+        /// <summary>
+        /// The feel of 1.7, each filmed: a hard landing and a small one (the view sinks and comes
+        /// back), then a burst with Tarkov-style recoil (the view climbs, wanders and settles back).
+        /// The shots are the game's own per-shot recoil step, without bullets.
+        /// </summary>
+        private static IEnumerator FeelTour()
+        {
+            Step("feel");
+            if (!MatchRunning()) yield break;
+            BotsLink.Console("botstop");
+            yield return Alive();
+            yield return Wait(1f);
+
+            float bobBefore = KexConfig.JumpBob.Value;
+            KexConfig.JumpBob.Value = 1f;
+            float deepest = 0f;
+            bool hard = false, soft = false;
+            yield return FrameClip.Record(Path.Combine(_dir, "clip-landing-bob.rgb"), 3f, 24f, t =>
+            {
+                if (!hard && t >= 0.4f) { hard = true; Movement.JumpBob.Land(9f); }
+                if (!soft && t >= 1.8f) { soft = true; Movement.JumpBob.Land(4.5f); }
+                deepest = Mathf.Min(deepest, Movement.JumpBob.Dip);
+            });
+            Line(FrameClip.Last);
+            Check("a hard landing sinks the view and it comes back (deepest " + (deepest * 100f).ToString("F1") + " cm, now " + (Movement.JumpBob.Dip * 100f).ToString("F1") + " cm)",
+                  deepest < -0.03f && Mathf.Abs(Movement.JumpBob.Dip) < 0.005f);
+            KexConfig.JumpBob.Value = bobBefore;
+
+            ClientNetPlayer me = Peer.ClientGame.LocalPlayer;
+            BaseWeapon gun = me != null && me.Ammo != null ? me.Ammo.CurrentWeapon : null;
+            if (gun == null || gun.weaponNature == WeaponNature.knife || gun.weaponNature == WeaponNature.grenade)
+            {
+                Line("recoil: no gun in hand");
+                yield break;
+            }
+            bool recoilBefore = KexConfig.TarkovRecoil.Value;
+            KexConfig.TarkovRecoil.Value = true;
+            float next = 0.5f, highest = 0f, spreadBefore = gun.currentAccuracy;
+            int shots = 0;
+            yield return FrameClip.Record(Path.Combine(_dir, "clip-tarkov-recoil.rgb"), 4f, 24f, t =>
+            {
+                while (t >= next && t < 2f)
+                {
+                    gun.AddAccuracy();
+                    shots++;
+                    next += 60f / 650f;
+                }
+                highest = Mathf.Max(highest, Movement.TarkovRecoil.Climb);
+            });
+            Line(FrameClip.Last);
+            Check("Tarkov recoil: " + shots + " shots climbed the gun " + highest.ToString("F1") + " deg and it settled back (" + Movement.TarkovRecoil.Climb.ToString("F2") + " deg left)",
+                  shots > 10 && highest > 1f && Mathf.Abs(Movement.TarkovRecoil.Climb) < 0.3f);
+            Line("Tarkov recoil: spread grew " + (gun.currentAccuracy - spreadBefore).ToString("F2") + " over the burst (a quarter of the game's own growth)");
+            KexConfig.TarkovRecoil.Value = recoilBefore;
+            BotsLink.Console("botstart");
+        }
+
         private static IEnumerator Alive()
         {
             float until = Time.realtimeSinceStartup + 20f;
@@ -1097,6 +1176,43 @@ namespace CW.Kex.SelfTest
             return b.ToString();
         }
 
+        /// <summary>-kexmode=&lt;0..3&gt; on the command line: host that game mode (a team mode for watching the bots) instead of the gun game; -1 without it.</summary>
+        private static int AskedMode()
+        {
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                int mode;
+                if (a.StartsWith("-kexmode=", StringComparison.OrdinalIgnoreCase) && int.TryParse(a.Substring(9), out mode) && mode >= 0 && mode <= 3) return mode;
+            }
+            return -1;
+        }
+
+        /// <summary>The -kexmap map if it has <paramref name="mode"/>, else the first open-air map that has it, else any.</summary>
+        private static int MapWithMode(Map[] maps, int mode)
+        {
+            string asked = null;
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a.StartsWith("-kexmap=", StringComparison.OrdinalIgnoreCase)) asked = Plain(a.Substring(8));
+            string[] outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange" };
+            int best = -1, bestRank = int.MaxValue;
+            for (int i = 0; i < maps.Length; i++)
+            {
+                if (!OfflineMaps.Playable(maps[i].Name)) continue;
+                bool has = false;
+                foreach (var m in maps[i].Modes) has |= (int)m == mode;
+                if (!has) continue;
+                int rank;
+                if (asked != null && Plain(maps[i].Name) == asked) rank = -1;
+                else
+                {
+                    rank = Array.IndexOf(outdoors, maps[i].Name);
+                    if (rank < 0) rank = outdoors.Length;
+                }
+                if (rank < bestRank) { bestRank = rank; best = i; }
+            }
+            return best;
+        }
+
         private static int DeathmatchMap()
         {
             var maps = Globals.I.maps;
@@ -1104,6 +1220,18 @@ namespace CW.Kex.SelfTest
             for (int i = 0; i < maps.Length; i++)
                 if (OfflineMaps.Playable(maps[i].Name)) playable.Add(maps[i].Name);
             Line("maps that load offline: " + (playable.Count == 0 ? "none" : string.Join(", ", playable.ToArray())));
+            int mode = AskedMode();
+            if (mode >= 0)
+            {
+                int at = MapWithMode(maps, mode);
+                if (at >= 0)
+                {
+                    _tourMode = mode;
+                    Line("mode " + mode + " asked for on the command line: hosting it on \"" + maps[at].Name + "\", the gun game checks are left out");
+                    return at;
+                }
+                Line("no map that loads offline has mode " + mode + "; taking the usual gun game");
+            }
             // -kexmap=<name> on the command line asks for one map (letters and digits only: "oldsawmill2").
             foreach (string a in Environment.GetCommandLineArgs())
             {

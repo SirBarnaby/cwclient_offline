@@ -23,6 +23,7 @@ namespace CW.Kex.Fx.Weather
 
         private static RoofMap _roof;
         private static RainField _rain;
+        private static RainWorld _world;
         private static int _rainDrops;
         private static Wetness _wet;
         private static ScreenDrops _lens;
@@ -36,6 +37,20 @@ namespace CW.Kex.Fx.Weather
         internal static string GunRainReport
         {
             get { return _gun == null ? "not raining on a gun" : _gun.LandingPoints + " landing points, " + _gun.Beads + " beads"; }
+        }
+
+        /// <summary>For the self-test: the edges water pours off and the puddles found around the player.</summary>
+        internal static string WorldReport
+        {
+            get { return _world == null ? "no wet world" : _world.Edges + " edges pouring, " + _world.Puddles + " puddles"; }
+        }
+
+        /// <summary>A foot came down (anyone's): it splashes on open wet ground, more in a puddle.</summary>
+        internal static void Step(Vector3 feet)
+        {
+            if (_world == null || FxHost.View == null) return;
+            if ((feet - FxHost.View.transform.position).sqrMagnitude > 30f * 30f) return;
+            _world.Step(feet, FxHost.View.transform.position, Mathf.Max(Amount, _wetness));
         }
         // Split-screen: rain and lens drops of their own for the views of players two to four.
         private static readonly RoofMap[] ExtraRoof = new RoofMap[3];
@@ -95,6 +110,8 @@ namespace CW.Kex.Fx.Weather
             {
                 RainLights.Gather(eye);
                 _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+                if (_world == null) _world = new RainWorld(_roof, at => { if (_rain != null && FxHost.View != null) _rain.Splash(at, FxHost.View.transform.position); });
+                _world.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wetness, _storm, _wind, _flash, dt);
                 if (_curtains == null) _curtains = new RainCurtains();
                 _curtains.Draw(cam, Amount * Mathf.Lerp(0.6f, 1f, _storm), OpenSky, _wind, _flash, dt);
                 if (_sky == null) _sky = new Overcast();
@@ -105,6 +122,11 @@ namespace CW.Kex.Fx.Weather
                     _bolt.Update(eye, _flash);
                     _bolt.Draw(cam);
                 }
+            }
+            else if (_world != null && _wetness > 0.05f)
+            {
+                // The rain has stopped, but edges still drip and puddles stand for a while.
+                _world.Draw(cam, 0f, _wetness, 0f, _wind, 0f, dt);
             }
             // The sun is behind the cloud once it has closed, and out again as it opens.
             if (_sky != null) _sky.Sun(cam, Amount > 0.55f);
@@ -275,7 +297,9 @@ namespace CW.Kex.Fx.Weather
             if (!want) return null;
             if (lens == null) lens = cam.gameObject.AddComponent<ScreenDrops>();
             lens.Raining = Amount > 0.05f;
-            lens.Wet = Amount * OpenSky * Mathf.Lerp(0.6f, 1f, _storm);
+            // Looking up into the rain wets the lens fast; looking down at your feet hardly at all.
+            float up = Mathf.Clamp01(cam.transform.forward.y * 0.5f + 0.5f);
+            lens.Wet = Amount * OpenSky * Mathf.Lerp(0.6f, 1f, _storm) * Mathf.Lerp(0.3f, 1.45f, up * up);
             // It switches itself off when the lens is dry; rain reaching it switches it back on.
             if (!lens.enabled && lens.Raining && lens.Wet > 0.02f) lens.enabled = true;
             return lens;
@@ -295,7 +319,8 @@ namespace CW.Kex.Fx.Weather
             if (volume > 0.005f && !_loop.isPlaying) _loop.Play();
             else if (volume <= 0.005f && _loop.isPlaying) _loop.Stop();
             // Indoors the rain is a dull drumming on the roof.
-            _muffle.cutoffFrequency = Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky);
+            // After a bang close by the ear hears it dull too, like everything else quiet.
+            _muffle.cutoffFrequency = Mathf.Min(Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky), Audio.Loudness.Cutoff(1f));
         }
 
         private static void EnsureRig()
@@ -342,6 +367,8 @@ namespace CW.Kex.Fx.Weather
             _wet = null;
             if (_rain != null) _rain.Destroy();
             _rain = null;
+            if (_world != null) _world.Destroy();
+            _world = null;
             if (_lens != null) Object.Destroy(_lens);
             _lens = null;
             if (_gun != null) _gun.Destroy();

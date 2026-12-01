@@ -102,6 +102,17 @@ namespace CW.Kex.Fx.Weather
 
             Transform view = cam.transform;
             Matrix4x4 toArms = arms.worldToLocalMatrix, toWorld = arms.localToWorldMatrix;
+            // The game draws the gun squashed toward the eye (its own field of view for the gun):
+            // drops must be squashed the same way or they sit behind the surface they lie on.
+            float aspect;
+            Matrix4x4 squash = Squash(view, out aspect);
+            Matrix4x4 drawn = toArms * squash * toWorld;
+            if (aspect < 0.05f)
+            {
+                // A scope's picture fills the view; the gun is pushed out of it.
+                Wipe();
+                return;
+            }
             // One metre of the world in the arms' own units (1 unless the game ever scales them).
             float unit = 1f / Mathf.Max(0.0001f, Mathf.Abs(arms.lossyScale.x));
             Vector3 worldEye = view.position;
@@ -111,7 +122,7 @@ namespace CW.Kex.Fx.Weather
             while (_owed >= 1f)
             {
                 _owed -= 1f;
-                Land(cam, worldEye, now);
+                Land(cam, worldEye, now, squash);
             }
 
             Vector3 hidden = eye - up * (900f * unit);
@@ -177,7 +188,8 @@ namespace CW.Kex.Fx.Weather
                     }
                 }
                 var colour = new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * bl), (byte)(240f * fade));
-                QuadMesh.Set(_dropVertices, _dropColors, i, at, across, uphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
+                Vector3 dAcross = drawn.MultiplyVector(across), dUphill = drawn.MultiplyVector(uphill);
+                QuadMesh.Set(_dropVertices, _dropColors, i, drawn.MultiplyPoint3x4(at), dAcross, dUphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
 
                 if (run > 0.0005f)
                 {
@@ -185,7 +197,7 @@ namespace CW.Kex.Fx.Weather
                     Vector3 from = landed + lift * 0.5f, to = at + uphill * (size * 0.4f);
                     Vector3 mid = (from + to) * 0.5f;
                     float half = (from - to).magnitude * 0.5f;
-                    QuadMesh.Set(_trailVertices, _trailColors, i, mid, across, -uphill, size * 0.45f, half,
+                    QuadMesh.Set(_trailVertices, _trailColors, i, drawn.MultiplyPoint3x4(mid), dAcross, -dUphill, size * 0.45f, half,
                         new Color32(colour.r, colour.g, colour.b, (byte)(150f * fade)));
                 }
                 else
@@ -198,7 +210,7 @@ namespace CW.Kex.Fx.Weather
                     // The hit itself: a ring that spreads on the surface and is gone in a blink.
                     float s = age / RingLife;
                     float ring = b.Size * (1.2f + 1.8f * s) * unit;
-                    QuadMesh.Set(_ringVertices, _ringColors, i, landed + lift, across, uphill, ring, ring,
+                    QuadMesh.Set(_ringVertices, _ringColors, i, drawn.MultiplyPoint3x4(landed + lift), dAcross, dUphill, ring, ring,
                         new Color32(colour.r, colour.g, colour.b, (byte)(110f * (1f - s))));
                 }
                 else
@@ -218,6 +230,21 @@ namespace CW.Kex.Fx.Weather
             Upload(_trailMesh, _trailVertices, _trailColors, bounds);
             Upload(_ringMesh, _ringVertices, _ringColors, bounds);
             Show(any);
+        }
+
+        /// <summary>
+        /// The game's weapon squash in world space: points are pulled toward the eye along the line
+        /// of sight by the gun's aspect (StartData.WeaponShaders.Replace.ModifyVec, as a matrix).
+        /// </summary>
+        internal static Matrix4x4 Squash(Transform view, out float aspect)
+        {
+            aspect = StartData.WeaponShaders.Replace._lastWeaponAspect;
+            // -1 until the game first sets it: nothing squashed yet.
+            if (Mathf.Approximately(aspect, -1f)) aspect = 1f;
+            Transform eye = StartData.WeaponShaders.Replace._camera;
+            if (eye == null) eye = view;
+            if (aspect <= 0f || eye == null) return Matrix4x4.identity;
+            return eye.localToWorldMatrix * Matrix4x4.Scale(new Vector3(1f, 1f, aspect)) * eye.worldToLocalMatrix;
         }
 
         private static void Upload(Mesh mesh, Vector3[] vertices, Color32[] colors, Bounds bounds)
@@ -292,7 +319,7 @@ namespace CW.Kex.Fx.Weather
         }
 
         /// <summary>One drop arrives: on a spot that faces the sky and the eye, so it is a drop the player can see.</summary>
-        private void Land(Camera cam, Vector3 eye, float now)
+        private void Land(Camera cam, Vector3 eye, float now, Matrix4x4 squash)
         {
             for (int attempt = 0; attempt < 10; attempt++)
             {
@@ -306,7 +333,7 @@ namespace CW.Kex.Fx.Weather
                 if (n.y < 0.2f) continue;
                 Vector3 at = m.MultiplyPoint3x4(s.Local);
                 if (Vector3.Dot(n, eye - at) <= 0f) continue;
-                Vector3 seen = cam.WorldToViewportPoint(at);
+                Vector3 seen = cam.WorldToViewportPoint(squash.MultiplyPoint3x4(at));
                 if (seen.z <= 0f || seen.x < -0.05f || seen.x > 1.05f || seen.y < -0.05f || seen.y > 1.05f) continue;
 
                 _beads[_nextBead] = new Bead
@@ -317,7 +344,7 @@ namespace CW.Kex.Fx.Weather
                     Born = now,
                     Life = Random.Range(1.6f, 3.4f),
                     Hold = Random.Range(0.3f, 1.2f),
-                    Size = Random.value < 0.2f ? Random.Range(0.0026f, 0.0036f) : Random.Range(0.0012f, 0.0024f)
+                    Size = Random.value < 0.22f ? Random.Range(0.0032f, 0.0046f) : Random.Range(0.0016f, 0.003f)
                 };
                 _nextBead = (_nextBead + 1) % MaxBeads;
                 return;

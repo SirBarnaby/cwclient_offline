@@ -115,6 +115,7 @@ namespace CW.Bots.Nav
             {
                 Region = region;
                 _leads = Regions > 1 ? Core.NavPrune.Leads(Count, LinkStart, LinkTo, Region, Regions) : null;
+                Fields();
                 return 0;
             }
             int n = Count, kept = 0;
@@ -155,7 +156,36 @@ namespace CW.Bots.Nav
             LinkFlags = flags.ToArray();
             _leads = Regions > 1 ? Core.NavPrune.Leads(Count, LinkStart, LinkTo, Region, Regions) : null;
             BuildIndex();
+            Fields();
             return n - kept;
+        }
+
+        /// <summary>Metres from each place to the nearest one with something to hide behind (0 where there is); null before <see cref="Fields"/>.</summary>
+        internal float[] Shelter;
+
+        /// <summary>0..1 for each place: how near the outside of its region it lies (1 on the outer edge, 0 in the middle).</summary>
+        internal float[] Rim;
+
+        /// <summary>Open ground: nothing to hide behind within <paramref name="metres"/>.</summary>
+        internal bool Open(int node, float metres = 3f)
+        {
+            return Shelter != null && node >= 0 && node < Count && Shelter[node] > metres;
+        }
+
+        internal float RimOf(int node)
+        {
+            return Rim == null || node < 0 || node >= Count ? 0.5f : Rim[node];
+        }
+
+        /// <summary>Works out <see cref="Shelter"/> and <see cref="Rim"/> (see <see cref="Core.NavFields"/>). Quick: once per map load.</summary>
+        internal void Fields()
+        {
+            int n = Count;
+            var x = new float[n];
+            var z = new float[n];
+            for (int i = 0; i < n; i++) { x[i] = Pos[i].x; z[i] = Pos[i].z; }
+            Shelter = Core.NavFields.Shelter(n, CoverHigh, CoverLow, LinkStart, LinkTo, Cell);
+            Rim = Core.NavFields.Rim(n, x, z, Region, Regions);
         }
 
         internal int Enclosure(int node)

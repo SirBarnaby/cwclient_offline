@@ -50,7 +50,9 @@ namespace CW.Kex
         internal static ConfigEntry<bool> SmoothCrouch;
         internal static ConfigEntry<float> CrouchTime;
         internal static ConfigEntry<bool> LenientJump;
-        internal static ConfigEntry<float> CameraBob;
+        internal static ConfigEntry<float> JumpBob;
+        internal static ConfigEntry<bool> TarkovRecoil;
+        internal static ConfigEntry<float> TarkovRecoilStrength;
 
         // Second speaker (Settings > Video & Audio).
         internal static ConfigEntry<string> SecondSpeakerDevice;
@@ -65,6 +67,7 @@ namespace CW.Kex
         internal static ConfigEntry<bool> SteamAudio;
         internal static ConfigEntry<float> ReverbAmount;
         internal static ConfigEntry<float> GunfireRing;
+        internal static ConfigEntry<bool> FarGunfire;
         internal static ConfigEntry<bool> ReverbTrace;
         internal static ConfigEntry<int> ReverbRays;
         internal static ConfigEntry<bool> MuffleBehindWalls;
@@ -148,7 +151,9 @@ namespace CW.Kex
             SmoothCrouch = cfg.Bind(mv, "SmoothCrouch", true, "The view glides down and up when you crouch and stand instead of jumping.");
             CrouchTime = cfg.Bind(mv, "CrouchTime", 0.2f, "Seconds the view takes to go between standing and crouching.");
             LenientJump = cfg.Bind(mv, "LenientJump", true, "Forgiving jumps as in Half-Life 2 and Counter-Strike: a jump pressed just before landing or just after running off an edge still happens, and jump stands you up from a crouch.");
-            CameraBob = cfg.Bind(mv, "CameraBob", 0.4f, "How much the view bobs with each step (0 still, 1 the game's own).");
+            JumpBob = cfg.Bind(mv, "JumpBob", 1f, "How much the view moves when you jump and land (0 still, 1 normal, 2 double). The game's own walking bob is left as it is.");
+            TarkovRecoil = cfg.Bind(mv, "TarkovRecoil", false, "Recoil kicks the gun and the view up and back, then the gun settles back toward where you aimed (Escape from Tarkov 0.12 style), instead of the game's own spread that grows with each shot.");
+            TarkovRecoilStrength = cfg.Bind(mv, "TarkovRecoilStrength", 1f, "How hard the Tarkov style recoil kicks (0.5-1.5).");
 
             const string sp = "Second speaker";
             SecondSpeakerDevice = cfg.Bind(sp, "Device", string.Empty, "Output device name; empty is off.");
@@ -157,13 +162,14 @@ namespace CW.Kex
 
             const string au = "Sound";
             SteamAudio = cfg.Bind(au, "SteamAudio", false, "Steam Audio reverb: rooms ring the way their size and walls say, and gunfire indoors rings hard. Needs phonon.dll beside the plugin.");
-            ReverbAmount = cfg.Bind(au, "ReverbAmount", 1f, "How loud the reverb is (0-2).");
-            GunfireRing = cfg.Bind(au, "GunfireRing", 0.8f, "Extra ring on gunfire and explosions indoors (0-1).");
+            ReverbAmount = cfg.Bind(au, "ReverbAmount", 1f, "How loud the reverb is (0-4).");
+            GunfireRing = cfg.Bind(au, "GunfireRing", 0.8f, "Extra ring on gunfire and explosions indoors (0-4).");
             ReverbTrace = cfg.Bind(au, "TraceMap", true, "Steam Audio traces the map's own geometry for the reverb time; off uses the quick room estimate only.");
             ReverbRays = cfg.Bind(au, "TraceRays", 2048, "Rays per trace (512-4096). More is steadier and costs more of one background core.");
             MuffleBehindWalls = cfg.Bind(au, "MuffleBehindWalls", true, "With Steam Audio on, sounds with a wall between you and them lose their highs.");
             ReverbPerSound = cfg.Bind(au, "ReverbPerSound", true, "Each sound sends its own share to the reverb: gunfire most, footsteps and reloads little, hits on you and the interface none. Off sends the whole mix.");
-            AudioHdr = cfg.Bind(au, "LoudMoments", 0.7f, "Audio HDR (0-1): how far the storm, rain, ambience and small sounds drop for a moment under gunfire and blasts close by. 0 is off.");
+            FarGunfire = cfg.Bind(au, "FarGunfire", true, "Gunfire and blasts carry far: loud a long way off, dulled by the distance the sound travelled.");
+            AudioHdr = cfg.Bind(au, "LoudMoments", 0.7f, "Audio HDR (0-1): after a shot or a blast close by, everything quieter drops and goes dull, then comes back over one to two seconds. 0 is off.");
             // 1.4 made the reverb about ten times louder at the same setting: a slider pushed past 100% to hear the old one comes back once.
             var levels = cfg.Bind(au, "Levels", 1, "Which loudness the reverb setting was chosen for; the plugin keeps this up to date.");
             if (levels.Value < 2)

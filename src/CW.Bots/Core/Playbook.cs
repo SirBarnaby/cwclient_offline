@@ -22,7 +22,14 @@ namespace CW.Bots.Core
         Grenade,
         Sonar,
         Mortar,
-        AccidentalShot
+        AccidentalShot,
+        FightFromCover,
+        ShootAndScoot,
+        EdgeRoute,
+        SidearmTravel,
+        Trade,
+        Quickscope,
+        Flank
     }
 
     /// <summary>What a move needs from the game before anyone can do it.</summary>
@@ -130,7 +137,21 @@ namespace CW.Bots.Core
             new MoveRow { Id = Move.Mortar, Name = "mortar", What = "the six-kill support, called on a known position",
                 Rate = new[] { 0.3f, 0.6f, 0.85f, 0.95f }, Needs = Needs.Support },
             new MoveRow { Id = Move.AccidentalShot, Name = "accidental shot", What = "a stray round when startled or just after spawning",
-                Rate = new[] { 0.02f, 0.012f, 0.006f, 0.003f }, Habit = Habit.Nerves, UnderPressure = 2f, Cooldown = 60f }
+                Rate = new[] { 0.02f, 0.012f, 0.006f, 0.003f }, Habit = Habit.Nerves, UnderPressure = 2f, Cooldown = 60f },
+            new MoveRow { Id = Move.FightFromCover, Name = "fight from cover", What = "caught in the open, gets to the nearest cover and fights from beside it",
+                Rate = new[] { 0.1f, 0.4f, 0.7f, 0.88f }, Habit = Habit.Caution, UnderPressure = 1.15f },
+            new MoveRow { Id = Move.ShootAndScoot, Name = "shoot and scoot", What = "after a kill moves to another spot instead of showing at the same one again",
+                Rate = new[] { 0f, 0.18f, 0.48f, 0.72f }, Habit = Habit.Caution, Cooldown = 3f },
+            new MoveRow { Id = Move.EdgeRoute, Name = "edge route", What = "for a life, takes the long way round the edge of the map",
+                Rate = new[] { 0.08f, 0.14f, 0.22f, 0.3f }, Habit = Habit.Caution },
+            new MoveRow { Id = Move.SidearmTravel, Name = "sidearm travel", What = "with a machine gun, runs with the pistol out between fights (it is faster)",
+                Rate = new[] { 0f, 0.25f, 0.5f, 0.65f } },
+            new MoveRow { Id = Move.Trade, Name = "trade", What = "goes straight for whoever just killed a team-mate nearby",
+                Rate = new[] { 0.1f, 0.35f, 0.6f, 0.8f }, Habit = Habit.Teamwork, Cooldown = 6f },
+            new MoveRow { Id = Move.Quickscope, Name = "quickscope", What = "scopes in, fires as the scope settles and drops it again",
+                Rate = new[] { 0f, 0.05f, 0.25f, 0.55f }, Habit = Habit.Aggression },
+            new MoveRow { Id = Move.Flank, Name = "flank", What = "goes round to the side while a team-mate has the enemy busy",
+                Rate = new[] { 0f, 0.12f, 0.3f, 0.45f }, Habit = Habit.Teamwork, Cooldown = 15f }
         };
 
         public static MoveRow Row(Move m)

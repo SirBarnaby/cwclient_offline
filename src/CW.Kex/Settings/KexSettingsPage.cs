@@ -132,7 +132,9 @@ namespace CW.Kex.Settings
             Check(gui, Text.SmoothCrouch, KexConfig.SmoothCrouch);
             Slide(gui, Text.CrouchTime, KexConfig.CrouchTime, 0.05f, 0.4f, KexConfig.CrouchTime.Value.ToString("0.00") + Text.Seconds, 0.01f);
             Check(gui, Text.LenientJump, KexConfig.LenientJump, KexConfig.SourceMovement.Value);
-            Slide(gui, Text.CameraBob, KexConfig.CameraBob, 0f, 1f, Percent(KexConfig.CameraBob.Value), 0.01f);
+            Slide(gui, Text.JumpBob, KexConfig.JumpBob, 0f, 2f, Percent(KexConfig.JumpBob.Value), 0.01f);
+            Check(gui, Text.TarkovRecoil, KexConfig.TarkovRecoil);
+            Slide(gui, Text.TarkovRecoilStrength, KexConfig.TarkovRecoilStrength, 0.5f, 1.5f, Percent(KexConfig.TarkovRecoilStrength.Value), 0.01f);
             Check(gui, Text.SmoothHosting, KexConfig.SmoothHosting);
             Note(gui, Text.MovementNote);
         }
@@ -162,11 +164,12 @@ namespace CW.Kex.Settings
             Check(gui, Text.SteamAudio, KexConfig.SteamAudio);
             bool on = KexConfig.SteamAudio.Value;
             if (on && !string.IsNullOrEmpty(Fx.Audio.Reverb.Status)) Note(gui, Fx.Audio.Reverb.Status, 1);
-            Slide(gui, Text.ReverbAmount, KexConfig.ReverbAmount, 0f, 2f, Percent(KexConfig.ReverbAmount.Value), 0.01f);
-            Slide(gui, Text.GunfireRing, KexConfig.GunfireRing, 0f, 1f, Percent(KexConfig.GunfireRing.Value), 0.01f);
+            Slide(gui, Text.ReverbAmount, KexConfig.ReverbAmount, 0f, 4f, Percent(KexConfig.ReverbAmount.Value), 0.01f);
+            Slide(gui, Text.GunfireRing, KexConfig.GunfireRing, 0f, 4f, Percent(KexConfig.GunfireRing.Value), 0.01f);
             Check(gui, Text.TraceMap, KexConfig.ReverbTrace, on);
             Check(gui, Text.Muffle, KexConfig.MuffleBehindWalls, on);
             Check(gui, Text.ReverbPerSound, KexConfig.ReverbPerSound, on);
+            Check(gui, Text.FarGunfire, KexConfig.FarGunfire);
             Slide(gui, Text.LoudMoments, KexConfig.AudioHdr, 0f, 1f, Percent(KexConfig.AudioHdr.Value), 0.01f);
         }
 

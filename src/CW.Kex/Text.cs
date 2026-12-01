@@ -128,7 +128,9 @@ namespace CW.Kex
         internal static string SmoothCrouch => T("Crouch and stand smoothly", "Плавно приседать и вставать");
         internal static string CrouchTime => T("Crouch time", "Время приседания");
         internal static string LenientJump => T("Forgiving jumps (Half-Life 2 style)", "Прощающие прыжки (как в Half-Life 2)");
-        internal static string CameraBob => T("Camera bob", "Покачивание камеры");
+        internal static string JumpBob => T("Jump and landing bob", "Покачивание при прыжке и приземлении");
+        internal static string TarkovRecoil => T("Tarkov recoil (0.12)", "Отдача как в Tarkov (0.12)");
+        internal static string TarkovRecoilStrength => T("Tarkov recoil strength", "Сила отдачи Tarkov");
         internal static string MovementNote => T("Movement applies to everyone in a match you host. Hold to aim is on the CONTROLS tab, beside hold to walk and crouch.",
             "Передвижение действует на всех в матче, который вы создали. Прицеливание с удержанием включается на вкладке УПРАВЛЕНИЕ.");
 
@@ -146,6 +148,7 @@ namespace CW.Kex
         internal static string TraceMap => T("Trace the map for the reverb", "Трассировать карту для реверберации");
         internal static string Muffle => T("Muffle sounds behind walls", "Глушить звуки за стенами");
         internal static string ReverbPerSound => T("Loud sounds ring more than quiet ones", "Громкие звуки звучат в помещении сильнее тихих");
+        internal static string FarGunfire => T("Gunfire carries far (dulled by distance)", "Выстрелы слышны далеко (глуше с расстоянием)");
         internal static string LoudMoments => T("Loud moments (audio HDR)", "Громкие моменты (аудио HDR)");
 
         internal static string RainDetail => T("Rain detail", "Детализация дождя");

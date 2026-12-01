@@ -91,7 +91,25 @@ namespace CW.Kex.Effects
         [HarmonyFinalizer]
         private static void HeldFinalizer(PoolItem poolItem, AudioClip clip, float minDistance, float maxDistance)
         {
-            End(_spawned == null ? SoundKind.Unknown : Held(poolItem, clip, minDistance, maxDistance));
+            SoundKind kind = _spawned == null ? SoundKind.Unknown : Held(poolItem, clip, minDistance, maxDistance);
+            End(kind);
+            // A footstep in the rain splashes where the foot came down.
+            if (kind == SoundKind.Movement && poolItem != null)
+            {
+                try { Fx.Weather.WeatherDirector.Step(Feet(poolItem.transform)); }
+                catch (Exception) { }
+            }
+        }
+
+        /// <summary>Where the feet of whoever owns <paramref name="t"/> are: the player object's own place (the camera's for the local player).</summary>
+        private static Vector3 Feet(Transform t)
+        {
+            for (Transform up = t; up != null; up = up.parent)
+            {
+                var player = up.GetComponent<BaseNetPlayer>();
+                if (player != null && player.Controller != null) return player.Controller.transform.position;
+            }
+            return t.position;
         }
 
         [HarmonyPatch(typeof(global::Audio), nameof(global::Audio.PlayTyped))]

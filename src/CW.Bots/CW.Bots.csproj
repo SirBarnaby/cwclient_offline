@@ -8,4 +8,7 @@
     <None Remove="Core/ChatDefaults.txt" />
     <EmbeddedResource Include="Core/ChatDefaults.txt" LogicalName="CW.Bots.ChatDefaults.txt" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/FrameClip.cs" Link="Shared/FrameClip.cs" />
+  </ItemGroup>
 </Project>

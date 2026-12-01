@@ -124,7 +124,7 @@ namespace CW.Kex.Fx.Audio
                 high = mid * 0.8f;
             }
             _core.SetReverbTimes(low, mid, high);
-            _wetTarget = RoomAcoustics.WetLevel(_room) * Mathf.Clamp(KexConfig.ReverbAmount.Value, 0f, 2f);
+            _wetTarget = RoomAcoustics.WetLevel(_room) * Mathf.Clamp(KexConfig.ReverbAmount.Value, 0f, 4f);
             _perSound = KexConfig.ReverbPerSound.Value;
             if (SoundBus.Misfit && !_misfitSaid)
             {
@@ -391,7 +391,7 @@ namespace CW.Kex.Fx.Audio
             if (_wet < 0.002f) { if (_wetTarget <= 0f && _wet > 0f) { _wet = 0f; core.Reset(); } return; }
 
             // Everything heard goes into the room at full level (the room's own level is set where it comes back out); gunfire goes in harder.
-            float send = 1f + 1.2f * _kickNow * Mathf.Clamp01(KexConfig.GunfireRing.Value);
+            float send = 1f + 1.2f * _kickNow * Mathf.Clamp(KexConfig.GunfireRing.Value, 0f, 4f);
             core.Process(data, channels, send, _wet, input);
         }
 

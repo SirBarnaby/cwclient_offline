@@ -36,6 +36,17 @@ namespace CW.Bots
         private float _retreatRolledFor = -1f;
         private bool _repeek;
 
+        // Fighting from cover: rolled the first time a fight finds the bot in the open.
+        private bool _fromCover, _fromCoverRolled, _inOpen;
+        private float _openCheckAt, _coverFightAt = -10f;
+        private int _peekSide = 1, _peekForNode = -1;
+        private float _peekUntil, _hideUntil;
+
+        // Running between fights with the pistol out (machine gunners).
+        private bool _travelSidearm, _sidearmLife, _sidearmRolled;
+        private float _travelSince;
+        private float _emptyCallAt = -30f;
+
         /// <summary>Some people do not fight back: a trolling bot keeps its truce until it is shot.</summary>
         private bool WillFight()
         {
@@ -62,6 +73,7 @@ namespace CW.Bots
             float err = aim.ErrorTo(goalYaw, goalPitch);
 
             int buttons = Gun.Trigger(this, _weapon, err, width, dist, aim.SettledFor);
+            if (Gun.ReloadStarted) CallReload(dir, now);
             buttons |= Footwork(dir, now, dist, err, width);
 
             State = FightState;
@@ -87,6 +99,9 @@ namespace CW.Bots
             _spamRolled = false;
             _crouchSpam = false;
             _stopToShoot = _counter;
+            // Still in the same fight from cover (only out of sight between peeks): keep to it.
+            if (now - _coverFightAt > 4f) { _fromCover = false; _fromCoverRolled = false; }
+            Gun.Quickscope = _weapon.IsSniper && Eyes.Distance < 45f && TryMove(dir, Move.Quickscope);
 
             if (dir.IsTeamGame && b.Rng.Chance(0.2f + 0.4f * b.P.Teamwork) && now - dir.LastContactCall(Team) > 8f)
             {
@@ -114,6 +129,7 @@ namespace CW.Bots
             var b = Brain;
             bool raging = b.Mood.Current == Episode.CrashOut;
             if (_weapon.IsKnife || (raging && dist < 25f)) return Charge(now, dist);
+            CheckOpen(dir, now);
 
             // Hit hard: back off behind something, then come out of the other side.
             if (!raging && dir.Grid != null && Hearing.HurtAt > _retreatRolledFor + 1.5f && Hearing.RecentlyHurt(0.5f))
@@ -140,6 +156,12 @@ namespace CW.Bots
                 if (c >= 0) return c;
             }
             else if (Time.time - Cover.CoverPickedAt > 6f) Cover.Forget();
+
+            if (!raging)
+            {
+                int fromCover = CoverFight(dir, now, dist);
+                if (fromCover >= 0) return fromCover;
+            }
 
             // A doorway or a narrow gap is no place to fight from: seen from both ends, nowhere to step
             // aside. Whoever knows better (some regulars, every veteran) goes on through it or backs out
@@ -276,6 +298,8 @@ namespace CW.Bots
             if (flat < 0.4f) return 0;
             toTarget /= flat;
 
+            // Out in the open nobody stands still at a range they like: at least a slow sidestep.
+            if (strafe <= 0f && _inOpen) strafe = 0.8f;
             float wide = 1f + Brain.P.WideSwing * 0.6f;
             Vector3 side = new Vector3(-toTarget.z, 0f, toTarget.x) * _strafeDir * wide * strafe;
             float aggression = Mathf.Clamp01((Style.Aggression * 0.5f + Brain.Mood.AggressionNow * 0.5f) * dir.Mode.Aggression);
@@ -324,6 +348,161 @@ namespace CW.Bots
                 if (Brain.Rng.Chance(0.35f + Brain.P.JumpHabit * 0.4f)) buttons |= Btn.Jump;
             }
             return buttons;
+        }
+
+        /// <summary>Is the bot standing in the open (nothing to hide behind within a few steps)? Looked at four times a second.</summary>
+        private void CheckOpen(BotDirector dir, float now)
+        {
+            if (now < _openCheckAt) return;
+            _openCheckAt = now + 0.25f;
+            var grid = dir.Grid;
+            _inOpen = grid != null && grid.Open(grid.Nearest(Position, 1.2f), 2.5f);
+        }
+
+        /// <summary>
+        /// Caught in the open with an enemy in view, the ones who know better (rolled once a fight)
+        /// get to the nearest cover a few steps away, shooting as they go, and fight from beside it:
+        /// from low cover they come up to shoot and go down again; from a wall they lean out on one
+        /// side, fire, step back in, and now and then come out of the other side. -1 when not doing this.
+        /// </summary>
+        private int CoverFight(BotDirector dir, float now, float dist)
+        {
+            var grid = dir.Grid;
+            if (!Plugin.UseCover.Value || grid == null || now < _pushUntil || now < PushUntil) return -1;
+            if (!_fromCover)
+            {
+                if (!_inOpen || _fromCoverRolled) return -1;
+                _fromCoverRolled = true;
+                // Up close it is too late to run for it.
+                if (dist < 7f || !TryMove(dir, Move.FightFromCover)) return -1;
+                _fromCover = true;
+                Cover.Forget();
+            }
+            if (Cover.CoverNode < 0 || Time.time - Cover.CoverPickedAt > 6f)
+                Cover.Take(grid, Position, Eyes.ChestPoint, Style, 12f, dir.Mask);
+            Vector3 at;
+            if (!Cover.Holding(grid, out at))
+            {
+                // Nothing close enough: the open-ground footwork keeps the feet moving instead.
+                _fromCover = false;
+                return -1;
+            }
+            _coverFightAt = now;
+
+            if (!Cover.AtCover(grid, Position))
+            {
+                Vector3 to = at - Position;
+                to.y = 0f;
+                float d = to.magnitude;
+                State = "to cover, shooting";
+                return d > 0.2f ? MoveButtons(Yaw, to / d) : 0;
+            }
+            if (Cover.CoverKindHeld == CoverKind.Crouch)
+            {
+                State = "fighting from low cover";
+                return Gun.Firing && !Gun.Reloading ? 0 : Btn.Sit;
+            }
+            return Peek(dir, now, at);
+        }
+
+        /// <summary>Beside a wall: out on one side for a second or two of shooting, then back in (see <see cref="CoverBreak"/>).</summary>
+        private int Peek(BotDirector dir, float now, Vector3 at)
+        {
+            var b = Brain;
+            if (_peekForNode != Cover.CoverNode)
+            {
+                _peekForNode = Cover.CoverNode;
+                Vector3 right = PeekRight(at, Eyes.ChestPoint);
+                _peekSide = Vector3.Dot(Position - at, right) >= 0f ? 1 : -1;
+                _peekUntil = now + b.Rng.Range(1.2f, 2.8f);
+                _hideUntil = 0f;
+            }
+            if (now >= _hideUntil && (now >= _peekUntil || Gun.Reloading || (Hearing.RecentlyHurt(0.3f) && Hearing.DamageBurst > 30f)))
+            {
+                _hideUntil = now + b.Rng.Range(0.5f, 1.2f);
+                _peekUntil = _hideUntil + b.Rng.Range(1.2f, 2.8f);
+                // A good player does not come out where they went in.
+                if (b.Rng.Chance(0.2f + 0.5f * b.Skill.Skill)) _peekSide = -_peekSide;
+            }
+            bool hide = now < _hideUntil;
+            Vector3 spot = hide ? at : PeekSpot(dir, at, Eyes.ChestPoint);
+            Vector3 to = spot - Position;
+            to.y = 0f;
+            State = hide ? "back into cover" : "peeking from cover";
+            return to.magnitude > 0.25f ? MoveButtons(Yaw, to.normalized) : 0;
+        }
+
+        private float _breakStart = -10f, _repeekUntil;
+        private bool _repeekSet;
+
+        /// <summary>
+        /// Out of sight between two peeks of a fight from cover: behind it for a moment (a breath, a
+        /// reload, which waits for the magazine), then out again, from the side <see cref="Peek"/>
+        /// chose. True while that is the plan; a hit while hiding means the cover is no good, and the
+        /// plan ends, as it does when the enemy does not show again.
+        /// </summary>
+        private bool CoverBreak(BotDirector dir, float now)
+        {
+            if (now - _coverFightAt > 4f || dir.Grid == null) return false;
+            Vector3 at;
+            if (!Cover.Holding(dir.Grid, out at) || Hearing.RecentlyHurt(0.5f)) { _coverFightAt = -10f; return false; }
+            if (_breakStart < _coverFightAt)
+            {
+                _breakStart = now;
+                _repeekSet = false;
+                if (_hideUntil < now) _hideUntil = now + Brain.Rng.Range(0.4f, 1f);
+            }
+            if (Gun.Reloading) _hideUntil = Mathf.Max(_hideUntil, now + 0.3f);
+            if (now < _hideUntil)
+            {
+                if (_goal != Goal.Hold || (_goalPos - at).sqrMagnitude > 0.25f) SetGoal(Goal.Hold, at, _hideUntil + 0.1f, 0.6f, "behind cover");
+                return true;
+            }
+            if (!_repeekSet)
+            {
+                _repeekSet = true;
+                _repeekUntil = now + 2.2f;
+                _peekUntil = now + Brain.Rng.Range(1.2f, 2.8f);
+                SetGoal(Goal.Hold, PeekSpot(dir, at, Eyes.LastKnown), _repeekUntil, 0.35f, "re-peek");
+                return true;
+            }
+            if (now < _repeekUntil) return true;
+            // Came out and nobody was there: the fight from this cover is over.
+            _coverFightAt = -10f;
+            _goal = Goal.None;
+            return false;
+        }
+
+        private static Vector3 PeekRight(Vector3 at, Vector3 threat)
+        {
+            Vector3 toThreat = threat - at;
+            toThreat.y = 0f;
+            if (toThreat.sqrMagnitude < 0.01f) return Vector3.right;
+            toThreat.Normalize();
+            return new Vector3(toThreat.z, 0f, -toThreat.x);
+        }
+
+        /// <summary>Where to lean out from beside the cover at <paramref name="at"/>: this bot's side if the way there is clear, else the other.</summary>
+        private Vector3 PeekSpot(BotDirector dir, Vector3 at, Vector3 threat)
+        {
+            Vector3 right = PeekRight(at, threat);
+            Vector3 spot = at + right * (_peekSide * 1.1f);
+            if (NavQuery.DirectWalk(at, spot, dir.Radius, dir.Height, dir.Mask)) return spot;
+            _peekSide = -_peekSide;
+            spot = at + right * (_peekSide * 1.1f);
+            return NavQuery.DirectWalk(at, spot, dir.Radius, dir.Height, dir.Mask) ? spot : at;
+        }
+
+        /// <summary>Team players call it when the magazine runs dry in a fight, so a team-mate covers.</summary>
+        private void CallReload(BotDirector dir, float now)
+        {
+            if (!dir.IsTeamGame || now - _emptyCallAt < 12f || !Brain.Rng.Chance(0.2f + 0.5f * Brain.P.Teamwork)) return;
+            foreach (var mate in dir.Agents)
+            {
+                if (mate == this || !mate.Alive || mate.Team != Team || (mate.Position - Position).sqrMagnitude > 625f) continue;
+                if (dir.Talk.Radio(this, RadioCall.Empty)) _emptyCallAt = now;
+                return;
+            }
         }
 
         private bool WantsCover()
@@ -375,8 +554,11 @@ namespace CW.Bots
                 return Btn.Secondary;
             }
 
+            int travel = SidearmTravel(now, engaged);
+            if (travel != 0) return travel;
+
             bool knifeOver = _weapon.IsKnife && Brain.Mood.Current != Episode.CrashOut && Brain.Mood.Current != Episode.Troll;
-            if ((_onSidearm || knifeOver) && !engaged && !Eyes.HasMemory(2.5f))
+            if ((_onSidearm || knifeOver) && !_travelSidearm && !engaged && !Eyes.HasMemory(2.5f))
             {
                 _switchAt = now + 1.5f;
                 _onSidearm = false;
@@ -384,6 +566,58 @@ namespace CW.Bots
                 return Btn.Primary;
             }
             return 0;
+        }
+
+        /// <summary>
+        /// A machine gun is heavy to run with. Between fights, on a long way to go, some machine
+        /// gunners put it away and run with the pistol out; they bring the big gun back out when
+        /// they hear or see trouble a way off, or are nearly there. Trouble up close is fought with
+        /// the pistol (and the gun comes back out after, the way a pistol switch mid-fight does).
+        /// </summary>
+        private int SidearmTravel(float now, bool engaged)
+        {
+            var dir = BotDirector.Instance;
+            if (_travelSidearm)
+            {
+                if (now - _travelSince > 2f && !_weapon.IsPistol)
+                {
+                    // No pistol to change to (or it never came out): not this life.
+                    _travelSidearm = false;
+                    _sidearmLife = false;
+                    return 0;
+                }
+                Vector3 heard;
+                bool closeTrouble = (engaged && Eyes.Distance < 18f) || Hearing.RecentlyHurt(1f);
+                bool farTrouble = (engaged && Eyes.Distance >= 18f) || (!engaged && Eyes.HasMemory(1.5f))
+                                  || (Hearing.HeardSomething(1.5f, out heard) && (heard - Position).sqrMagnitude < 50f * 50f);
+                if (closeTrouble) { _travelSidearm = false; _onSidearm = true; return 0; }
+                if (farTrouble || GoalLeft() < 12f || (_goal == Goal.Camp && _arrivedAt > 0f) || (_goal == Goal.Objective && GoalLeft() < 20f))
+                {
+                    _travelSidearm = false;
+                    _switchAt = now + 1.2f;
+                    return Btn.Primary;
+                }
+                return 0;
+            }
+            if (engaged || _weapon.Nature != WeaponNatures.Machinegun || dir == null) return 0;
+            if (Eyes.HasMemory(6f) || Hearing.RecentlyHurt(6f) || GoalLeft() < 25f) return 0;
+            if (!_sidearmRolled)
+            {
+                _sidearmRolled = true;
+                _sidearmLife = TryMove(dir, Move.SidearmTravel);
+            }
+            if (!_sidearmLife) return 0;
+            _travelSidearm = true;
+            _travelSince = now;
+            _switchAt = now + 1.5f;
+            return Btn.Secondary;
+        }
+
+        /// <summary>Metres still to walk to the current goal (straight line, the floor only); 0 with no goal.</summary>
+        private float GoalLeft()
+        {
+            if (_goal == Goal.None) return 0f;
+            return new Vector2(_goalPos.x - Position.x, _goalPos.z - Position.z).magnitude;
         }
 
         /// <summary>Team players shout the native "Grenade!" call when they throw.</summary>

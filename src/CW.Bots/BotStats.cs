@@ -28,6 +28,10 @@ namespace CW.Bots
         /// <summary>Longest stretch spent jammed, in seconds.</summary>
         internal float LongestJam;
         internal int Camps;
+        /// <summary>Times the bot stepped off open ground to look around from cover.</summary>
+        internal int Tucks;
+        /// <summary>Seconds alive spent standing still out in the open (nothing to hide behind within 3.5 m).</summary>
+        internal float OpenStill;
         internal int HumanKills;
         internal int KilledByHuman;
         internal float MaxTurn;
@@ -74,6 +78,7 @@ namespace CW.Bots
 
             // Not until the body is placed: the spawn snap of the view is a teleport, not a turn.
             if (!a.Alive || !a.Spawned) { _hasPos = false; _seen = null; _firing = false; return; }
+            if (a.OpenNow && (buttons & BotAgent.MoveMask) == 0) OpenStill += dt;
 
             if (_hasPos)
             {
@@ -154,8 +159,8 @@ namespace CW.Bots
     /// <summary>The lobby added up, shared by 'botreport' and the self-test verdicts.</summary>
     internal sealed class LobbyTotals
     {
-        internal int Bots, Named, Moved, Shooters, Kills, HumanKills, Chat, Radio, Following, Stucks, Nudges, Respawns;
-        internal float LongestJam;
+        internal int Bots, Named, Moved, Shooters, Kills, HumanKills, Chat, Radio, Following, Stucks, Nudges, Respawns, Tucks;
+        internal float LongestJam, OpenStill;
         internal readonly int[] Moves = new int[Playbook.Rows.Length];
         internal float MaxTurn;
         internal string MaxTurnState;
@@ -183,6 +188,8 @@ namespace CW.Bots
                 t.Stucks += s.Stucks;
                 t.Nudges += s.Nudges;
                 t.Respawns += s.Respawns;
+                t.Tucks += s.Tucks;
+                t.OpenStill += s.OpenStill;
                 if (s.LongestJam > t.LongestJam) t.LongestJam = s.LongestJam;
                 for (int m = 0; m < t.Moves.Length; m++) t.Moves[m] += s.Moves[m];
                 if (s.MaxTurn > t.MaxTurn) { t.MaxTurn = s.MaxTurn; t.MaxTurnState = s.MaxTurnState; }
@@ -244,6 +251,7 @@ namespace CW.Bots
                           + " moved " + s.Distance.ToString("F0") + "m shots " + s.Shots
                           + " firstshot " + (med < 0f ? "-" : med.ToString("F2") + "s") + " maxturn " + s.MaxTurn.ToString("F0") + "/s (" + (s.MaxTurnState ?? "-") + ")"
                           + " chat " + s.Chat + " radio " + s.Radio + " stuck " + s.Stucks + "/" + s.Nudges + "/" + s.Respawns + " camps " + s.Camps
+                          + " open-still " + s.OpenStill.ToString("F0") + "s tucks " + s.Tucks
                           + " moves [" + BotStats.FormatMoves(s.Moves, 5) + "]"
                           + (b.Mood.Current != Episode.None ? " mood " + b.Mood.Current.ToString().ToLowerInvariant() : string.Empty)
                           + " | " + BotStats.FormatStates(s.StateTime, 4, true) + " | now: " + a.StateDetail());
@@ -255,7 +263,8 @@ namespace CW.Bots
                       + (median < 0f ? "-" : median.ToString("F2") + "s over " + t.FirstShots.Count));
 
             lines.Add("  movement: stuck " + t.Stucks + " times, moved to a walkable point " + t.Nudges + ", restarted from spawn " + t.Respawns
-                      + ", longest jam " + t.LongestJam.ToString("F1") + "s; moves used: " + BotStats.FormatMoves(t.Moves, 18));
+                      + ", longest jam " + t.LongestJam.ToString("F1") + "s, stood still in the open " + t.OpenStill.ToString("F0") + "s, stepped into cover " + t.Tucks
+                      + "; moves used: " + BotStats.FormatMoves(t.Moves, 18));
 
             // Console gets the summary (Print also logs it); the log and the file get every line.
             var sb = new StringBuilder();

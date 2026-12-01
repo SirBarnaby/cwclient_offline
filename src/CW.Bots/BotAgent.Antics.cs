@@ -112,6 +112,55 @@ namespace CW.Bots
 
             // Good players don't sit in the spot they just gave away.
             if (Camping && b.Rng.Chance(b.Skill.Skill * 0.7f)) _goalUntil = now + b.Rng.Range(0.5f, 2f);
+            Scoot(victimAt, now);
+        }
+
+        /// <summary>
+        /// Shoot and scoot: after a kill, a few steps to a new spot with cover, off to the side of
+        /// the line the shot came down, so whoever saw it does not find them at the same angle.
+        /// </summary>
+        private void Scoot(Vector3 victimAt, float now)
+        {
+            var dir = BotDirector.Instance;
+            if (dir == null || dir.Grid == null || dir.Grid.Shelter == null || TeabagUntil > now || !TryMove(dir, Move.ShootAndScoot)) return;
+            var grid = dir.Grid;
+            Vector3 line = victimAt - Position;
+            line.y = 0f;
+            if (line.sqrMagnitude < 1f) return;
+            line.Normalize();
+            Candidates.Clear();
+            grid.Around(Position, 10f, Candidates);
+            int best = -1;
+            float bestScore = float.MinValue;
+            for (int i = 0; i < Candidates.Count; i++)
+            {
+                int n = Candidates[i];
+                Vector3 d = grid.Pos[n] - Position;
+                if (Mathf.Abs(d.y) > 1.5f) continue;
+                d.y = 0f;
+                float r = d.magnitude;
+                if (r < 4f || grid.Funnel(n) || !grid.Goable(n, _region)) continue;
+                float across = 1f - Mathf.Abs(Vector3.Dot(d / r, line));
+                float score = across * 10f - Mathf.Abs(r - 6.5f) - grid.Shelter[n] * 2f + Brain.Rng.Range(0f, 3f);
+                if (Vector3.Dot(d, line) > r * 0.5f) score -= 8f; // not toward where the fight was
+                if (score > bestScore) { bestScore = score; best = n; }
+            }
+            if (best < 0) return;
+            SetGoal(Goal.Hold, grid.Pos[best], now + Brain.Rng.Range(4f, 6.5f), 0.8f, "moving after the kill");
+        }
+
+        /// <summary>
+        /// A team-mate was just killed nearby by someone at <paramref name="killerAt"/>: some go
+        /// straight for the trade while the killer is still busy or reloading. True when this bot went.
+        /// </summary>
+        internal bool OnMateKilled(Vector3 killerAt, float now)
+        {
+            var dir = BotDirector.Instance;
+            if (dir == null || Brain == null || Seat != 0 || Eyes.Noticed || (_goal == Goal.Objective && _interactState != null)) return false;
+            if ((killerAt - Position).sqrMagnitude > 60f * 60f || !TryMove(dir, Move.Trade)) return false;
+            SetGoal(Goal.Investigate, killerAt, now + 9f, 3f, "trade");
+            PushUntil = now + 4f;
+            return true;
         }
 
         /// <summary>This bot died: a spot that keeps getting you killed is burned for a while.</summary>

@@ -36,6 +36,11 @@ namespace CW.Bots.Nav
         /// </summary>
         internal int Salt;
         internal float Variety, Exposure;
+        /// <summary>
+        /// How much this route likes the outside of the map: the middle of a region costs up to
+        /// 1 + RimLove times as much to cross as its edge, so the route goes round the side.
+        /// </summary>
+        internal float RimLove;
         internal bool HasThreat;
         internal Vector3 ThreatAt;
         private const float TasteCell = 7f;
@@ -103,7 +108,17 @@ namespace CW.Bots.Nav
 
                     float step = Vector3.Distance(_g.Pos[cur], _g.Pos[nb]);
                     if (Variety > 0f) step *= 1f + Variety * Taste(nb);
-                    if (Exposure > 0f && Exposed(nb)) step *= 1f + Exposure;
+                    if (Exposure > 0f)
+                    {
+                        if (Exposed(nb)) step *= 1f + Exposure;
+                        // Wide open ground costs more the further it is from anything to hide behind.
+                        if (_g.Shelter != null) step *= 1f + Exposure * 0.6f * Mathf.Clamp01((_g.Shelter[nb] - 1.5f) / 6f);
+                    }
+                    if (RimLove > 0f && _g.Rim != null)
+                    {
+                        float inside = 1f - _g.Rim[nb];
+                        step *= 1f + RimLove * inside * inside;
+                    }
                     step += _edgeCost[nb];
                     byte f = _g.LinkFlags[i];
                     if (f == LinkFlag.Jump) step += 1.5f;
@@ -148,7 +163,7 @@ namespace CW.Bots.Nav
         /// <summary>Back to plain shortest routes.</summary>
         internal void ClearTaste()
         {
-            Variety = Exposure = 0f;
+            Variety = Exposure = RimLove = 0f;
             HasThreat = false;
         }
 

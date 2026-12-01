@@ -228,6 +228,7 @@ namespace CW.Bots
                 if (haveKiller && Vector3.Angle(va.LookDir, killerAt - victimAt) > 115f && (how & (Fact.Grenade | Fact.Mortar)) == 0) f |= Fact.FromBehind;
                 VictimReacts(va, killerName, killerHuman, headshot, suicide, f, now);
             }
+            if (IsTeamGame && haveKiller) Trades(victim, victimAt, killerAt, now);
 
             if (ka != null && victimHuman) { ka.Stats.HumanKills++; if (ka.Brain != null) ka.Brain.GrudgeDelta--; }
             if (ka != null && ka.Brain != null)
@@ -248,6 +249,21 @@ namespace CW.Bots
             {
                 _close.Update(_humanKillsAll, _humanDeathsAll);
                 foreach (var b in _brains.Values) b.ShiftSkill(_close.Apply(b.Raw.Skill));
+            }
+        }
+
+        /// <summary>Up to two of the victim's team-mates nearby may go for the trade.</summary>
+        private void Trades(object victim, Vector3 victimAt, Vector3 killerAt, float now)
+        {
+            var info = Refl.PlayerInfo(victim);
+            if (info == null) return;
+            int team = Refl.PlayerType(info);
+            int went = 0;
+            foreach (var a in _agents.Values)
+            {
+                if (!a.Alive || a.Team != team || a.Server == null || ReferenceEquals(a.Server, victim)) continue;
+                if ((a.Position - victimAt).sqrMagnitude > 25f * 25f) continue;
+                if (a.OnMateKilled(killerAt, now) && ++went >= 2) return;
             }
         }
 

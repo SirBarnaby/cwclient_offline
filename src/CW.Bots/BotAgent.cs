@@ -66,6 +66,10 @@ namespace CW.Bots
 
         internal float LastTick { get; private set; }
 
+        /// <summary>Out in the open right now (looked at twice a second, for the report).</summary>
+        internal bool OpenNow { get; private set; }
+        private float _openSampleAt;
+
         /// <summary>State with the numbers behind it, built only when the debug overlay or a report asks.</summary>
         internal string StateDetail()
         {
@@ -207,6 +211,11 @@ namespace CW.Bots
 
             Eyes.Scan(dir, this);
             if (Eyes.Noticed && !Eyes.TargetIsBot) LastHumanContactAt = now;
+            if (now >= _openSampleAt)
+            {
+                _openSampleAt = now + 0.5f;
+                OpenNow = StandingInOpen(3.5f);
+            }
 
             int buttons;
             if (b.Mood.Current == Episode.Afk) buttons = AfkThink();
@@ -230,7 +239,7 @@ namespace CW.Bots
             }
 
             // Real players stop to type when nothing is happening.
-            if (!Eyes.Noticed && Plugin.StopToType.Value && dir.Talk.IsTyping(Group, now) && !Hearing.RecentlyHurt(3f))
+            if (!Eyes.Noticed && Plugin.StopToType.Value && dir.Talk.IsTyping(Group, now) && !Hearing.RecentlyHurt(3f) && !OpenNow)
             {
                 State = "typing";
                 Brain.Aim.Look(Brain.Aim.Yaw, RestPitch, _dt, 0.1f);

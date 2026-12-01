@@ -22,7 +22,7 @@ namespace CW.Bots.Tests
         {
             public string Name;
             public float[] X, Y, Z;
-            public byte[] High;
+            public byte[] High, Low;
             public int[] Start, To;
             public int Count { get { return X.Length; } }
         }
@@ -44,8 +44,8 @@ namespace CW.Bots.Tests
                     r.ReadSingle();
                     for (int i = 0; i < 6; i++) r.ReadSingle();
                     int n = r.ReadInt32();
-                    var m = new Map { Name = Path.GetFileNameWithoutExtension(file), X = new float[n], Y = new float[n], Z = new float[n], High = new byte[n] };
-                    for (int i = 0; i < n; i++) { m.X[i] = r.ReadSingle(); m.Y[i] = r.ReadSingle(); m.Z[i] = r.ReadSingle(); r.ReadByte(); m.High[i] = r.ReadByte(); }
+                    var m = new Map { Name = Path.GetFileNameWithoutExtension(file), X = new float[n], Y = new float[n], Z = new float[n], High = new byte[n], Low = new byte[n] };
+                    for (int i = 0; i < n; i++) { m.X[i] = r.ReadSingle(); m.Y[i] = r.ReadSingle(); m.Z[i] = r.ReadSingle(); m.Low[i] = r.ReadByte(); m.High[i] = r.ReadByte(); }
                     int links = r.ReadInt32();
                     m.Start = new int[n + 1];
                     for (int i = 0; i <= n; i++) m.Start[i] = r.ReadInt32();
@@ -103,6 +103,36 @@ namespace CW.Bots.Tests
             Assert.Equal(0, outside);
             Assert.InRange(yard, 2900, 3200);
             Assert.InRange(kept, yard, yard + 800);
+        }
+
+        [Fact]
+        public void Real_maps_have_open_ground_cover_and_a_rim()
+        {
+            foreach (Map m in Maps())
+            {
+                bool[] keep;
+                int[] region;
+                int regions = NavPrune.Sort(m.Count, m.Start, m.To, out keep, out region);
+                float[] shelter = NavFields.Shelter(m.Count, m.High, m.Low, m.Start, m.To, 0.75f);
+                float[] rim = NavFields.Rim(m.Count, m.X, m.Z, region, regions);
+                int places = 0, open = 0, covered = 0, edge = 0, middle = 0;
+                for (int i = 0; i < m.Count; i++)
+                {
+                    if (region[i] < 0) continue;
+                    places++;
+                    Assert.InRange(rim[i], 0f, 1f);
+                    if (shelter[i] <= 0f) covered++;
+                    if (shelter[i] > 2.5f) open++;
+                    if (rim[i] > 0.8f) edge++;
+                    if (rim[i] < 0.3f) middle++;
+                }
+                _out.WriteLine(m.Name + ": " + places + " places, open " + (100 * open / Math.Max(1, places)) + "%, by cover " + (100 * covered / Math.Max(1, places))
+                               + "%, on the rim " + (100 * edge / Math.Max(1, places)) + "%, in the middle " + (100 * middle / Math.Max(1, places)) + "%");
+                Assert.True(covered > places / 20, m.Name + ": almost nothing to hide behind");
+                Assert.True(open < places * 9 / 10, m.Name + ": nearly all of it counts as open");
+                Assert.True(edge > places / 50, m.Name + ": no rim");
+                Assert.True(middle > places / 50, m.Name + ": no middle");
+            }
         }
 
         [Fact]

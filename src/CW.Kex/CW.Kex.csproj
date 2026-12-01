@@ -15,4 +15,7 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/FrameClip.cs" Link="Shared/FrameClip.cs" />
+  </ItemGroup>
 </Project>

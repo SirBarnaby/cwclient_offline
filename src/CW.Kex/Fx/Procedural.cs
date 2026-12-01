@@ -6,7 +6,7 @@ namespace CW.Kex.Fx
     /// <summary>Small textures and sounds made in code, so the effects need no asset files.</summary>
     internal static class Procedural
     {
-        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet, _droplet, _trail;
+        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet, _droplet, _trail, _puddle, _haze;
 
         /// <summary>A rain streak: thin, bright in the middle, fading to both ends.</summary>
         internal static Texture2D Streak
@@ -239,6 +239,44 @@ namespace CW.Kex.Fx
             }
         }
 
+        /// <summary>
+        /// A puddle seen from above: a pool with a ragged shore, solid in the middle and thinning to
+        /// wet ground at the edge (white; the colour comes from the vertex).
+        /// </summary>
+        internal static Texture2D Puddle
+        {
+            get
+            {
+                if (_puddle != null) return _puddle;
+                return _puddle = Paint(128, 128, delegate(float u, float v)
+                {
+                    float x = (u - 0.5f) * 2f, y = (v - 0.5f) * 2f;
+                    float angle = Mathf.Atan2(y, x);
+                    // The shore wanders in and out a few times around.
+                    float shore = 0.72f + 0.1f * Mathf.Sin(angle * 3f + 1.3f) + 0.06f * Mathf.Sin(angle * 7f + 0.4f) + 0.04f * Mathf.Sin(angle * 13f);
+                    float r = Mathf.Sqrt(x * x + y * y) / shore;
+                    float pool = Mathf.Clamp01((1f - r) / 0.18f);
+                    float wet = Mathf.Clamp01((1.25f - r) / 0.25f) * 0.35f;
+                    return new Color(1f, 1f, 1f, Mathf.Max(pool * pool * (3f - 2f * pool), wet));
+                });
+            }
+        }
+
+        /// <summary>A soft puff for spray hanging over the ground.</summary>
+        internal static Texture2D Haze
+        {
+            get
+            {
+                if (_haze != null) return _haze;
+                return _haze = Paint(64, 64, delegate(float u, float v)
+                {
+                    float x = (u - 0.5f) * 2f, y = (v - 0.5f) * 2f;
+                    float a = Mathf.Exp(-(x * x + y * y * 2.2f) * 3f);
+                    return new Color(1f, 1f, 1f, a);
+                });
+            }
+        }
+
         private delegate Color Pixel(float u, float v);
 
         private static Texture2D Paint(int w, int h, Pixel pixel, bool repeat = false)
@@ -328,6 +366,26 @@ namespace CW.Kex.Fx
                 data[i] = (Mathf.Sin(t * f1 * 6.2832f) * Mathf.Exp(-t * 38f) + 0.5f * Mathf.Sin(t * f2 * 6.2832f) * Mathf.Exp(-t * 60f)) * 0.5f;
             }
             return Clip("kex tink", data);
+        }
+
+        /// <summary>A drop falling into water: a short plip that rises in pitch as the bubble rings.</summary>
+        internal static AudioClip Drip(int seed)
+        {
+            int n = Rate / 12;
+            var data = new float[n];
+            var rng = new System.Random(seed);
+            float f0 = 900f + (float)rng.NextDouble() * 900f;
+            double phase = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float f = f0 * (1f + t * 22f);
+                phase += f * 6.2832 / Rate;
+                float tap = i < 40 ? (float)(rng.NextDouble() * 2.0 - 1.0) * (1f - i / 40f) * 0.4f : 0f;
+                data[i] = (float)Math.Sin(phase) * Mathf.Exp(-t * 70f) * Mathf.Clamp01(t * 3000f) + tap;
+            }
+            Normalize(data, 0.8f);
+            return Clip("kex drip", data);
         }
 
         private static void Normalize(float[] data, float peak)

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CW.Bots.Brain;
 using CW.Bots.Core;
 using CW.Bots.Nav;
 using UnityEngine;
@@ -24,6 +25,13 @@ namespace CW.Bots
 
         private static readonly List<int> Candidates = new List<int>(256);
 
+        // A life spent on the edge of the map (rolled at the first route of the life).
+        private bool _edgeLife, _edgeRolled;
+        // A flank: a place out to the side of the fight, then in on it.
+        private Vector3 _flankVia, _flankAt;
+        private float _flankUntil;
+        private bool _flankViaDone;
+
         /// <summary>The lane this bot is coming in by (0 left, 1 middle, 2 right), -1 for none.</summary>
         internal int Lane { get { return _viaPicked && !_viaDone ? _lane : -1; } }
 
@@ -37,6 +45,106 @@ namespace CW.Bots
                                         - (p.Is(Archetype.Rusher) ? 0.15f : 0f), 0.05f, 0.65f);
             _viaPicked = _viaDone = false;
             _lane = -1;
+            _edgeRolled = _edgeLife = false;
+            _flankUntil = 0f;
+        }
+
+        /// <summary>Is this a life on the map's edge? Rolled once, the first time it matters.</summary>
+        private bool EdgeLife(BotDirector dir)
+        {
+            if (!_edgeRolled && dir.Grid != null && dir.Grid.Rim != null)
+            {
+                _edgeRolled = true;
+                _edgeLife = TryMove(dir, Move.EdgeRoute);
+            }
+            return _edgeLife;
+        }
+
+        /// <summary>A place out on the rim of this part of the map, 30 to 75 m off, that there is a way to.</summary>
+        private bool PickRim(BotDirector dir, out Vector3 at)
+        {
+            at = Vector3.zero;
+            NavGrid grid = dir.Grid;
+            if (grid.Shelter == null) return false;
+            Candidates.Clear();
+            grid.Around(Position, 75f, Candidates);
+            int best = -1;
+            float bestScore = float.MinValue;
+            int tries = Mathf.Min(Candidates.Count, 140);
+            for (int t = 0; t < tries; t++)
+            {
+                int n = Candidates[Brain.Rng.Next(Candidates.Count)];
+                float rim = grid.RimOf(n);
+                if (rim < 0.85f || grid.Funnel(n) || !grid.Goable(n, _region)) continue;
+                float d = Vector3.Distance(grid.Pos[n], Position);
+                if (d < 30f) continue;
+                float score = rim * 20f - Mathf.Abs(d - 50f) * 0.3f + Brain.Rng.Range(0f, 8f) - grid.Shelter[n];
+                if ((grid.Pos[n] - _lastRoam).sqrMagnitude < 225f) score -= 15f;
+                if (score > bestScore) { bestScore = score; best = n; }
+            }
+            if (best < 0) return false;
+            at = grid.Pos[best];
+            return true;
+        }
+
+        /// <summary>
+        /// A team-mate is in a fight at <paramref name="contact"/>: some go round to the side of it
+        /// instead of running in on the same line. Picks a place 12 to 18 m out to the side of the
+        /// fight (at right angles to the team-mate's line, on the side nearer this bot), there is a
+        /// way to, and a route there that keeps out of sight. True when a flank was started.
+        /// </summary>
+        private bool StartFlank(BotDirector dir, Vector3 contact, float now)
+        {
+            NavGrid grid = dir.Grid;
+            if (grid == null || !dir.IsTeamGame || now < _flankUntil) return false;
+            float far = Vector3.Distance(Position, contact);
+            if (far < 20f || far > 90f) return false;
+            BotAgent busy = null;
+            foreach (var a in dir.Agents)
+                if (a != this && a.Alive && a.Team == Team && a.Eyes.Noticed && (a.Position - contact).sqrMagnitude < 2500f) { busy = a; break; }
+            if (busy == null || !TryMove(dir, Move.Flank)) return false;
+
+            Vector3 line = contact - busy.Position;
+            line.y = 0f;
+            if (line.sqrMagnitude < 1f) return false;
+            line.Normalize();
+            Vector3 side = new Vector3(-line.z, 0f, line.x);
+            if (Vector3.Dot(Position - contact, side) < 0f) side = -side;
+            for (int k = 0; k < 4; k++)
+            {
+                float r = Brain.Rng.Range(12f, 18f);
+                // Out to the side, a little toward the team-mate's side of the fight.
+                Vector3 want = contact + (side * 0.9f - line * 0.35f).normalized * r;
+                int n = grid.Nearest(want, 6f, true, _region);
+                if (n < 0 || grid.Funnel(n)) { side = k == 1 ? -side : side; continue; }
+                _flankVia = grid.Pos[n];
+                _flankAt = contact;
+                _flankViaDone = false;
+                _flankUntil = now + 35f;
+                if (dir.Talk != null && Brain.Rng.Chance(0.3f + 0.4f * Brain.P.Teamwork)) dir.Talk.Radio(this, RadioCall.FollowMe);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>The legs of a flank under way: out to the side, then in on the fight. False when there is none.</summary>
+        private bool FlankGoal(BotDirector dir, float now)
+        {
+            if (now >= _flankUntil) return false;
+            Vector3 toVia = _flankVia - Position;
+            toVia.y = 0f;
+            if (!_flankViaDone && toVia.sqrMagnitude < 16f) _flankViaDone = true;
+            if (!_flankViaDone)
+            {
+                SetGoal(Goal.Roam, _flankVia, now + 25f, 3f, "flank (going round)");
+                return true;
+            }
+            _flankUntil = 0f;
+            Vector3 contact;
+            Vector3 at = dir.Blackboard.Contact(Team, 10f, out contact) && (contact - _flankAt).sqrMagnitude < 900f ? contact : _flankAt;
+            SetGoal(Goal.Investigate, at, now + 10f, 3f, "flank (in)");
+            PushUntil = now + 4f;
+            return true;
         }
 
         /// <summary>The bot's taste, handed to the route search just before it runs.</summary>
@@ -45,6 +153,9 @@ namespace CW.Bots
             NavQuery q = dir.Query;
             q.Salt = _routeSalt;
             q.Variety = _routeVariety;
+            bool flanking = Time.time < _flankUntil && !_flankViaDone;
+            // Round the edge for an edge life; out wide and unseen on the way round a flank.
+            q.RimLove = EdgeLife(dir) ? 1.4f : flanking ? 0.7f : 0f;
             var s = Brain.Skill;
             // Keeping to cover is game sense and caution; a crash-out or a rusher just runs.
             float careful = Mathf.Clamp01(s.Positioning * 0.6f + Brain.P.Caution * 0.4f) * (1f - Brain.Mood.AggressionNow * 0.5f);
@@ -54,7 +165,7 @@ namespace CW.Bots
             {
                 q.HasThreat = true;
                 q.ThreatAt = enemy;
-                q.Exposure = 0.6f * careful;
+                q.Exposure = Mathf.Max(0.6f * careful, flanking ? 0.8f : 0f);
             }
             else
             {

@@ -81,6 +81,9 @@ namespace CW.Bots
             HoldUntil = 0f;
             TeabagUntil = 0f;
             _lookPitchBias = Brain == null ? 0f : Gaze.RollBias(Brain.Rng);
+            _travelSidearm = _sidearmRolled = _sidearmLife = false;
+            _fromCover = false;
+            _coverFightAt = -10f;
             ResetRoutes();
         }
 
@@ -149,6 +152,7 @@ namespace CW.Bots
         private void UpdateGoal(BotDirector dir, float now)
         {
             if (now < TeabagUntil && _goal != Goal.Teabag) SetGoal(Goal.Teabag, TeabagAt, TeabagUntil, 1.2f, "teabag");
+            if (CoverBreak(dir, now)) return;
 
             // Shot by someone unseen: the bold go looking, the careful hold and turn.
             if (Hearing.RecentlyHurt(1.5f) && !Eyes.Visible && _goal != Goal.Investigate && _goal != Goal.Objective)
@@ -227,6 +231,7 @@ namespace CW.Bots
             }
 
             if (ObjectiveGoal(dir, now)) return;
+            if (FlankGoal(dir, now)) return;
 
             Vector3 heard;
             float memory = b.Skill.SpotMemory;
@@ -237,8 +242,9 @@ namespace CW.Bots
                 return;
             }
             Vector3 contact;
-            if (dir.Blackboard.Contact(Team, 8f, out contact) && b.Rng.Chance(0.25f + 0.6f * b.P.Teamwork))
+            if (dir.Blackboard.Contact(Team, 8f, out contact) && (StartFlank(dir, contact, now) || b.Rng.Chance(0.25f + 0.6f * b.P.Teamwork)))
             {
+                if (FlankGoal(dir, now)) return;
                 SetGoal(Goal.Investigate, contact, now + 10f, 4f, "callout");
                 return;
             }
@@ -332,6 +338,10 @@ namespace CW.Bots
             // Friends who queued together stay together, and in team modes people drift toward team-mates.
             Vector3 mate;
             if (dir.GroupPoint(this, out mate)) return mate;
+
+            // A life spent going round the edge of the map: the next place is out on the rim.
+            Vector3 rim;
+            if (EdgeLife(dir) && b.Rng.Chance(0.75f) && PickRim(dir, out rim)) { _lastRoam = rim; return rim; }
 
             if (spots != null && spots.Lanes.Count > 0)
             {
@@ -579,8 +589,44 @@ namespace CW.Bots
                 case Goal.Roam: _goalUntil = now + Brain.Rng.Range(0.2f, 1.5f); break;
                 case Goal.Follow: _goalUntil = now + 1f; break;
             }
+            bool looking = _goal == Goal.Investigate || _goal == Goal.Hunt || _goal == Goal.Roam;
             // Arrived in a doorway or a narrow gap: no stopping to look around here, on to the next place.
-            if ((_goal == Goal.Investigate || _goal == Goal.Hunt || _goal == Goal.Roam) && StandingInFunnel()) _goalUntil = now;
+            if (looking && StandingInFunnel()) _goalUntil = now;
+            // Arrived out in the open: nobody who knows the game looks around from there. They step
+            // over to the nearest cover to look from, or else keep going.
+            else if (looking && StandingInOpen(3.5f)) Tuck(now);
+        }
+
+        /// <summary>Is the bot out in the open, with nothing to hide behind within <paramref name="metres"/>?</summary>
+        private bool StandingInOpen(float metres)
+        {
+            var dir = BotDirector.Instance;
+            var grid = dir == null ? null : dir.Grid;
+            return grid != null && grid.Open(grid.Nearest(Position, 1.2f), metres);
+        }
+
+        /// <summary>Off the open ground: to a place with cover a few steps away to look around from, or straight on.</summary>
+        private void Tuck(float now)
+        {
+            var dir = BotDirector.Instance;
+            var grid = dir.Grid;
+            if (_goal == Goal.Roam || Brain.Skill.Positioning < 0.2f) { _goalUntil = Mathf.Min(_goalUntil, now + Brain.Rng.Range(0f, 0.3f)); return; }
+            Candidates.Clear();
+            grid.Around(Position, 8f, Candidates);
+            int best = -1;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < Candidates.Count; i++)
+            {
+                int n = Candidates[i];
+                if (grid.Shelter[n] > 0.01f || grid.Funnel(n) || !grid.Goable(n, _region)) continue;
+                Vector3 d = grid.Pos[n] - Position;
+                if (Mathf.Abs(d.y) > 1.5f) continue;
+                float score = d.magnitude + Brain.Rng.Range(0f, 1.5f) - (grid.CoverHigh[n] != 0 ? 1f : 0f);
+                if (score < bestScore) { bestScore = score; best = n; }
+            }
+            if (best < 0) { _goalUntil = now; return; }
+            Stats.Tucks++;
+            SetGoal(Goal.Hold, grid.Pos[best], now + bestScore * 0.4f + Brain.Rng.Range(1.5f, 3.5f), 0.7f, "to cover to look around");
         }
 
         /// <summary>Is the bot standing in a doorway, a gap between two things or a narrow passage?</summary>
@@ -756,6 +802,12 @@ namespace CW.Bots
 
             RouteTaste(dir);
             bool found = dir.Query.FindPath(start, Destination, Path);
+            if (!found && (dir.Query.RimLove > 0f || dir.Query.Exposure > 0f || dir.Query.Variety > 0f))
+            {
+                // A taste can make a long way too long to search: the plain way, then.
+                dir.Query.ClearTaste();
+                found = dir.Query.FindPath(start, Destination, Path);
+            }
             dir.Query.ClearTaste();
             if (!found)
             {

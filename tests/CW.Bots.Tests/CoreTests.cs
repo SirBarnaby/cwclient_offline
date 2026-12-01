@@ -447,4 +447,49 @@ namespace CW.Bots.Tests
             Assert.InRange(fixes, 20, 95);
         }
     }
+
+    public class NavFieldsTests
+    {
+        [Fact]
+        public void Shelter_counts_steps_from_the_nearest_cover()
+        {
+            // A line of six places, 1-2-3-4-5-6, with a wall beside the first only.
+            int n = 6;
+            var start = new int[n + 1];
+            var to = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                start[i] = to.Count;
+                if (i > 0) to.Add(i - 1);
+                if (i < n - 1) to.Add(i + 1);
+            }
+            start[n] = to.Count;
+            var high = new byte[n];
+            var low = new byte[n];
+            high[0] = 1;
+            float[] s = NavFields.Shelter(n, high, low, start, to.ToArray(), 0.75f);
+            for (int i = 0; i < n; i++) Assert.Equal(i * 0.75f, s[i], 3);
+        }
+
+        [Fact]
+        public void Rim_is_one_on_the_outside_and_near_zero_in_the_middle()
+        {
+            // A filled disc of radius 20: the ring at 20 m is the rim, the middle is 0.
+            var xs = new System.Collections.Generic.List<float>();
+            var zs = new System.Collections.Generic.List<float>();
+            for (int r = 0; r <= 20; r += 2)
+                for (int a = 0; a < 96; a++)
+                {
+                    xs.Add((float)(r * System.Math.Cos(a * System.Math.PI / 48)));
+                    zs.Add((float)(r * System.Math.Sin(a * System.Math.PI / 48)));
+                }
+            int n = xs.Count;
+            float[] rim = NavFields.Rim(n, xs.ToArray(), zs.ToArray(), null, 1);
+            for (int i = 0; i < n; i++)
+            {
+                float d = (float)System.Math.Sqrt(xs[i] * xs[i] + zs[i] * zs[i]);
+                Assert.InRange(rim[i], d / 20f - 0.05f, d / 20f + 0.05f);
+            }
+        }
+    }
 }

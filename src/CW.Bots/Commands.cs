@@ -9,7 +9,7 @@ namespace CW.Bots
         internal static readonly string[] Names =
         {
             "bots", "botskill", "botmix", "botchat", "botantics", "botroster", "botspots", "botkits",
-            "navbake", "navinfo", "navdraw", "navforget", "botdebug", "botreport", "botlevel", "botpersonality", "botmoves", "botperf", "split"
+            "navbake", "navinfo", "navdraw", "navforget", "botdebug", "botreport", "botlevel", "botpersonality", "botmoves", "botperf", "split", "botcam"
         };
 
         internal static void Run(string cmd, string[] args)
@@ -35,6 +35,7 @@ namespace CW.Bots
                 case "botmoves": BotMoves(dir); break;
                 case "botperf": Perf.Report(dir); break;
                 case "split": Split(args); break;
+                case "botcam": BotCam.Start(dir, args); break;
                 case "navforget": Refl.Print("navforget: forgot " + dir.ForgetLearned() + " stretches the bots had learned to avoid on this map"); break;
                 case "botdebug":
                     dir.ShowDebug = args.Length == 0 ? !dir.ShowDebug : args[0] != "0";
