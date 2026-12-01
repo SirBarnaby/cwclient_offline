@@ -268,7 +268,9 @@ namespace CW.Bots
             Brain.SpawnedAt = Time.time;
             Gun.Reset();
             ResetMovement();
-            dir.NoteSpawn(Team, Position);
+            // A spawn in a part of the map with no way out on the walk map is not one to come back to.
+            int node = dir.Grid != null ? dir.Grid.Nearest(Position, 4f) : -1;
+            if (node < 0 || !dir.Grid.DeadEnd(dir.Grid.RegionOf(node))) dir.NoteSpawn(Team, Position);
             Startled(1.2f);
         }
 

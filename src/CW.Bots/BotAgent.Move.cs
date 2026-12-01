@@ -455,6 +455,8 @@ namespace CW.Bots
             {
                 var pt = o.Points[i];
                 if (pt.IsBase) continue;
+                // A point nobody can walk to from here (up a tower, or out of a closed-off spawn room) is no goal.
+                if (dir.Grid != null && dir.Grid.Nearest(pt.Pos, 12f, true, _region) < 0) continue;
                 float d = Vector3.Distance(pt.Pos, Position);
                 float score;
                 if (pt.Owner != Team) score = d;

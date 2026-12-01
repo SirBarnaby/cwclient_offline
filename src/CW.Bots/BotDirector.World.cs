@@ -93,7 +93,7 @@ namespace CW.Bots
                 int node = Grid.Nearest(near, 8f, true);
                 if (node < 0) continue;
                 // A spawn room the walk map has no way out of (lighthouse's home base) only as a last resort.
-                if (tries < 12 && !Grid.CanGo(Grid.RegionOf(node), Grid.MainRegion)) continue;
+                if (tries < 12 && Grid.DeadEnd(Grid.RegionOf(node))) continue;
                 Vector3 at = Grid.Pos[node];
                 if (!NavQuery.HasFloor(at, Mask)) continue;
                 if (HumanCanSee(at + Vector3.up * 1.5f)) continue;

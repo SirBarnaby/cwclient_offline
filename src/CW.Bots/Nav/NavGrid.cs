@@ -123,6 +123,13 @@ namespace CW.Bots.Nav
 
         private bool[] _leads;
 
+        /// <summary>A region with no way on the walk map to the body of the map (a spawn room the bake found no door out of).</summary>
+        internal bool DeadEnd(int region)
+        {
+            int main = MainRegion;
+            return region >= 0 && main >= 0 && !CanGo(region, main);
+        }
+
         /// <summary>Walls close on both sides, open ahead and behind: a doorway, a gap, a narrow corridor.</summary>
         internal bool Funnel(int node)
         {

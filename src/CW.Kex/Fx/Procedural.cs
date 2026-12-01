@@ -187,17 +187,18 @@ namespace CW.Kex.Fx
                     if (r >= 1f) return new Color(1f, 1f, 1f, 0f);
                     float edge = Mathf.Clamp01((1f - r) / 0.08f);
                     // The lens: a little darker inside, darker still toward the rim.
-                    float body = 0.12f + 0.25f * r * r;
+                    float body = 0.18f + 0.3f * r * r;
                     float rim = Mathf.Clamp01(1f - Mathf.Abs(r - 0.9f) / 0.1f) * Mathf.Clamp01(-y * 0.8f + 0.5f);
                     // The sky in it: a crescent toward the top, and a glint off centre.
                     float crescent = Mathf.Clamp01(1f - Mathf.Abs(r - 0.66f) / 0.16f) * Mathf.Clamp01(y * 1.4f - 0.1f);
                     float gx = x + 0.28f, gy = y - 0.38f;
-                    float glint = Mathf.Clamp01(1f - Mathf.Sqrt(gx * gx + gy * gy) / 0.2f);
-                    glint *= glint * glint;
+                    // Broad enough to survive a drop a few pixels across: at 720p that glint is the drop.
+                    float glint = Mathf.Clamp01(1f - Mathf.Sqrt(gx * gx + gy * gy) / 0.26f);
+                    glint *= glint;
                     // Light that came through the drop gathers on the downhill side.
                     float caustic = Mathf.Clamp01(1f - Mathf.Abs(r - 0.55f) / 0.2f) * Mathf.Clamp01(-y * 1.2f - 0.2f) * 0.45f;
                     float dark = body + rim * 0.55f;
-                    float bright = crescent * 0.75f + glint + caustic;
+                    float bright = crescent * 0.9f + glint * 1.2f + caustic;
                     float a = Mathf.Clamp01(dark + bright) * edge;
                     float white = a <= 0.0001f ? 0f : Mathf.Clamp01((bright + dark * 0.12f) / (dark + bright));
                     return new Color(white, white, Mathf.Min(1f, white * 1.04f + 0.02f), a);

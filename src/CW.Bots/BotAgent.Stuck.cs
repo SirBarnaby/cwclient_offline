@@ -96,6 +96,10 @@ namespace CW.Bots
             _noRoute = false;
             if (!stranded) { _noRouteFor = 0f; _noRouteMoved = false; return; }
             _noRouteFor += _dt;
+            // A part of the map with no way to the rest (lighthouse's bear base has none on the walk
+            // map): no point waiting there.
+            bool deadEnd = dir.Grid != null && dir.Grid.DeadEnd(_region);
+            if (deadEnd && _noRouteFor > 1.5f && _noRouteFor < 9f && !dir.HumanCanSee(Muzzle)) _noRouteFor = 9f;
             if (_noRouteFor > 4f && !_noRouteMoved && dir.Grid != null && !dir.HumanCanSee(Muzzle))
             {
                 _noRouteMoved = true;
@@ -186,6 +190,11 @@ namespace CW.Bots
             Vector3 centre = feet + Vector3.up * (_cc.height * 0.5f - _cc.center.y + 0.13f);
             if (!Refl.SetMovePosition(_mc, centre)) _ccTransform.position = centre;
             Position = _ccTransform.position;
+            // Somewhere else now: the part of the map it was in (and what could be reached from there)
+            // no longer holds. Kept, a bot moved out of a dead end still thought every goal out of reach.
+            _region = -1;
+            Destination = -1;
+            ClearPath();
             return true;
         }
     }

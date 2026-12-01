@@ -137,8 +137,9 @@ namespace CW.Kex.Fx.Weather
 
             Vector3 hidden = eye - up * (900f * unit);
             // Water shows the light around it: dull under a storm sky, white in a lightning flash.
-            float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.5f, 0.55f, 1f);
-            float baseLight = Mathf.Lerp(215f * sky, 255f, flash) / 255f;
+            // (Water is brighter than the dull metal under it even under a storm sky: never dimmer than about 0.7.)
+            float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.6f, 0.75f, 1f);
+            float baseLight = Mathf.Lerp(235f * sky, 255f, flash) / 255f;
             bool any = false;
             _haveFirst = false;
             ProbeMaterial();
@@ -207,7 +208,7 @@ namespace CW.Kex.Fx.Weather
                 }
                 if (!_haveFirst) { _firstDrawn = toWorld.MultiplyPoint3x4(drawn.MultiplyPoint3x4(at)); _haveFirst = true; }
                 Vector3 dAcross = drawn.MultiplyVector(across), dUphill = drawn.MultiplyVector(uphill);
-                QuadMesh.Set(_dropVertices, _dropColors, i, drawn.MultiplyPoint3x4(at), dAcross, dUphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
+                QuadMesh.Set(_dropVertices, _dropColors, i, Front(drawn.MultiplyPoint3x4(at), eye, unit), dAcross, dUphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
 
                 if (run > 0.0005f)
                 {
@@ -215,7 +216,7 @@ namespace CW.Kex.Fx.Weather
                     Vector3 from = landed + lift * 0.5f, to = at + uphill * (size * 0.4f);
                     Vector3 mid = (from + to) * 0.5f;
                     float half = (from - to).magnitude * 0.5f;
-                    QuadMesh.Set(_trailVertices, _trailColors, i, drawn.MultiplyPoint3x4(mid), dAcross, -dUphill, size * 0.45f, half,
+                    QuadMesh.Set(_trailVertices, _trailColors, i, Front(drawn.MultiplyPoint3x4(mid), eye, unit), dAcross, -dUphill, size * 0.45f, half,
                         new Color32(colour.r, colour.g, colour.b, (byte)(150f * fade)));
                 }
                 else
@@ -228,7 +229,7 @@ namespace CW.Kex.Fx.Weather
                     // The hit itself: a ring that spreads on the surface and is gone in a blink.
                     float s = age / RingLife;
                     float ring = b.Size * (1.2f + 1.8f * s) * unit;
-                    QuadMesh.Set(_ringVertices, _ringColors, i, drawn.MultiplyPoint3x4(landed + lift), dAcross, dUphill, ring, ring,
+                    QuadMesh.Set(_ringVertices, _ringColors, i, Front(drawn.MultiplyPoint3x4(landed + lift), eye, unit), dAcross, dUphill, ring, ring,
                         new Color32(colour.r, colour.g, colour.b, (byte)(110f * (1f - s))));
                 }
                 else
@@ -248,6 +249,22 @@ namespace CW.Kex.Fx.Weather
             Upload(_trailMesh, _trailVertices, _trailColors, bounds);
             Upload(_ringMesh, _ringVertices, _ringColors, bounds);
             Show(any);
+        }
+
+        /// <summary>
+        /// A drawn point pulled a few millimetres toward the eye, along its own line of sight (so it
+        /// stays where it is on screen). The gun's squash is worked out a moment before the game's
+        /// last turn of the view and sway of the arms, so a drop computed to lie on the surface ended
+        /// up a millimetre or two inside it, hidden: the self-test's probe drew most of them behind
+        /// the gun. Parts more than this in front of a drop still cover it.
+        /// </summary>
+        private static Vector3 Front(Vector3 p, Vector3 eye, float unit)
+        {
+            Vector3 toEye = eye - p;
+            float d = toEye.magnitude;
+            if (d < 0.0001f) return p;
+            float pull = Mathf.Min(0.003f * unit + 0.012f * d, d * 0.25f);
+            return p + toEye * (pull / d);
         }
 
         /// <summary>Puts the on-top material on the drops while <see cref="Probe"/> is 2, and back after.</summary>
@@ -289,8 +306,8 @@ namespace CW.Kex.Fx.Weather
             aspect = StartData.WeaponShaders.Replace._lastWeaponAspect;
             // -1 until the game first sets it: nothing squashed yet.
             if (Mathf.Approximately(aspect, -1f)) aspect = 1f;
-            Transform eye = StartData.WeaponShaders.Replace._camera;
-            if (eye == null) eye = view;
+            // The gun's shaders squash in the space of the camera drawing it.
+            Transform eye = view != null ? view : StartData.WeaponShaders.Replace._camera;
             if (aspect <= 0f || eye == null) return Matrix4x4.identity;
             return eye.localToWorldMatrix * Matrix4x4.Scale(new Vector3(1f, 1f, aspect)) * eye.worldToLocalMatrix;
         }
