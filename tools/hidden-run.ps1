@@ -196,7 +196,8 @@ $launcherText = @'
 setlocal
 rem Written by hidden-run.ps1 for one hidden test run. Same steps as the owner's
 rem "Play Contract Wars (no admin).cmd" and "Play Contract Wars.cmd": give the game folder a drive
-rem letter (subst, no admin), start the local server if 8099 is not listening, run the game as a
+rem letter (subst, no admin), start the local server if its port is not listening (8099 unless Windows
+rem has reserved it: CWServer\choose-port.ps1 then moves it to a free one), run the game as a
 rem normal user, end the server and remove the drive letter afterwards. One difference: the game is
 rem started minimised, so its first window and BepInEx's log console do not open on the screen.
 set "GAMEDIR=__GAMEDIR__"
@@ -210,6 +211,9 @@ if not defined DRV exit /b 1
 
 set "__COMPAT_LAYER=RunAsInvoker"
 pushd "%DRV%\"
+set "PORT="
+if exist "%DRV%\CWServer\choose-port.ps1" for /f "usebackq delims=" %%P in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DRV%\CWServer\choose-port.ps1" -Game "%DRV%\."`) do set "PORT=%%P"
+if not defined PORT set "PORT=8099"
 set "STARTED=0"
 call :listening
 if errorlevel 1 (
@@ -235,7 +239,7 @@ if "%MADE%"=="1" subst %DRV% /d
 exit /b 0
 
 :listening
-netstat -ano -p tcp | findstr /r /c:"127\.0\.0\.1:8099 .*LISTENING" /c:"0\.0\.0\.0:8099 .*LISTENING" >nul
+netstat -ano -p tcp | findstr /r /c:"127\.0\.0\.1:%PORT% .*LISTENING" /c:"0\.0\.0\.0:%PORT% .*LISTENING" >nul
 exit /b %errorlevel%
 '@
 

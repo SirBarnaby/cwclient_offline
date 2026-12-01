@@ -5,12 +5,19 @@ cd /d "%~dp0"
 
 rem Contract Wars, played offline against the local CW.Server backend in CWServer\.
 rem Starts the backend if it is not already running, waits until it listens on
-rem 127.0.0.1:8099, runs the game, and closes the backend again when the game exits.
+rem 127.0.0.1 (port 8099 unless Windows has reserved it, see CWServer\choose-port.ps1),
+rem runs the game, and closes the backend again when the game exits.
 rem
 rem The renderer is the one chosen in the game under Settings, CW KEX, Display
 rem (BepInEx\config\com.cw.kex.cfg, "Renderer"). Direct3D 9 is the game's own and
 rem the default; Direct3D 11 is started with the engine's -force-d3d11 switch.
 rem A -force-d3d9 or -force-d3d11 given to this file wins over the setting.
+
+rem The server's port: the one in CWServer\CW.Server_Data\server.json, or a free one when
+rem Windows has reserved it (the game's BepInEx\config\com.cw.clientemu.cfg follows).
+set "PORT="
+if exist "%~dp0CWServer\choose-port.ps1" for /f "usebackq delims=" %%P in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CWServer\choose-port.ps1" -Game "%~dp0."`) do set "PORT=%%P"
+if not defined PORT set "PORT=8099"
 
 set "STARTED=0"
 call :listening
@@ -45,12 +52,12 @@ exit /b 0
 
 :fail
 echo.
-echo The local Contract Wars server did not start within 30 seconds.
+echo The local Contract Wars server did not start on port %PORT% within 30 seconds.
 echo Open the minimized "Contract Wars local server" window, or run
 echo CWServer\CW.Server.exe on its own, to see the error.
 pause
 exit /b 1
 
 :listening
-netstat -ano -p tcp | findstr /r /c:"127\.0\.0\.1:8099 .*LISTENING" /c:"0\.0\.0\.0:8099 .*LISTENING" >nul
+netstat -ano -p tcp | findstr /r /c:"127\.0\.0\.1:%PORT% .*LISTENING" /c:"0\.0\.0\.0:%PORT% .*LISTENING" >nul
 exit /b %errorlevel%
