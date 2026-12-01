@@ -15,7 +15,7 @@ namespace CW.Bots
         private int _sidestep = 1;
         private float _sidestepUntil, _backOffUntil, _hopUntil;
         private float _topSpeed;
-        private float _noRouteFor;
+        private float _noRouteFor, _deadEndFor;
         private bool _noRouteMoved;
 
         private int StuckLogic(BotDirector dir, int buttons, float now)
@@ -58,23 +58,18 @@ namespace CW.Bots
                 case StuckStep.Nudge:
                     if (dir.Grid != null && !dir.HumanCanSee(Muzzle))
                     {
-                        int node = dir.Grid.Nearest(Position, 6f, true, _region);
+                        int node = dir.Grid.Nearest(Feet, 6f, true, _region);
                         if (node >= 0 && MoveBodyTo(dir.Grid.Pos[node])) { Stats.Nudges++; _ladder.Reset(); }
                     }
                     break;
                 case StuckStep.Respawn:
-                    Stats.Respawns++;
-                    Plugin.Log.LogInfo((Brain != null ? Brain.Name : "bot") + " could not get free at " + Position.ToString("F1") + ": starting again from spawn");
-                    Vector3 home;
-                    if (dir.FreshStart(this, out home)) MoveBodyTo(home);
-                    ClearPath();
-                    Destination = -1;
-                    _goal = Goal.None;
+                    RestartFromSpawn(dir, "could not get free at " + Position.ToString("F1"));
                     _ladder.Reset();
                     break;
             }
 
             FellOut(dir);
+            LeaveDeadEnd(dir);
             NoRouteWatch(dir);
 
             if (now < _backOffUntil) buttons = (buttons & ~(Btn.Up | Btn.Down)) | Btn.Down;
@@ -96,32 +91,47 @@ namespace CW.Bots
             _noRoute = false;
             if (!stranded) { _noRouteFor = 0f; _noRouteMoved = false; return; }
             _noRouteFor += _dt;
-            // A part of the map with no way to the rest (lighthouse's bear base has none on the walk
-            // map): no point waiting there.
-            bool deadEnd = dir.Grid != null && dir.Grid.DeadEnd(_region);
-            if (deadEnd && _noRouteFor > 1.5f && _noRouteFor < 9f && !dir.HumanCanSee(Muzzle)) _noRouteFor = 9f;
             if (_noRouteFor > 4f && !_noRouteMoved && dir.Grid != null && !dir.HumanCanSee(Muzzle))
             {
                 _noRouteMoved = true;
-                int node = dir.Grid.Nearest(Position, 10f, true, _region);
+                int node = dir.Grid.Nearest(Feet, 10f, true, _region);
                 if (node >= 0 && MoveBodyTo(dir.Grid.Pos[node]))
                 {
                     Stats.Nudges++;
-                    ClearPath();
-                    Destination = -1;
                     _goal = Goal.None;
                 }
             }
             if (_noRouteFor < 9f) return;
-            Stats.Respawns++;
-            Plugin.Log.LogInfo((Brain != null ? Brain.Name : "bot") + " found no way on from " + Position.ToString("F1") + ": starting again from spawn");
-            Vector3 home;
-            if (dir.FreshStart(this, out home)) MoveBodyTo(home);
-            ClearPath();
-            Destination = -1;
-            _goal = Goal.None;
+            RestartFromSpawn(dir, "found no way on from " + Position.ToString("F1"));
             _noRouteFor = 0f;
             _noRouteMoved = false;
+        }
+
+        /// <summary>
+        /// A spawn room the walk map has no way out of (lighthouse's home bases: the bake found no door).
+        /// Every goal is out of reach from in there, so a bot would wander inside it all match: after a
+        /// few quiet seconds, when no player is looking, it stands just outside, as if it had walked out.
+        /// </summary>
+        private void LeaveDeadEnd(BotDirector dir)
+        {
+            Nav.NavGrid grid = dir.Grid;
+            if (grid == null || Eyes.Noticed) { _deadEndFor = 0f; return; }
+            _deadEndFor += _dt;
+            if (_deadEndFor < 3f) return;
+            // Looked at every few quiet seconds, and twice a second while a player is looking.
+            _deadEndFor = 2.5f;
+            // The region it last worked out a route from, or (just after a move, before any route) where it stands.
+            int region = _region >= 0 ? _region : grid.RegionOf(grid.Nearest(Feet, 2f));
+            if (!grid.DeadEnd(region)) { _deadEndFor = 0f; return; }
+            if (dir.HumanCanSee(Muzzle)) return;
+            int node = grid.NearestOpen(Feet, 45f);
+            if (node < 0 || dir.HumanCanSee(grid.Pos[node] + Vector3.up * 1.5f)) return;
+            Vector3 from = Position;
+            if (!MoveBodyTo(grid.Pos[node])) return;
+            _deadEndFor = 0f;
+            Stats.Nudges++;
+            _goal = Goal.None;
+            Plugin.Log.LogInfo((Brain != null ? Brain.Name : "bot") + " left a room the walk map has no way out of: " + from.ToString("F1") + " to " + Position.ToString("F1"));
         }
 
         /// <summary>
@@ -132,8 +142,14 @@ namespace CW.Bots
         {
             if (dir.Grid == null || dir.Grid.Count == 0 || Position.y > dir.Grid.LowestY - 6f || Time.time < _fellOutAt + 3f) return;
             _fellOutAt = Time.time;
+            RestartFromSpawn(dir, "fell out of the map at " + Position.ToString("F1"), FloorAbove());
+        }
+
+        /// <summary>Starts again on the team's spawn ground, nothing here being of any use, and says why in the log.</summary>
+        private void RestartFromSpawn(BotDirector dir, string why, string more = "")
+        {
             Stats.Respawns++;
-            Plugin.Log.LogInfo((Brain != null ? Brain.Name : "bot") + " fell out of the map at " + Position.ToString("F1") + ": starting again from spawn" + FloorAbove());
+            Plugin.Log.LogInfo((Brain != null ? Brain.Name : "bot") + " " + why + ": starting again from spawn" + more);
             Vector3 home;
             if (dir.FreshStart(this, out home)) MoveBodyTo(home);
             ClearPath();
@@ -186,8 +202,8 @@ namespace CW.Bots
             if (_ccTransform == null || _cc == null) return false;
             // Never onto a place with no floor under it.
             if (!Nav.NavQuery.HasFloor(feet, Refl.LevelLayers)) return false;
-            // Half the body, plus the controller's skin (0.08 by default) and a little air.
-            Vector3 centre = feet + Vector3.up * (_cc.height * 0.5f - _cc.center.y + 0.13f);
+            // A little air under it.
+            Vector3 centre = feet + Vector3.up * (BodyLift + 0.05f);
             if (!Refl.SetMovePosition(_mc, centre)) _ccTransform.position = centre;
             Position = _ccTransform.position;
             // Somewhere else now: the part of the map it was in (and what could be reached from there)

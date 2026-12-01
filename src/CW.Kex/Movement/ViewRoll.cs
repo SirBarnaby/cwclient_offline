@@ -40,20 +40,13 @@ namespace CW.Kex.Movement
                 return;
             }
 
-            Transform eye = EyeOf(__instance);
+            Transform eye = LocalView.Eye(__instance);
             Vector3 pivot = eye.position;
             Vector3 axis = eye.forward;
             // Unity's positive angle around the view axis turns the top to the left; negate so
             // moving right dips the right side.
             __instance.camRoot.RotateAround(pivot, axis, -_roll);
             __instance.armsRoot.RotateAround(pivot, axis, -_roll);
-        }
-
-        private static Transform EyeOf(ClientMoveController c)
-        {
-            Camera cam = Camera.main;
-            if (cam != null && cam.transform.IsChildOf(c.camRoot)) return cam.transform;
-            return c.camRoot;
         }
     }
 }

@@ -247,7 +247,8 @@ namespace CW.Bots
             if (Path.Count == 0 || PathIndex >= Path.Count) return false;
             end = dir.Grid.Pos[Path[Mathf.Min(Path.Count - 1, PathIndex + 18)]];
             if (new Vector2(end.x - Position.x, end.z - Position.z).sqrMagnitude < 100f) return false;
-            return Mathf.Abs(end.y - Position.y) < 0.6f && NavQuery.DirectWalk(Position, end, dir.Radius, dir.Height, dir.Mask);
+            Vector3 feet = Feet;
+            return Mathf.Abs(end.y - feet.y) < 0.6f && NavQuery.DirectWalk(feet, end, dir.Radius, dir.Height, dir.Mask);
         }
     }
 }

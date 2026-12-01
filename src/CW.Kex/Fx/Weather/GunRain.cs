@@ -22,6 +22,8 @@ namespace CW.Kex.Fx.Weather
         private const float MaxRun = 0.014f;
         // Drops sit this far off the surface (in metres), enough for the depth test and no more.
         private const float Lift = 0.0005f;
+        /// <summary>The least half-width of a bead on screen, in pixels.</summary>
+        private const float MinPixels = 2.6f;
 
         /// <summary>A place a drop can land: a point on a part's surface, kept in the space of what it moves with.</summary>
         private struct Spot
@@ -59,6 +61,8 @@ namespace CW.Kex.Fx.Weather
         private float _owed, _nextScan;
         private bool _drawn, _told, _shown;
         private GameObject _holder;
+        /// <summary>The drops' own part of <see cref="_holder"/> (the self-test's probe swaps its material).</summary>
+        private MeshRenderer _dropRenderer;
 
         /// <summary>Test runs list every part of the arms and gun and what was made of it.</summary>
         internal static bool Explain;
@@ -140,6 +144,8 @@ namespace CW.Kex.Fx.Weather
             // (Water is brighter than the dull metal under it even under a storm sky: never dimmer than about 0.7.)
             float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.6f, 0.75f, 1f);
             float baseLight = Mathf.Lerp(235f * sky, 255f, flash) / 255f;
+            // Pixels a unit away span, for the smallest a bead may be drawn.
+            float pixelsPerUnit = cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
             bool any = false;
             _haveFirst = false;
             ProbeMaterial();
@@ -206,9 +212,22 @@ namespace CW.Kex.Fx.Weather
                     colour = new Color32(255, 30, 30, 255);
                     size *= 6f;
                 }
-                if (!_haveFirst) { _firstDrawn = toWorld.MultiplyPoint3x4(drawn.MultiplyPoint3x4(at)); _haveFirst = true; }
+                // A bead is a little dome: from any side its outline is round, a touch flatter seen
+                // edge on. Drawn flat on the surface, the beads on the top of a gun (where the rain
+                // lands) were seen almost edge on from behind it and shrank to slivers nobody saw.
+                Vector3 toEye = (eye - at).normalized;
+                float facing = Mathf.Abs(Vector3.Dot(n, toEye));
+                Vector3 beadUp = uphill - toEye * Vector3.Dot(uphill, toEye);
+                if (beadUp.sqrMagnitude < 0.09f) beadUp = up - toEye * Vector3.Dot(up, toEye);
+                beadUp.Normalize();
+                Vector3 beadAcross = Vector3.Cross(toEye, beadUp);
+                Vector3 centre = Front(drawn.MultiplyPoint3x4(at + n * (size * 0.35f)), eye, unit);
+                // Never smaller than a few pixels: at 720p a far bead would otherwise be one grey dot.
+                size = Mathf.Max(size, MinPixels * (centre - eye).magnitude / pixelsPerUnit);
+                if (!_haveFirst) { _firstDrawn = toWorld.MultiplyPoint3x4(centre); _haveFirst = true; }
                 Vector3 dAcross = drawn.MultiplyVector(across), dUphill = drawn.MultiplyVector(uphill);
-                QuadMesh.Set(_dropVertices, _dropColors, i, Front(drawn.MultiplyPoint3x4(at), eye, unit), dAcross, dUphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
+                QuadMesh.Set(_dropVertices, _dropColors, i, centre, drawn.MultiplyVector(beadAcross), drawn.MultiplyVector(beadUp),
+                    size / Mathf.Sqrt(stretch), size * stretch * Mathf.Lerp(0.72f, 1f, facing), colour);
 
                 if (run > 0.0005f)
                 {
@@ -245,9 +264,9 @@ namespace CW.Kex.Fx.Weather
             _drawn = any;
 
             var bounds = new Bounds(eye, Vector3.one * (20f * unit));
-            Upload(_dropMesh, _dropVertices, _dropColors, bounds);
-            Upload(_trailMesh, _trailVertices, _trailColors, bounds);
-            Upload(_ringMesh, _ringVertices, _ringColors, bounds);
+            QuadMesh.Upload(_dropMesh, _dropVertices, _dropColors, bounds);
+            QuadMesh.Upload(_trailMesh, _trailVertices, _trailColors, bounds);
+            QuadMesh.Upload(_ringMesh, _ringVertices, _ringColors, bounds);
             Show(any);
         }
 
@@ -273,16 +292,14 @@ namespace CW.Kex.Fx.Weather
             if (_holder == null || _probeShown == Probe) return;
             _probeShown = Probe;
             if (Probe == 2 && _probeMaterial == null) _probeMaterial = FxMaterials.OnTop(Procedural.Droplet);
-            Transform drops = _holder.transform.childCount > 2 ? _holder.transform.GetChild(2) : null;
-            if (drops != null) drops.renderer.sharedMaterial = Probe == 2 ? _probeMaterial : _dropMaterial;
+            if (_dropRenderer != null) _dropRenderer.sharedMaterial = Probe == 2 ? _probeMaterial : _dropMaterial;
         }
 
         /// <summary>For the self-test: where the drops are drawn and who draws them.</summary>
         internal string Describe(Camera view)
         {
             if (_holder == null) return "no drops object";
-            Transform drops = _holder.transform.childCount > 2 ? _holder.transform.GetChild(2) : null;
-            Renderer r = drops != null ? drops.renderer : null;
+            Renderer r = _dropRenderer;
             string cams = string.Empty;
             foreach (Camera c in Camera.allCameras)
                 if (c.enabled && (c.cullingMask & (1 << _layer)) != 0) cams += (cams.Length > 0 ? ", " : string.Empty) + c.name + " (depth " + c.depth.ToString("F0") + ", near " + c.nearClipPlane.ToString("F3") + ")";
@@ -310,13 +327,6 @@ namespace CW.Kex.Fx.Weather
             Transform eye = view != null ? view : StartData.WeaponShaders.Replace._camera;
             if (aspect <= 0f || eye == null) return Matrix4x4.identity;
             return eye.localToWorldMatrix * Matrix4x4.Scale(new Vector3(1f, 1f, aspect)) * eye.worldToLocalMatrix;
-        }
-
-        private static void Upload(Mesh mesh, Vector3[] vertices, Color32[] colors, Bounds bounds)
-        {
-            mesh.vertices = vertices;
-            mesh.colors32 = colors;
-            mesh.bounds = bounds;
         }
 
         private void HideAll(int i, Vector3 hidden)
@@ -348,7 +358,8 @@ namespace CW.Kex.Fx.Weather
             _holder = new GameObject("KexGunRain");
             Part(_trailMesh, _trailMaterial);
             Part(_ringMesh, _ringMaterial);
-            Part(_dropMesh, _dropMaterial);
+            _dropRenderer = Part(_dropMesh, _dropMaterial);
+            _probeShown = 0;
             Transform t = _holder.transform;
             t.parent = arms;
             t.localPosition = Vector3.zero;
@@ -359,7 +370,7 @@ namespace CW.Kex.Fx.Weather
             Show(false);
         }
 
-        private void Part(Mesh mesh, Material material)
+        private MeshRenderer Part(Mesh mesh, Material material)
         {
             var o = new GameObject("drops");
             o.transform.parent = _holder.transform;
@@ -368,6 +379,7 @@ namespace CW.Kex.Fx.Weather
             r.sharedMaterial = material;
             r.castShadows = false;
             r.receiveShadows = false;
+            return r;
         }
 
         private void Layer()
@@ -409,7 +421,7 @@ namespace CW.Kex.Fx.Weather
                     Born = now,
                     Life = Random.Range(1.6f, 3.4f),
                     Hold = Random.Range(0.3f, 1.2f),
-                    Size = Random.value < 0.22f ? Random.Range(0.0032f, 0.0046f) : Random.Range(0.0016f, 0.003f)
+                    Size = Random.value < 0.22f ? Random.Range(0.0026f, 0.0036f) : Random.Range(0.0013f, 0.0024f)
                 };
                 _nextBead = (_nextBead + 1) % MaxBeads;
                 return;

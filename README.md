@@ -41,8 +41,8 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
 - **Loud moments.** After a close bang, the rest of the mix ducks and takes one to two seconds to come
   back, like ears recovering.
 - **Weather.** Clear, rain or storm, picked in the create game window. Streaks that stop at roofs,
-  splashes where they land, drops that run down the lens and bend the picture, drops on the gun in your
-  hands, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
+  splashes where they land, drops that run down the lens and bend the picture, beads of water on the
+  gun in your hands that catch the sky and run off its slopes, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
   The world reacts: water pours off roof edges and ledges and drips with a plip, puddles form on flat
   ground and ripple, and footsteps splash, more so in a puddle.
 - **HDR.** Brighter-than-white light with a filmic tone curve, bloom and eye adaptation; gunfire and
@@ -95,7 +95,9 @@ A separate plugin that replaces the stock bots with players who feel like a real
   gets a "reloading" call.
 - **Far goals on big maps.** A route across lighthouse, interchange or evac2 is worked out over a few
   frames instead of being given up on, so a bot sent to a far capture point goes there. A bot that
-  slips out of the map starts again on real spawn ground.
+  slips out of the map starts again on real spawn ground, and one that spawns in a room the walk map
+  has no way out of (lighthouse's bear base) steps outside while nobody is looking. Stretches of the
+  walk map the bake linked one way only (on lighthouse, evac and interchange) get their way back on load.
 - **Camping spots.** Each map gets its own corners, windows, ledges and long sightlines, found once
   and remembered. Campers, snipers and lurkers pick the ones that suit them; pushers stay on the move.
 - **Plays the mode.** Deathmatch roams and hunts sounds; Team Elimination trades and holds; Target

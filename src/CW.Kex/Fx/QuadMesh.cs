@@ -32,6 +32,14 @@ namespace CW.Kex.Fx
             return mesh;
         }
 
+        /// <summary>Hands this frame's corners and colours to the mesh, drawn wherever <paramref name="bounds"/> is in view.</summary>
+        internal static void Upload(Mesh mesh, Vector3[] vertices, Color32[] colors, Bounds bounds)
+        {
+            mesh.vertices = vertices;
+            mesh.colors32 = colors;
+            mesh.bounds = bounds;
+        }
+
         /// <summary>Writes quad <paramref name="quad"/> as a square of half-size <paramref name="rx"/> by <paramref name="ry"/> around <paramref name="centre"/>, in one colour.</summary>
         internal static void Set(Vector3[] vertices, Color32[] colors, int quad, Vector3 centre, Vector3 right, Vector3 up, float rx, float ry, Color32 color)
         {

@@ -79,22 +79,8 @@ namespace CW.Bots.Nav
         internal int[] Region;
         internal int Regions { get; private set; }
 
-        private int _main = -2;
-
-        /// <summary>The region with the most places (the body of the map), -1 when there are none.</summary>
-        internal int MainRegion
-        {
-            get
-            {
-                if (_main != -2) return _main;
-                _main = -1;
-                if (Region == null || Regions <= 0) return _main;
-                var size = new int[Regions];
-                for (int i = 0; i < Region.Length; i++) if (Region[i] >= 0 && Region[i] < Regions) size[Region[i]]++;
-                for (int r = 0; r < Regions; r++) if (_main < 0 || size[r] > size[_main]) _main = r;
-                return _main;
-            }
-        }
+        /// <summary>The region with the most places (the body of the map), -1 when there are none: regions are numbered from the biggest.</summary>
+        internal int MainRegion { get { return Regions > 0 ? 0 : -1; } }
 
         /// <summary>The region a place is in: -1 for none (a ledge, a roof), also for a place that does not exist.</summary>
         internal int RegionOf(int node)
@@ -136,14 +122,26 @@ namespace CW.Bots.Nav
             return node >= 0 && node < Count && Core.NavPrune.Funnel(CoverHigh[node]);
         }
 
+        /// <summary>Level walking links given their way back by the last <see cref="Tidy"/> (for the nav log line).</summary>
+        internal int Mended { get; private set; }
+
+        /// <summary>Gives every level walking link its way back (see <see cref="Core.NavPrune.MendOneWay"/>).</summary>
+        private int MendOneWay()
+        {
+            if (Count == 0 || LinkTo == null) return 0;
+            var y = new float[Count];
+            for (int i = 0; i < y.Length; i++) y[i] = Pos[i].y;
+            return Core.NavPrune.MendOneWay(Count, y, ref LinkStart, ref LinkTo, ref LinkFlags);
+        }
+
         /// <summary>
         /// Takes away the places nobody can walk out of or to, and numbers the regions. Done for a
         /// fresh bake and for a grid read from the cache alike (it is quick). Returns how many places went.
         /// </summary>
         internal int Tidy(IList<Vector3> spawns = null)
         {
-            _main = -2;
             _lowest = float.NaN;
+            Mended = MendOneWay();
             bool[] keep;
             int[] region;
             int[] from = null;
@@ -294,6 +292,19 @@ namespace CW.Bots.Nav
         /// </summary>
         internal int Nearest(Vector3 p, float maxDist = 12f, bool goable = false, int from = -1)
         {
+            return Find(p, maxDist, goable ? Pick.Goable : Pick.Any, from);
+        }
+
+        /// <summary>The nearest place within reach that leads to the body of the map (not in a <see cref="DeadEnd"/>).</summary>
+        internal int NearestOpen(Vector3 p, float maxDist)
+        {
+            return Find(p, maxDist, Pick.Open, -1);
+        }
+
+        private enum Pick { Any, Goable, Open }
+
+        private int Find(Vector3 p, float maxDist, Pick pick, int from)
+        {
             if (_buckets == null || Count == 0) return -1;
             int best = -1;
             float bestD = maxDist * maxDist;
@@ -313,7 +324,7 @@ namespace CW.Bots.Nav
                         for (int i = 0; i < list.Count; i++)
                         {
                             int n = list[i];
-                            if (goable && !Goable(n, from)) continue;
+                            if ((pick == Pick.Goable && !Goable(n, from)) || (pick == Pick.Open && DeadEnd(RegionOf(n)))) continue;
                             Vector3 d = Pos[n] - p;
                             d.y *= 2f;
                             float sq = d.sqrMagnitude;

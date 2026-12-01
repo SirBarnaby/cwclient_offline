@@ -239,7 +239,7 @@ namespace CW.Bots
                       + ", turned away " + Refusals + ", errors " + Errors);
             lines.Add("  nav: " + (dir.Grid == null ? "none" : dir.Grid.Count + " nodes") + ", bake " + dir.BakeStatus
                       + ", spots " + (dir.Spots == null ? "none" : dir.Spots.Status)
-                      + (dir.Long == null ? string.Empty : ", long routes worked out " + dir.Long.Worked + " (most " + dir.Long.Longest + " places)"));
+                      + (dir.Long == null ? string.Empty : ", long routes worked out " + dir.Long.Worked + " (most " + dir.Long.Longest + " places), no way " + dir.Long.Failed));
 
             foreach (var a in dir.Agents)
             {

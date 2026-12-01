@@ -132,15 +132,14 @@ namespace CW.Kex.Movement
                 Reset();
             }
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
-            // Steps of at most 4 ms: the shoulder spring is stiff, and a slow frame must not damp it away.
-            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.004f), 1, 25);
-            float h = dt / steps;
-            for (int i = 0; i < steps; i++)
+            // Small steps: the shoulder spring is stiff, and a slow frame must not damp it away.
+            float h;
+            for (int i = LocalView.Steps(dt, out h); i > 0; i--)
             {
-                Spring(ref _pitch, ref _pitchV, Stiffness, Damping, h);
-                Spring(ref _yaw, ref _yawV, Stiffness, Damping, h);
-                Spring(ref _back, ref _backV, BackStiffness, BackDamping, h);
-                Spring(ref _roll, ref _rollV, BackStiffness * 0.5f, BackDamping * 0.7f, h);
+                LocalView.Spring(ref _pitch, ref _pitchV, Stiffness, Damping, h);
+                LocalView.Spring(ref _yaw, ref _yawV, Stiffness, Damping, h);
+                LocalView.Spring(ref _back, ref _backV, BackStiffness, BackDamping, h);
+                LocalView.Spring(ref _roll, ref _rollV, BackStiffness * 0.5f, BackDamping * 0.7f, h);
             }
             _drift *= Mathf.Exp(-0.6f * dt);
             // Up is a smaller pitch in the game's angles.
@@ -155,9 +154,9 @@ namespace CW.Kex.Movement
         [HarmonyPostfix]
         private static void AfterLateUpdate(ClientMoveController __instance)
         {
-            if (__instance.camRoot == null || __instance.armsRoot == null || !ReferenceEquals(__instance, _for)) return;
+            if (!ReferenceEquals(__instance, _for) || __instance.camRoot == null || __instance.armsRoot == null) return;
             if (Mathf.Abs(_appliedPitch) < 0.0005f && Mathf.Abs(_appliedYaw) < 0.0005f && Mathf.Abs(_back) < 0.00005f && Mathf.Abs(_roll) < 0.001f) return;
-            Transform eye = Camera.main != null && Camera.main.transform.IsChildOf(__instance.camRoot) ? Camera.main.transform : __instance.camRoot;
+            Transform eye = LocalView.Eye(__instance);
             Vector3 pivot = eye.position;
             float giveBack = 1f - CameraShare;
             __instance.camRoot.RotateAround(pivot, eye.right, _appliedPitch * giveBack);
@@ -165,12 +164,6 @@ namespace CW.Kex.Movement
             __instance.camRoot.RotateAround(pivot, eye.forward, _roll * 0.25f);
             __instance.armsRoot.position -= eye.forward * Mathf.Clamp(_back, -0.01f, 0.04f);
             __instance.armsRoot.RotateAround(pivot, eye.forward, _roll * 0.6f);
-        }
-
-        private static void Spring(ref float x, ref float v, float k, float c, float h)
-        {
-            v += (-k * x - c * v) * h;
-            x += v * h;
         }
 
         internal static void Reset()

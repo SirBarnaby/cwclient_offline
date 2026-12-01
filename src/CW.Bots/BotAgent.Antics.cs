@@ -129,7 +129,7 @@ namespace CW.Bots
             if (line.sqrMagnitude < 1f) return;
             line.Normalize();
             Candidates.Clear();
-            grid.Around(Position, 10f, Candidates);
+            grid.Around(Feet, 10f, Candidates);
             int best = -1;
             float bestScore = float.MinValue;
             for (int i = 0; i < Candidates.Count; i++)

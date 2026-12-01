@@ -45,8 +45,6 @@ namespace CW.Kex.Fx.Audio
             return d <= 0.0001f ? 1f : Mathf.Pow(10f, -DepthDb * d / 20f);
         }
 
-        internal static float Gain(SoundKind kind) { return Gain(YieldOf(kind, false)); }
-
         /// <summary>The highest frequency (Hz) a stunned ear hears of a sound that gives way by <paramref name="yield"/>.</summary>
         internal static float Cutoff(float yield)
         {

@@ -19,7 +19,20 @@ namespace CW.Bots
         internal object Server;
         internal BotBrain Brain;
 
+        /// <summary>The middle of the body's capsule, about a metre above the floor (the game's controller position).</summary>
         internal Vector3 Position;
+
+        /// <summary>
+        /// The floor the body stands on, where the walk map's places lie. Floor queries were made from
+        /// <see cref="Position"/>, a metre up, and a nearest place counts height double: within a metre
+        /// or two nothing was ever found, so open ground and funnels went unnoticed, a ledge's jump came
+        /// late and a long straight never counted as one.
+        /// </summary>
+        internal Vector3 Feet { get { return Position - Vector3.up * BodyLift; } }
+
+        /// <summary>Middle of the body above the floor: half the capsule, less its offset, plus the controller's skin (0.08 by default).</summary>
+        private float BodyLift { get { return _cc != null ? _cc.height * 0.5f - _cc.center.y + 0.08f : 0.95f; } }
+
         internal Vector3 Muzzle;
         internal Vector3 LookDir = Vector3.forward;
         internal bool Alive;
@@ -269,8 +282,8 @@ namespace CW.Bots
             Gun.Reset();
             ResetMovement();
             // A spawn in a part of the map with no way out on the walk map is not one to come back to.
-            int node = dir.Grid != null ? dir.Grid.Nearest(Position, 4f) : -1;
-            if (node < 0 || !dir.Grid.DeadEnd(dir.Grid.RegionOf(node))) dir.NoteSpawn(Team, Position);
+            int node = dir.Grid != null ? dir.Grid.Nearest(Feet, 4f) : -1;
+            if (node < 0 || !dir.Grid.DeadEnd(dir.Grid.RegionOf(node))) dir.NoteSpawn(Team, Feet);
             Startled(1.2f);
         }
 

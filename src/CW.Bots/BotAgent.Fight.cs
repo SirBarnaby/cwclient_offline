@@ -129,7 +129,7 @@ namespace CW.Bots
             var b = Brain;
             bool raging = b.Mood.Current == Episode.CrashOut;
             if (_weapon.IsKnife || (raging && dist < 25f)) return Charge(now, dist);
-            CheckOpen(dir, now);
+            CheckOpen(now);
 
             // Hit hard: back off behind something, then come out of the other side.
             if (!raging && dir.Grid != null && Hearing.HurtAt > _retreatRolledFor + 1.5f && Hearing.RecentlyHurt(0.5f))
@@ -220,7 +220,7 @@ namespace CW.Bots
             if (now >= _funnelCheckAt)
             {
                 _funnelCheckAt = now + 0.2f;
-                int node = grid.Nearest(Position, 1.2f);
+                int node = grid.Nearest(Feet, 1.2f);
                 int axis = node < 0 ? -1 : NavPrune.FunnelAxis(grid.CoverHigh[node]);
                 if (axis < 0) { _funnelUntil = 0f; return false; }
                 if (now >= _funnelUntil)
@@ -237,10 +237,10 @@ namespace CW.Bots
                 }
             }
             if (now >= _funnelUntil) return false;
-            if (NavQuery.DirectWalk(Position, Position + _funnelOut * 1.2f, dir.Radius, dir.Height, dir.Mask)) return true;
+            if (NavQuery.DirectWalk(Feet, Feet + _funnelOut * 1.2f, dir.Radius, dir.Height, dir.Mask)) return true;
             // That way is shut (someone in it, a crate): the other way, once.
             _funnelOut = -_funnelOut;
-            return NavQuery.DirectWalk(Position, Position + _funnelOut * 1.2f, dir.Radius, dir.Height, dir.Mask);
+            return NavQuery.DirectWalk(Feet, Feet + _funnelOut * 1.2f, dir.Radius, dir.Height, dir.Mask);
         }
 
         /// <summary>Metres along a direction until the funnel ends in open ground; 99 when it ends in a wall or goes on.</summary>
@@ -248,7 +248,7 @@ namespace CW.Bots
         {
             for (int k = 1; k <= 5; k++)
             {
-                int node = grid.Nearest(Position + along * (k * 0.8f), 1f);
+                int node = grid.Nearest(Feet + along * (k * 0.8f), 1f);
                 if (node < 0) return 99f;
                 if (!grid.Funnel(node)) return k * 0.8f;
             }
@@ -321,7 +321,7 @@ namespace CW.Bots
             {
                 Vector3 move = _footwork[i];
                 if (move.sqrMagnitude < 0.01f) continue;
-                if (!NavQuery.DirectWalk(Position, Position + move * 1.6f, dir.Radius, dir.Height, dir.Mask)) continue;
+                if (!NavQuery.DirectWalk(Feet, Feet + move * 1.6f, dir.Radius, dir.Height, dir.Mask)) continue;
                 if (i > 0) _strafeDir = -_strafeDir;
                 return MoveButtons(Yaw, move);
             }
@@ -351,12 +351,11 @@ namespace CW.Bots
         }
 
         /// <summary>Is the bot standing in the open (nothing to hide behind within a few steps)? Looked at four times a second.</summary>
-        private void CheckOpen(BotDirector dir, float now)
+        private void CheckOpen(float now)
         {
             if (now < _openCheckAt) return;
             _openCheckAt = now + 0.25f;
-            var grid = dir.Grid;
-            _inOpen = grid != null && grid.Open(grid.Nearest(Position, 1.2f), 2.5f);
+            _inOpen = StandingInOpen(2.5f);
         }
 
         /// <summary>

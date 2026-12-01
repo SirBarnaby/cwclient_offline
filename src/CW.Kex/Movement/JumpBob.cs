@@ -85,17 +85,10 @@ namespace CW.Kex.Movement
         [HarmonyPostfix]
         private static void AfterLateUpdate(ClientMoveController __instance)
         {
-            if (__instance.camRoot == null || __instance.armsRoot == null || !LocalView.Is(__instance)) return;
+            if (!LocalView.Is(__instance) || __instance.camRoot == null || __instance.armsRoot == null) return;
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
-            // Semi-implicit spring steps of at most 4 ms, so a slow frame moves the same as a fast
-            // one (big steps damp far too much: at 15 frames a second a landing sank half as far).
-            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.004f), 1, 25);
-            float h = dt / steps;
-            for (int i = 0; i < steps; i++)
-            {
-                _dipSpeed += (-Stiffness * _dip - Damping * _dipSpeed) * h;
-                _dip += _dipSpeed * h;
-            }
+            float h;
+            for (int i = LocalView.Steps(dt, out h); i > 0; i--) LocalView.Spring(ref _dip, ref _dipSpeed, Stiffness, Damping, h);
             _nod *= Mathf.Exp(-9f * dt);
             if (Mathf.Abs(_dip) < 0.0002f && Mathf.Abs(_dipSpeed) < 0.002f && _nod < 0.01f)
             {
@@ -109,7 +102,7 @@ namespace CW.Kex.Movement
             __instance.armsRoot.localPosition += down * 0.82f;
             if (_nod > 0.01f)
             {
-                Transform eye = Camera.main != null && Camera.main.transform.IsChildOf(__instance.camRoot) ? Camera.main.transform : __instance.camRoot;
+                Transform eye = LocalView.Eye(__instance);
                 __instance.armsRoot.RotateAround(eye.position, eye.right, _nod * 0.6f);
                 __instance.camRoot.RotateAround(eye.position, eye.right, _nod * 0.35f);
             }
@@ -173,13 +166,6 @@ namespace CW.Kex.Movement
                 keys[i].outTangent *= a;
             }
             return new AnimationCurve(keys) { preWrapMode = c.preWrapMode, postWrapMode = c.postWrapMode };
-        }
-
-        /// <summary>Forget the spring between lives and matches.</summary>
-        internal static void Reset()
-        {
-            _dip = _dipSpeed = _nod = 0f;
-            _wasAir = false;
         }
     }
 }

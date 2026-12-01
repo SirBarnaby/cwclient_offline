@@ -454,14 +454,12 @@ namespace CW.Bots
             for (int i = 0; i < o.Points.Count; i++)
             {
                 var pt = o.Points[i];
-                if (pt.IsBase) continue;
+                // Ours and quiet: nothing to do there.
+                if (pt.IsBase || (pt.Owner == Team && !pt.UnderAttack)) continue;
                 // A point nobody can walk to from here (up a tower, or out of a closed-off spawn room) is no goal.
                 if (dir.Grid != null && dir.Grid.Nearest(pt.Pos, 12f, true, _region) < 0) continue;
                 float d = Vector3.Distance(pt.Pos, Position);
-                float score;
-                if (pt.Owner != Team) score = d;
-                else if (pt.UnderAttack) score = d * 0.6f - 25f;
-                else continue;
+                float score = pt.Owner != Team ? d : d * 0.6f - 25f;
                 score += dir.HeadingTo(i, this) * 18f + Brain.Rng.Range(0f, 12f);
                 if (score < bestScore) { bestScore = score; best = i; }
             }
@@ -501,7 +499,7 @@ namespace CW.Bots
 
             Vector3 toGoal = _goalPos - Position;
             toGoal.y = 0f;
-            if (toGoal.magnitude <= _goalRadius && Mathf.Abs(_goalPos.y - Position.y) < 2.2f)
+            if (toGoal.magnitude <= _goalRadius && Mathf.Abs(_goalPos.y - Feet.y) < 2.2f)
             {
                 if (_arrivedAt < 0f) OnArrived(now);
                 State = _goalWhy;
@@ -547,7 +545,7 @@ namespace CW.Bots
             moveDir = flat / d;
 
             // A ledge on the route is jumped as it is reached, not after bumping into it.
-            if (d < 1.6f && wp.y - Position.y > 0.3f && now >= _linkJumpAt && PathIndex > 0
+            if (d < 1.6f && wp.y - Feet.y > 0.3f && now >= _linkJumpAt && PathIndex > 0
                 && dir.Query.LinkKind(Path[PathIndex - 1], Path[PathIndex]) == LinkFlag.Jump)
             {
                 _linkJump = true;
@@ -613,7 +611,7 @@ namespace CW.Bots
         {
             var dir = BotDirector.Instance;
             var grid = dir == null ? null : dir.Grid;
-            return grid != null && grid.Open(grid.Nearest(Position, 1.2f), metres);
+            return grid != null && grid.Open(grid.Nearest(Feet, 1.2f), metres);
         }
 
         /// <summary>Off the open ground: to a place with cover a few steps away to look around from, or straight on.</summary>
@@ -623,7 +621,7 @@ namespace CW.Bots
             var grid = dir.Grid;
             if (_goal == Goal.Roam || Brain.Skill.Positioning < 0.2f) { _goalUntil = Mathf.Min(_goalUntil, now + Brain.Rng.Range(0f, 0.3f)); return; }
             Candidates.Clear();
-            grid.Around(Position, 8f, Candidates);
+            grid.Around(Feet, 8f, Candidates);
             int best = -1;
             float bestScore = float.MaxValue;
             for (int i = 0; i < Candidates.Count; i++)
@@ -645,7 +643,7 @@ namespace CW.Bots
         {
             var dir = BotDirector.Instance;
             var grid = dir == null ? null : dir.Grid;
-            return grid != null && grid.Funnel(grid.Nearest(Position, 1.2f));
+            return grid != null && grid.Funnel(grid.Nearest(Feet, 1.2f));
         }
 
         /// <summary>What to do once there: plant, defuse, hold a capture zone, crouch in a camp spot, teabag.</summary>
@@ -799,7 +797,7 @@ namespace CW.Bots
         {
             if (Time.time < _repathAt) return false;
 
-            int start = grid.Nearest(Position);
+            int start = grid.Nearest(Feet);
             if (start < 0) { State = "off mesh"; _repathAt = Time.time + 0.35f; return false; }
             int region = grid.RegionOf(start);
             if (region >= 0 && region != _region)
@@ -812,32 +810,23 @@ namespace CW.Bots
             if (Destination < 0) return false;
 
             // A long route being worked out over the last few frames.
-            int waited = dir.Long != null ? dir.Long.Take(this, Destination, Path) : LongRoutes.NotAsked;
+            int waited = dir.Long.Take(this, Destination, Path);
             if (waited == NavQuery.Searching) { _routePending = true; return false; }
             _routePending = false;
-            if (waited == NavQuery.NoWay)
-            {
-                _repathAt = Time.time + 0.35f;
-                RouteFailed();
-                return false;
-            }
+            // A long search that found no way looked everywhere: no point asking again.
+            if (waited == NavQuery.NoWay) { RouteFailed(true); return false; }
 
             if (waited != NavQuery.Found)
             {
                 RouteTaste(dir);
                 bool found = dir.Query.FindPath(start, Destination, Path);
                 // Too far to search in one go: worked out over the next frames, taste and all.
-                bool tooLong = !found && dir.Query.RanOut && dir.Long != null;
+                bool tooLong = !found && dir.Query.RanOut;
                 if (tooLong) dir.Long.Ask(this, start, Destination, dir.Query);
                 dir.Query.ClearTaste();
                 if (tooLong) { _routePending = true; return false; }
-                if (!found)
-                {
-                    _repathAt = Time.time + 0.35f;
-                    RouteFailed();
-                    return false;
-                }
-                if (dir.Long != null) dir.Long.Forget(this);
+                if (!found) { RouteFailed(false); return false; }
+                dir.Long.Forget(this);
             }
 
             _repathFails = 0;
@@ -851,7 +840,7 @@ namespace CW.Bots
             {
                 Vector3 wp = grid.Pos[Path[PathIndex]];
                 Vector3 d = new Vector3(wp.x - Position.x, 0f, wp.z - Position.z);
-                if (d.sqrMagnitude > 0.55f * 0.55f && Mathf.Abs(wp.y - Position.y) < 2.5f) break;
+                if (d.sqrMagnitude > 0.55f * 0.55f && Mathf.Abs(wp.y - Feet.y) < 2.5f) break;
                 PathIndex++;
             }
 
@@ -861,17 +850,21 @@ namespace CW.Bots
                 _pullAt = Time.time + 0.25f;
                 // Good players cut the corner early; new ones follow the wall round.
                 int reach = Mathf.RoundToInt(Mathf.Lerp(3f, 8f, Brain.Skill.PathSmoothing));
-                int pulled = dir.Query.StringPull(Path, PathIndex, Position, dir.Radius, dir.Height, dir.Mask, reach);
+                int pulled = dir.Query.StringPull(Path, PathIndex, Feet, dir.Radius, dir.Height, dir.Mask, reach);
                 if (pulled > PathIndex) PathIndex = pulled;
                 _pulledAtIndex = PathIndex;
             }
         }
 
-        /// <summary>Three failed routes in a row: this goal is unreachable, so drop it and choose again.</summary>
-        private void RouteFailed()
+        /// <summary>
+        /// Three failed routes in a row, or one search that looked everywhere (<paramref name="certain"/>):
+        /// this goal is unreachable, so drop it and choose again.
+        /// </summary>
+        private void RouteFailed(bool certain)
         {
+            _repathAt = Time.time + 0.35f;
             ClearPath();
-            if (++_repathFails < 3) return;
+            if (!certain && ++_repathFails < 3) return;
             // A camping spot nobody can get to is no use to anyone for a while.
             if (_goal == Goal.Camp && _campSpot != null) { _campSpot.BurnedUntil = Time.time + 180f; _lastCamp = _campSpot; }
             Destination = -1;

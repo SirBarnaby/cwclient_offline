@@ -30,6 +30,61 @@ namespace CW.Bots.Core
         /// Returns how many regions there are; 0 means the graph has none and nothing should change.
         /// <paramref name="spawns"/>: the places people come into the map at (null when not known).
         /// </summary>
+        /// <summary>
+        /// Gives every level walking link (flag 0, less than 0.3 m of climb) its way back, and returns
+        /// how many were added; the arrays are replaced only then. Where two of the bake's seed
+        /// lattices meet, a place can see its neighbour on the other lattice and not the other way
+        /// round: on lighthouse 2,159 level links went one way, and a stretch of about 800 places on the
+        /// bear side had ways in and none out, so it counted as a room nobody could leave. Walking on
+        /// the level goes both ways. Each place keeps its own links and gets its new ones after them.
+        /// </summary>
+        public static int MendOneWay(int count, float[] y, ref int[] linkStart, ref int[] linkTo, ref byte[] linkFlags)
+        {
+            if (linkStart == null || linkTo == null || count == 0) return 0;
+            int[] start = linkStart, to = linkTo;
+            byte[] flags = linkFlags;
+            var added = new int[count];
+            int extra = 0;
+            for (int a = 0; a < count; a++)
+                for (int k = start[a]; k < start[a + 1]; k++)
+                    if (OneWay(a, k, y, start, to, flags)) { added[to[k]]++; extra++; }
+            if (extra == 0) return 0;
+
+            var newStart = new int[count + 1];
+            var newTo = new int[to.Length + extra];
+            var newFlags = new byte[newTo.Length];
+            var next = new int[count];
+            int w = 0;
+            for (int a = 0; a < count; a++)
+            {
+                newStart[a] = w;
+                for (int k = start[a]; k < start[a + 1]; k++, w++)
+                {
+                    newTo[w] = to[k];
+                    newFlags[w] = flags[k];
+                }
+                next[a] = w;
+                w += added[a];
+            }
+            newStart[count] = w;
+            for (int a = 0; a < count; a++)
+                for (int k = start[a]; k < start[a + 1]; k++)
+                    if (OneWay(a, k, y, start, to, flags)) newTo[next[to[k]]++] = a;
+            linkStart = newStart;
+            linkTo = newTo;
+            linkFlags = newFlags;
+            return extra;
+        }
+
+        /// <summary>Is link <paramref name="k"/> of place <paramref name="a"/> a level walk with no link back?</summary>
+        private static bool OneWay(int a, int k, float[] y, int[] start, int[] to, byte[] flags)
+        {
+            int b = to[k];
+            if (flags[k] != 0 || Math.Abs(y[b] - y[a]) >= 0.3f) return false;
+            for (int j = start[b]; j < start[b + 1]; j++) if (to[j] == a) return false;
+            return true;
+        }
+
         public static int Sort(int count, int[] linkStart, int[] linkTo, out bool[] keep, out int[] region, int minRegion = MinRegion, int[] spawns = null)
         {
             keep = null;

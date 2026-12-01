@@ -167,7 +167,7 @@ namespace CW.Bots
             }
 
             PruneAgents();
-            if (Long != null) Long.Step(Query != null ? Query.Learned : null);
+            if (Long != null) Long.Step(Query.Learned, Time.deltaTime);
             BindBodies(game, slowTick);
             TrackMatch(game, now);
             if (slowTick) { _nextObjectives = now + 0.5f; RefreshObjectives(game); RefreshMode(game); SaveLearned(false); }
@@ -234,8 +234,9 @@ namespace CW.Bots
         {
             var spawns = NavBaker.SpawnGrounds(Mask);
             int gone = grid.Tidy(spawns);
-            if (gone > 0 || grid.Regions > 1)
-                Plugin.Log.LogInfo("nav for " + grid.Map + ": " + gone + " places nobody can get to from a spawn point (or walk out of) taken off the map, "
+            if (gone > 0 || grid.Regions > 1 || grid.Mended > 0)
+                Plugin.Log.LogInfo("nav for " + grid.Map + ": " + grid.Mended + " one-way level links given their way back, "
+                                   + gone + " places nobody can get to from a spawn point (or walk out of) taken off the map, "
                                    + grid.Count + " left in " + grid.Regions + " region(s), " + spawns.Count + " spawn point(s)");
             if (grid.Regions > 1 && spawns.Count > 0)
             {

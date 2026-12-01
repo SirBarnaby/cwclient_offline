@@ -57,10 +57,13 @@ namespace CW.Kex.Fx.Weather
             get { return _world == null ? "no wet world" : _world.Edges + " edges pouring, " + _world.Puddles + " puddles"; }
         }
 
+        /// <summary>Is there a wet world for feet to splash in (asked before working out where the feet are)?</summary>
+        internal static bool Splashy { get { return _world != null && FxHost.View != null; } }
+
         /// <summary>A foot came down (anyone's): it splashes on open wet ground, more in a puddle.</summary>
         internal static void Step(Vector3 feet)
         {
-            if (_world == null || FxHost.View == null) return;
+            if (!Splashy) return;
             if ((feet - FxHost.View.transform.position).sqrMagnitude > 30f * 30f) return;
             _world.Step(feet, FxHost.View.transform.position, Mathf.Max(Amount, _wetness));
         }

@@ -865,7 +865,6 @@ namespace CW.Kex.SelfTest
             UnityEngine.Object.Destroy(view);
         }
 
-        /// <summary>Respawns the player if they died, so the next picture is of the match and not of the respawn screen.</summary>
         /// <summary>Tips the local player's view down by <paramref name="degrees"/> (negative: up), as the mouse would.</summary>
         private static IEnumerator LookDown(float degrees)
         {
@@ -933,6 +932,7 @@ namespace CW.Kex.SelfTest
             BotsLink.Console("botstart");
         }
 
+        /// <summary>Respawns the player if they died, so the next picture is of the match and not of the respawn screen.</summary>
         private static IEnumerator Alive()
         {
             float until = Time.realtimeSinceStartup + 20f;
@@ -1184,11 +1184,25 @@ namespace CW.Kex.SelfTest
             Line("title screen: START pressed");
         }
 
-        private static bool HasDeathmatch(Map map)
+        /// <summary>Open-air maps first, so the weather has a sky to fall from.</summary>
+        private static readonly string[] Outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange", "interchange_dm" };
+
+        private static bool HasMode(Map map, int mode)
         {
             foreach (var m in map.Modes)
-                if (m == GameMode.Deathmatch) return true;
+                if ((int)m == mode) return true;
             return false;
+        }
+
+        private static bool HasDeathmatch(Map map) => HasMode(map, (int)GameMode.Deathmatch);
+
+        /// <summary>-kexmap=&lt;name&gt; on the command line, letters and digits only ("oldsawmill2"); null without it.</summary>
+        private static string AskedMap()
+        {
+            string asked = null;
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a.StartsWith("-kexmap=", StringComparison.OrdinalIgnoreCase)) asked = Plain(a.Substring(8));
+            return asked;
         }
 
         private static string Plain(string name)
@@ -1212,23 +1226,17 @@ namespace CW.Kex.SelfTest
         /// <summary>The -kexmap map if it has <paramref name="mode"/>, else the first open-air map that has it, else any.</summary>
         private static int MapWithMode(Map[] maps, int mode)
         {
-            string asked = null;
-            foreach (string a in Environment.GetCommandLineArgs())
-                if (a.StartsWith("-kexmap=", StringComparison.OrdinalIgnoreCase)) asked = Plain(a.Substring(8));
-            string[] outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange" };
+            string asked = AskedMap();
             int best = -1, bestRank = int.MaxValue;
             for (int i = 0; i < maps.Length; i++)
             {
-                if (!OfflineMaps.Playable(maps[i].Name)) continue;
-                bool has = false;
-                foreach (var m in maps[i].Modes) has |= (int)m == mode;
-                if (!has) continue;
+                if (!OfflineMaps.Playable(maps[i].Name) || !HasMode(maps[i], mode)) continue;
                 int rank;
                 if (asked != null && Plain(maps[i].Name) == asked) rank = -1;
                 else
                 {
-                    rank = Array.IndexOf(outdoors, maps[i].Name);
-                    if (rank < 0) rank = outdoors.Length;
+                    rank = Array.IndexOf(Outdoors, maps[i].Name);
+                    if (rank < 0) rank = Outdoors.Length;
                 }
                 if (rank < bestRank) { bestRank = rank; best = i; }
             }
@@ -1254,11 +1262,10 @@ namespace CW.Kex.SelfTest
                 }
                 Line("no map that loads offline has mode " + mode + "; taking the usual gun game");
             }
-            // -kexmap=<name> on the command line asks for one map (letters and digits only: "oldsawmill2").
-            foreach (string a in Environment.GetCommandLineArgs())
+            // -kexmap=<name> on the command line asks for one map.
+            string asked = AskedMap();
+            if (asked != null)
             {
-                if (!a.StartsWith("-kexmap=", StringComparison.OrdinalIgnoreCase)) continue;
-                string asked = Plain(a.Substring(8));
                 for (int i = 0; i < maps.Length; i++)
                     if (Plain(maps[i].Name) == asked && OfflineMaps.Playable(maps[i].Name) && HasDeathmatch(maps[i])) return i;
                 // A map without deathmatch cannot host a gun game. It is played in its own first mode,
@@ -1276,9 +1283,7 @@ namespace CW.Kex.SelfTest
                 }
                 Line("map \"" + asked + "\" asked for on the command line is not one that loads offline; taking the usual one");
             }
-            // An open-air map first, so the weather has a sky to fall from.
-            string[] outdoors = { "lake", "lighthouse", "old_sawmill2", "old_sawmill", "bridge", "evac", "evac2", "carpound", "site", "interchange_dm" };
-            foreach (string want in outdoors)
+            foreach (string want in Outdoors)
                 for (int i = 0; i < maps.Length; i++)
                     if (maps[i].Name == want && OfflineMaps.Playable(want) && HasDeathmatch(maps[i])) return i;
             for (int i = 0; i < maps.Length; i++)

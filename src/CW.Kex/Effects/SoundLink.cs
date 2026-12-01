@@ -94,7 +94,7 @@ namespace CW.Kex.Effects
             SoundKind kind = _spawned == null ? SoundKind.Unknown : Held(poolItem, clip, minDistance, maxDistance);
             End(kind);
             // A footstep in the rain splashes where the foot came down.
-            if (kind == SoundKind.Movement && poolItem != null)
+            if (kind == SoundKind.Movement && poolItem != null && Fx.Weather.WeatherDirector.Splashy)
             {
                 try { Fx.Weather.WeatherDirector.Step(Feet(poolItem.transform)); }
                 catch (Exception) { }

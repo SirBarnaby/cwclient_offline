@@ -13,16 +13,22 @@ namespace CW.Bots.Nav
     /// </summary>
     internal sealed class LongRoutes
     {
-        /// <summary>Places searched a frame, about what one quick search may cost.</summary>
+        /// <summary>Places searched a frame at 60 frames a second, about what one quick search may cost.</summary>
         private const int PerFrame = 3500;
+        /// <summary>
+        /// Places searched a second, whatever the frame rate: at 15 frames a second (a slow GPU) a slice
+        /// a frame took four times as long, and a team sent to far points stood half the time waiting.
+        /// </summary>
+        private const float PerSecond = PerFrame * 60f;
+
+        internal const int NotAsked = -2;
 
         private readonly NavQuery _query;
         private readonly Queue<Request> _waiting = new Queue<Request>();
-        /// <summary>The goal each waiting bot wants a route to now (an older ask for another goal is dropped).</summary>
-        private readonly Dictionary<BotAgent, int> _wanted = new Dictionary<BotAgent, int>();
-        private readonly Dictionary<BotAgent, Result> _done = new Dictionary<BotAgent, Result>();
+        /// <summary>Each bot's latest ask, being worked out or done (an older ask for another goal is dropped).</summary>
+        private readonly Dictionary<BotAgent, Request> _asks = new Dictionary<BotAgent, Request>();
+        /// <summary>The ask being worked out now, or null.</summary>
         private Request _now;
-        private bool _busy;
         private readonly List<int> _path = new List<int>();
 
         private sealed class Request
@@ -32,17 +38,14 @@ namespace CW.Bots.Nav
             public float Variety, Exposure, RimLove;
             public bool HasThreat;
             public UnityEngine.Vector3 ThreatAt;
-        }
-
-        private sealed class Result
-        {
-            public int Goal;
-            public bool Found;
+            /// <summary><see cref="NavQuery.Searching"/> until worked out, then <see cref="NavQuery.Found"/> or <see cref="NavQuery.NoWay"/>.</summary>
+            public int State = NavQuery.Searching;
             public readonly List<int> Path = new List<int>();
         }
 
-        /// <summary>Routes worked out here since the map loaded, and the most places one took (for botreport).</summary>
+        /// <summary>Routes worked out here since the map loaded, searches that found no way, and the most places one took (for botreport).</summary>
         internal int Worked { get; private set; }
+        internal int Failed { get; private set; }
         internal int Longest { get; private set; }
 
         internal LongRoutes(NavGrid grid)
@@ -56,16 +59,16 @@ namespace CW.Bots.Nav
         /// </summary>
         internal void Ask(BotAgent who, int start, int goal, NavQuery taste)
         {
-            int wanted;
-            if (_wanted.TryGetValue(who, out wanted) && wanted == goal) return;
-            _wanted[who] = goal;
-            _done.Remove(who);
-            _waiting.Enqueue(new Request
+            Request asked;
+            if (_asks.TryGetValue(who, out asked) && asked.Goal == goal) return;
+            var ask = new Request
             {
                 Who = who, Start = start, Goal = goal, Salt = taste.Salt,
                 Variety = taste.Variety, Exposure = taste.Exposure, RimLove = taste.RimLove,
                 HasThreat = taste.HasThreat, ThreatAt = taste.ThreatAt
-            });
+            };
+            _asks[who] = ask;
+            _waiting.Enqueue(ask);
         }
 
         /// <summary>
@@ -75,87 +78,66 @@ namespace CW.Bots.Nav
         /// </summary>
         internal int Take(BotAgent who, int goal, List<int> path)
         {
-            Result r;
-            if (_done.TryGetValue(who, out r))
+            Request ask;
+            if (!_asks.TryGetValue(who, out ask) || ask.Goal != goal) return NotAsked;
+            if (ask.State == NavQuery.Searching) return NavQuery.Searching;
+            _asks.Remove(who);
+            if (ask.State == NavQuery.Found)
             {
-                _done.Remove(who);
-                if (r.Goal == goal)
-                {
-                    if (!r.Found) return NavQuery.NoWay;
-                    path.Clear();
-                    path.AddRange(r.Path);
-                    return NavQuery.Found;
-                }
+                path.Clear();
+                path.AddRange(ask.Path);
             }
-            int wanted;
-            return _wanted.TryGetValue(who, out wanted) && wanted == goal ? NavQuery.Searching : NotAsked;
+            return ask.State;
         }
-
-        internal const int NotAsked = -2;
 
         /// <summary>Forgets what this bot asked for (it died, left, or wants somewhere else).</summary>
         internal void Forget(BotAgent who)
         {
-            _wanted.Remove(who);
-            _done.Remove(who);
+            _asks.Remove(who);
+        }
+
+        /// <summary>Is <paramref name="ask"/> still what its bot wants?</summary>
+        private bool Wanted(Request ask)
+        {
+            Request now;
+            return _asks.TryGetValue(ask.Who, out now) && ReferenceEquals(now, ask);
         }
 
         /// <summary>Once a frame: carries the search at the head of the line on.</summary>
-        internal void Step(EdgeMemory learned)
+        internal void Step(EdgeMemory learned, float dt)
         {
-            if (!_busy)
+            while (_now == null && _waiting.Count > 0)
             {
-                while (_waiting.Count > 0)
-                {
-                    Request next = _waiting.Dequeue();
-                    int wanted;
-                    if (!_wanted.TryGetValue(next.Who, out wanted) || wanted != next.Goal) continue;
-                    _query.Salt = next.Salt;
-                    _query.Variety = next.Variety;
-                    _query.Exposure = next.Exposure;
-                    _query.RimLove = next.RimLove;
-                    _query.HasThreat = next.HasThreat;
-                    _query.ThreatAt = next.ThreatAt;
-                    _query.Learned = learned;
-                    if (!_query.Begin(next.Start, next.Goal)) { Finish(next, false); continue; }
-                    _now = next;
-                    _busy = true;
-                    break;
-                }
-                if (!_busy) return;
+                Request next = _waiting.Dequeue();
+                if (!Wanted(next)) continue;
+                _query.Salt = next.Salt;
+                _query.Variety = next.Variety;
+                _query.Exposure = next.Exposure;
+                _query.RimLove = next.RimLove;
+                _query.HasThreat = next.HasThreat;
+                _query.ThreatAt = next.ThreatAt;
+                _query.Learned = learned;
+                if (_query.Begin(next.Start, next.Goal)) _now = next;
+                else next.State = NavQuery.NoWay;
             }
+            if (_now == null) return;
 
-            int r = _query.Step(PerFrame, _path);
+            int budget = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.RoundToInt(PerSecond * dt), PerFrame, PerFrame * 4);
+            int r = _query.Step(budget, _path);
             if (r == NavQuery.Searching)
             {
-                // Still wanted? A bot that changed its mind meanwhile frees the line.
-                int wanted;
-                if (!_wanted.TryGetValue(_now.Who, out wanted) || wanted != _now.Goal) { _busy = false; _query.ClearTaste(); }
-                return;
+                // A bot that changed its mind meanwhile frees the line.
+                if (Wanted(_now)) return;
             }
-            _busy = false;
-            Longest = System.Math.Max(Longest, _query.LastExpanded);
-            _query.ClearTaste();
-            var result = new Result { Goal = _now.Goal, Found = r == NavQuery.Found };
-            if (result.Found)
+            else
             {
-                Worked++;
-                result.Path.AddRange(_path);
+                Longest = System.Math.Max(Longest, _query.LastExpanded);
+                _now.State = r;
+                if (r == NavQuery.Found) { Worked++; _now.Path.AddRange(_path); }
+                else Failed++;
             }
-            Deliver(_now, result);
-        }
-
-        private void Finish(Request ask, bool found)
-        {
-            Deliver(ask, new Result { Goal = ask.Goal, Found = found });
-        }
-
-        private void Deliver(Request ask, Result result)
-        {
-            int wanted;
-            if (!_wanted.TryGetValue(ask.Who, out wanted) || wanted != ask.Goal) return;
-            _wanted.Remove(ask.Who);
-            _done[ask.Who] = result;
+            _query.ClearTaste();
+            _now = null;
         }
     }
 }

@@ -24,6 +24,7 @@ namespace CW.Bots.Tests
             public float[] X, Y, Z;
             public byte[] High, Low;
             public int[] Start, To;
+            public byte[] Flags;
             public int Count { get { return X.Length; } }
         }
 
@@ -50,7 +51,8 @@ namespace CW.Bots.Tests
                     m.Start = new int[n + 1];
                     for (int i = 0; i <= n; i++) m.Start[i] = r.ReadInt32();
                     m.To = new int[links];
-                    for (int i = 0; i < links; i++) { m.To[i] = r.ReadInt32(); r.ReadByte(); }
+                    m.Flags = new byte[links];
+                    for (int i = 0; i < links; i++) { m.To[i] = r.ReadInt32(); m.Flags[i] = r.ReadByte(); }
                     maps.Add(m);
                 }
             }
@@ -72,10 +74,51 @@ namespace CW.Bots.Tests
         }
 
         [Fact]
+        public void One_way_level_links_get_their_way_back()
+        {
+            foreach (var m in Maps())
+            {
+                bool[] keep;
+                int[] before, after;
+                int regionsBefore = NavPrune.Sort(m.Count, m.Start, m.To, out keep, out before);
+                bool[] leadsBefore = regionsBefore > 1 ? NavPrune.Leads(m.Count, m.Start, m.To, before, regionsBefore) : null;
+                int[] start = m.Start, to = m.To;
+                byte[] flags = m.Flags;
+                int mended = NavPrune.MendOneWay(m.Count, m.Y, ref start, ref to, ref flags);
+                Assert.Equal(m.To.Length + mended, to.Length);
+                // Mending twice adds nothing: every level walk now has its way back.
+                Assert.Equal(0, NavPrune.MendOneWay(m.Count, m.Y, ref start, ref to, ref flags));
+                int regionsAfter = NavPrune.Sort(m.Count, start, to, out keep, out after);
+                bool[] leadsAfter = regionsAfter > 1 ? NavPrune.Leads(m.Count, start, to, after, regionsAfter) : null;
+                _out.WriteLine("{0,-15} {1,5} one-way level links mended; regions {2} -> {3}; places that cannot reach the main region {4} -> {5}",
+                    m.Name, mended, regionsBefore, regionsAfter, Stranded(m.Count, before, leadsBefore, regionsBefore), Stranded(m.Count, after, leadsAfter, regionsAfter));
+                if (m.Name == "lighthouse")
+                {
+                    // The stretch on the bear side (x 226-264, z 212-246) had ways in and none out.
+                    int n = Nearest(m, 248f, 28f, 222f);
+                    Assert.True(n >= 0);
+                    Assert.True(after[n] == 0 || (leadsAfter != null && after[n] > 0 && leadsAfter[after[n] * regionsAfter]),
+                        "lighthouse: the bear-side stretch still cannot reach the main region");
+                }
+            }
+        }
+
+        /// <summary>Places in a region with no way to region 0, the biggest.</summary>
+        private static int Stranded(int count, int[] region, bool[] leads, int regions)
+        {
+            int n = 0;
+            for (int i = 0; i < count; i++)
+                if (region[i] > 0 && (leads == null || !leads[region[i] * regions])) n++;
+            return n;
+        }
+
+        [Fact]
         public void On_day7_the_ground_outside_the_fence_goes()
         {
             Map m = Maps().Find(delegate(Map x) { return x.Name == "day7"; });
             if (m == null) return;
+            // As the game does on load: level walks get their way back first.
+            NavPrune.MendOneWay(m.Count, m.Y, ref m.Start, ref m.To, ref m.Flags);
             // The map's spawn points as the game logged them (x, y, z). One stands on a deck 7 m up,
             // from where the bake has a drop over the fence.
             float[] at =

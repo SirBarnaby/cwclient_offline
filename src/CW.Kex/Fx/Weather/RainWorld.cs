@@ -24,7 +24,7 @@ namespace CW.Kex.Fx.Weather
         {
             internal Vector3 From, To;
             internal float Low, Flow, Owed;
-            internal float UpperTop, LowerTop;
+            internal float UpperTop;
         }
 
         private struct Drip
@@ -66,14 +66,43 @@ namespace CW.Kex.Fx.Weather
         private readonly Wisp[] _wisps = new Wisp[MaxWisps];
         private int _nextDrip, _nextRipple;
 
-        private readonly Vector3[] _dripVertices = new Vector3[MaxDrips * 4], _puddleVertices = new Vector3[MaxPuddles * 4],
-            _rippleVertices = new Vector3[MaxRipples * 4], _wispVertices = new Vector3[MaxWisps * 4];
-        private readonly Color32[] _dripColors = new Color32[MaxDrips * 4], _puddleColors = new Color32[MaxPuddles * 4],
-            _rippleColors = new Color32[MaxRipples * 4], _wispColors = new Color32[MaxWisps * 4];
-        private readonly Mesh _dripMesh = QuadMesh.Make(MaxDrips), _puddleMesh = QuadMesh.Make(MaxPuddles),
-            _rippleMesh = QuadMesh.Make(MaxRipples), _wispMesh = QuadMesh.Make(MaxWisps);
-        private readonly Material _dripMaterial = FxMaterials.WorldBlend(Procedural.Streak), _puddleMaterial = FxMaterials.WorldBlend(Procedural.Puddle),
-            _rippleMaterial = FxMaterials.WorldBlend(Procedural.Ripple), _wispMaterial = FxMaterials.WorldBlend(Procedural.Haze);
+        private readonly Layer _drip = new Layer(MaxDrips, Procedural.Streak), _puddle = new Layer(MaxPuddles, Procedural.Puddle),
+            _ripple = new Layer(MaxRipples, Procedural.Ripple), _wisp = new Layer(MaxWisps, Procedural.Haze);
+
+        /// <summary>One kind of quad drawn in the world (falling drips, puddles, rings, mist): its corners, colours, mesh and material.</summary>
+        private sealed class Layer
+        {
+            internal readonly Vector3[] Vertices;
+            internal readonly Color32[] Colors;
+            private readonly Mesh _mesh;
+            private readonly Material _material;
+            private bool _shown;
+
+            internal Layer(int quads, Texture texture)
+            {
+                Vertices = new Vector3[quads * 4];
+                Colors = new Color32[quads * 4];
+                _mesh = QuadMesh.Make(quads);
+                _material = FxMaterials.WorldBlend(texture);
+            }
+
+            /// <summary>Draws this frame's quads; with <paramref name="any"/> false, once more to clear the last ones away, then nothing.</summary>
+            internal void Flush(Camera cam, Vector3 eye, bool any)
+            {
+                if (any || _shown)
+                {
+                    QuadMesh.Upload(_mesh, Vertices, Colors, new Bounds(eye, new Vector3(120f, 120f, 120f)));
+                    Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, cam);
+                }
+                _shown = any;
+            }
+
+            internal void Destroy()
+            {
+                Object.Destroy(_mesh);
+                Object.Destroy(_material);
+            }
+        }
 
         private int _scanCursor;
         private float _nextForget;
@@ -177,21 +206,21 @@ namespace CW.Kex.Fx.Weather
                 float mid = (inside + outside) * 0.5f;
                 RaycastHit hit;
                 Vector3 probe = from + dir * mid;
-                bool high = Physics.Raycast(probe + Vector3.up * 0.6f, Vector3.down, out hit, 1.2f, FxHost.SolidMask) && hit.point.y > top - 0.35f;
+                bool high = FxHost.MapRay(probe + Vector3.up * 0.6f, Vector3.down, 1.2f, out hit) && hit.point.y > top - 0.35f;
                 if (high) inside = mid; else outside = mid;
             }
             Vector3 lip = from + dir * (inside + 0.04f);
             Vector3 along = new Vector3(-dir.z, 0f, dir.x) * (Cell * 0.5f);
             // Is the ground under the lip really open (not a wall face we are inside of)?
             RaycastHit under;
-            float low = Physics.Raycast(lip + dir * 0.06f + Vector3.down * 0.1f, Vector3.down, out under, bestDrop + 1f, FxHost.SolidMask) ? under.point.y : lowTop;
+            float low = FxHost.MapRay(lip + dir * 0.06f + Vector3.down * 0.1f, Vector3.down, bestDrop + 1f, out under) ? under.point.y : lowTop;
             if (top - low < 0.5f) return null;
             // Mostly a steady dribble; here and there a corner or a dent carries a real stream.
             float hash = Hash(cx, cz);
             return new Edge
             {
                 From = lip - along, To = lip + along,
-                Low = low, UpperTop = top, LowerTop = lowTop,
+                Low = low, UpperTop = top,
                 Flow = hash < 0.12f ? Mathf.Lerp(3f, 5f, hash / 0.12f) : Mathf.Lerp(0.5f, 1.4f, hash)
             };
         }
@@ -215,13 +244,13 @@ namespace CW.Kex.Fx.Weather
 
             Vector3 centre = new Vector3((cx + 0.5f) * Cell + (Hash(cx, cz * 7) - 0.5f) * 0.4f, top, (cz + 0.5f) * Cell + (Hash(cx * 13, cz) - 0.5f) * 0.4f);
             RaycastHit hit;
-            if (!Physics.Raycast(centre + Vector3.up * 0.5f, Vector3.down, out hit, 1f, FxHost.SolidMask) || hit.normal.y < 0.97f) return null;
+            if (!FxHost.MapRay(centre + Vector3.up * 0.5f, Vector3.down, 1f, out hit) || hit.normal.y < 0.97f) return null;
             float y = hit.point.y;
             // The four sides must be flat at the same height, or the pool would hang off an edge.
             for (int d = 0; d < 4; d++)
             {
                 Vector3 p = centre + new Vector3(StepX[d], 0f, StepZ[d]) * 0.55f;
-                if (!Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out hit, 1f, FxHost.SolidMask) || Mathf.Abs(hit.point.y - y) > 0.035f || hit.normal.y < 0.97f) return null;
+                if (!FxHost.MapRay(p + Vector3.up * 0.5f, Vector3.down, 1f, out hit) || Mathf.Abs(hit.point.y - y) > 0.035f || hit.normal.y < 0.97f) return null;
             }
             return new Puddle
             {
@@ -270,10 +299,10 @@ namespace CW.Kex.Fx.Weather
             Vector3 forward = cam.transform.forward;
             // Edges start to drip once the tops are wet, and keep dripping a while after the rain stops.
             float flow = Mathf.Clamp01(wet * 1.6f - 0.2f) * Mathf.Lerp(0.35f, 1f, rain);
-            _edgeKeys.Clear();
-            _edgeKeys.AddRange(_edges.Keys);
             if (flow > 0.01f)
             {
+                _edgeKeys.Clear();
+                _edgeKeys.AddRange(_edges.Keys);
                 for (int i = 0; i < _edgeKeys.Count; i++)
                 {
                     Edge? maybe = _edges[_edgeKeys[i]];
@@ -301,7 +330,7 @@ namespace CW.Kex.Fx.Weather
             for (int i = 0; i < MaxDrips; i++)
             {
                 Drip d = _drips[i];
-                if (!d.Live) { QuadMesh.Hide(_dripVertices, i, hidden); continue; }
+                if (!d.Live) { QuadMesh.Hide(_drip.Vertices, i, hidden); continue; }
                 d.Fall += Gravity * dt;
                 d.At.y -= d.Fall * dt;
                 if (d.At.y <= d.Floor)
@@ -311,7 +340,7 @@ namespace CW.Kex.Fx.Weather
                     var at = new Vector3(d.At.x, d.Floor, d.At.z);
                     if ((at - eye).sqrMagnitude < 18f * 18f && Random.value < 0.6f) _splash(at);
                     Plip(at, eye);
-                    QuadMesh.Hide(_dripVertices, i, hidden);
+                    QuadMesh.Hide(_drip.Vertices, i, hidden);
                     continue;
                 }
                 _drips[i] = d;
@@ -322,26 +351,19 @@ namespace CW.Kex.Fx.Weather
                 float length = Mathf.Clamp(d.Fall * 0.035f, 0.02f, 0.5f);
                 Vector3 side = Vector3.Cross(Vector3.up, toEye);
                 float sl = side.magnitude;
-                if (sl < 0.0001f) { QuadMesh.Hide(_dripVertices, i, hidden); continue; }
+                if (sl < 0.0001f) { QuadMesh.Hide(_drip.Vertices, i, hidden); continue; }
                 side *= (0.0045f + dist * 0.0009f) / sl;
                 int v = i * 4;
                 Vector3 head = d.At, tail = d.At + Vector3.up * length;
-                _dripVertices[v] = tail - side;
-                _dripVertices[v + 1] = tail + side;
-                _dripVertices[v + 2] = head + side;
-                _dripVertices[v + 3] = head - side;
+                _drip.Vertices[v] = tail - side;
+                _drip.Vertices[v + 1] = tail + side;
+                _drip.Vertices[v + 2] = head + side;
+                _drip.Vertices[v + 3] = head - side;
                 byte a = (byte)(Mathf.Clamp01((dist - 0.3f) / 1f) * Mathf.Clamp01((24f - dist) / 6f) * 150f);
-                _dripColors[v] = _dripColors[v + 1] = _dripColors[v + 2] = _dripColors[v + 3] = new Color32(grey, grey, (byte)Mathf.Min(255, grey + 12), a);
+                _drip.Colors[v] = _drip.Colors[v + 1] = _drip.Colors[v + 2] = _drip.Colors[v + 3] = new Color32(grey, grey, (byte)Mathf.Min(255, grey + 12), a);
             }
-            if (any || _dripsShown)
-            {
-                Upload(_dripMesh, _dripVertices, _dripColors, eye);
-                Graphics.DrawMesh(_dripMesh, Matrix4x4.identity, _dripMaterial, 0, cam);
-            }
-            _dripsShown = any;
+            _drip.Flush(cam, eye, any);
         }
-
-        private bool _dripsShown;
 
         private void Release(Vector3 at, float floor)
         {
@@ -397,11 +419,11 @@ namespace CW.Kex.Fx.Weather
             float skyLight = Mathf.Clamp01(sky.grayscale * 1.3f + 0.2f + flash * 0.6f);
             int q = 0;
             _puddleKeys.Clear();
-            _puddleKeys.AddRange(_puddles.Keys);
+            if (fill > 0.01f) _puddleKeys.AddRange(_puddles.Keys);
             for (int k = 0; k < _puddleKeys.Count && q < MaxPuddles; k++)
             {
                 Puddle? maybe = _puddles[_puddleKeys[k]];
-                if (!maybe.HasValue || fill <= 0.01f) continue;
+                if (!maybe.HasValue) continue;
                 Puddle p = maybe.Value;
                 Vector3 to = p.At - eye;
                 float dist = to.magnitude;
@@ -414,7 +436,7 @@ namespace CW.Kex.Fx.Weather
                 float mirror = grazing * grazing * grazing;
                 float r = Mathf.Lerp(0.09f, sky.r * skyLight, mirror), g = Mathf.Lerp(0.1f, sky.g * skyLight, mirror), b = Mathf.Lerp(0.13f, sky.b * skyLight, mirror);
                 byte a = (byte)(Mathf.Lerp(150f, 205f, mirror) * fill * Mathf.Clamp01((Reach * Cell + 2f - dist) / 4f));
-                QuadMesh.Set(_puddleVertices, _puddleColors, q, p.At, right, across, size, size * 0.8f, new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * b), a));
+                QuadMesh.Set(_puddle.Vertices, _puddle.Colors, q, p.At, right, across, size, size * 0.8f, new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * b), a));
                 q++;
 
                 // Rings where drops hit the water: what makes a puddle read as water.
@@ -430,37 +452,25 @@ namespace CW.Kex.Fx.Weather
                     _puddles[_puddleKeys[k]] = p;
                 }
             }
-            for (int i = q; i < MaxPuddles; i++) QuadMesh.Hide(_puddleVertices, i, hidden);
-            if (q > 0 || _puddlesShown)
-            {
-                Upload(_puddleMesh, _puddleVertices, _puddleColors, eye);
-                Graphics.DrawMesh(_puddleMesh, Matrix4x4.identity, _puddleMaterial, 0, cam);
-            }
-            _puddlesShown = q > 0;
+            for (int i = q; i < MaxPuddles; i++) QuadMesh.Hide(_puddle.Vertices, i, hidden);
+            _puddle.Flush(cam, eye, q > 0);
 
             bool any = false;
             for (int i = 0; i < MaxRipples; i++)
             {
                 Ripple w = _ripples[i];
-                if (w.Life <= 0f) { QuadMesh.Hide(_rippleVertices, i, hidden); continue; }
+                if (w.Life <= 0f) { QuadMesh.Hide(_ripple.Vertices, i, hidden); continue; }
                 w.Age += dt;
-                if (w.Age >= w.Life) { w.Life = 0f; _ripples[i] = w; QuadMesh.Hide(_rippleVertices, i, hidden); continue; }
+                if (w.Age >= w.Life) { w.Life = 0f; _ripples[i] = w; QuadMesh.Hide(_ripple.Vertices, i, hidden); continue; }
                 _ripples[i] = w;
                 any = true;
                 float t = w.Age / w.Life;
                 float s = w.Size * (0.15f + 0.85f * Mathf.Sqrt(t));
-                QuadMesh.Set(_rippleVertices, _rippleColors, i, w.At, Vector3.right, Vector3.forward, s, s,
+                QuadMesh.Set(_ripple.Vertices, _ripple.Colors, i, w.At, Vector3.right, Vector3.forward, s, s,
                     new Color32(grey, grey, grey, (byte)(120f * (1f - t) * (1f - t))));
             }
-            if (any || _ripplesShown)
-            {
-                Upload(_rippleMesh, _rippleVertices, _rippleColors, eye);
-                Graphics.DrawMesh(_rippleMesh, Matrix4x4.identity, _rippleMaterial, 0, cam);
-            }
-            _ripplesShown = any;
+            _ripple.Flush(cam, eye, any);
         }
-
-        private bool _puddlesShown, _ripplesShown;
 
         private void Ring(Vector3 at, float size)
         {
@@ -477,7 +487,7 @@ namespace CW.Kex.Fx.Weather
         {
             if (wet < 0.2f) return false;
             RaycastHit hit;
-            if (!Physics.Raycast(feet + Vector3.up * 0.4f, Vector3.down, out hit, 2.4f, FxHost.SolidMask)) return false;
+            if (!FxHost.MapRay(feet + Vector3.up * 0.4f, Vector3.down, 2.4f, out hit)) return false;
             float top;
             if (!_roof.TopAt(hit.point.x, hit.point.z, out top) || top > hit.point.y + 0.35f) return false;
             Vector3 at = hit.point;
@@ -509,7 +519,7 @@ namespace CW.Kex.Fx.Weather
             for (int i = 0; i < MaxWisps; i++)
             {
                 Wisp w = _wisps[i];
-                if (strength < 0.05f) { QuadMesh.Hide(_wispVertices, i, hidden); continue; }
+                if (strength < 0.05f) { QuadMesh.Hide(_wisp.Vertices, i, hidden); continue; }
                 Vector3 flat = w.At - eye;
                 flat.y = 0f;
                 if (w.Size <= 0f || flat.sqrMagnitude > 20f * 20f)
@@ -518,7 +528,7 @@ namespace CW.Kex.Fx.Weather
                     Vector2 r = Random.insideUnitCircle * 16f;
                     float top;
                     float x = eye.x + r.x, z = eye.z + r.y;
-                    if (!_roof.TopAt(x, z, out top) || top > eye.y + 1.5f || top < eye.y - 6f) { w.Size = 0f; _wisps[i] = w; QuadMesh.Hide(_wispVertices, i, hidden); continue; }
+                    if (!_roof.TopAt(x, z, out top) || top > eye.y + 1.5f || top < eye.y - 6f) { w.Size = 0f; _wisps[i] = w; QuadMesh.Hide(_wisp.Vertices, i, hidden); continue; }
                     w.At = new Vector3(x, top + Random.Range(0.25f, 0.55f), z);
                     w.Size = Random.Range(1.6f, 3.2f);
                     w.Phase = Random.value * 6.2832f;
@@ -528,37 +538,19 @@ namespace CW.Kex.Fx.Weather
                 _wisps[i] = w;
                 float dist = (w.At - eye).magnitude;
                 float a = strength * 26f * Mathf.Clamp01((dist - 1.5f) / 3f) * Mathf.Clamp01((20f - dist) / 5f) * (0.6f + 0.4f * Mathf.Sin(w.Phase));
-                if (a < 1f) { QuadMesh.Hide(_wispVertices, i, hidden); continue; }
+                if (a < 1f) { QuadMesh.Hide(_wisp.Vertices, i, hidden); continue; }
                 any = true;
-                QuadMesh.Set(_wispVertices, _wispColors, i, w.At, right, up, w.Size, w.Size * 0.35f, new Color32(190, 196, 206, (byte)a));
+                QuadMesh.Set(_wisp.Vertices, _wisp.Colors, i, w.At, right, up, w.Size, w.Size * 0.35f, new Color32(190, 196, 206, (byte)a));
             }
-            if (any || _wispsShown)
-            {
-                Upload(_wispMesh, _wispVertices, _wispColors, eye);
-                Graphics.DrawMesh(_wispMesh, Matrix4x4.identity, _wispMaterial, 0, cam);
-            }
-            _wispsShown = any;
-        }
-
-        private bool _wispsShown;
-
-        private static void Upload(Mesh mesh, Vector3[] vertices, Color32[] colors, Vector3 eye)
-        {
-            mesh.vertices = vertices;
-            mesh.colors32 = colors;
-            mesh.bounds = new Bounds(eye, new Vector3(120f, 120f, 120f));
+            _wisp.Flush(cam, eye, any);
         }
 
         internal void Destroy()
         {
-            Object.Destroy(_dripMesh);
-            Object.Destroy(_puddleMesh);
-            Object.Destroy(_rippleMesh);
-            Object.Destroy(_wispMesh);
-            Object.Destroy(_dripMaterial);
-            Object.Destroy(_puddleMaterial);
-            Object.Destroy(_rippleMaterial);
-            Object.Destroy(_wispMaterial);
+            _drip.Destroy();
+            _puddle.Destroy();
+            _ripple.Destroy();
+            _wisp.Destroy();
             if (_holder != null) Object.Destroy(_holder);
             _holder = null;
         }

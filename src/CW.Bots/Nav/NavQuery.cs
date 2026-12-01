@@ -119,6 +119,11 @@ namespace CW.Bots.Nav
             int goal = _goal;
             if (goal < 0) return NoWay;
             int stop = _spent + budget;
+            // The grid's arrays and the taste in locals: the Mono JIT reloads fields on every use.
+            Vector3[] pos = _g.Pos;
+            int[] linkTo = _g.LinkTo;
+            float[] shelter = Exposure > 0f ? _g.Shelter : null, rim = RimLove > 0f ? _g.Rim : null;
+            float exposure = Exposure, openCost = Exposure * 0.6f, rimLove = RimLove, variety = Variety;
             while (_open.Count > 0)
             {
                 int cur = _open.Pop();
@@ -140,22 +145,22 @@ namespace CW.Bots.Nav
                 int s = _g.LinkStart[cur], e = _g.LinkStart[cur + 1];
                 for (int i = s; i < e; i++)
                 {
-                    int nb = _g.LinkTo[i];
+                    int nb = linkTo[i];
                     Touch(nb);
                     if (_closed[nb]) continue;
 
-                    float step = Vector3.Distance(_g.Pos[cur], _g.Pos[nb]);
-                    if (Variety > 0f) step *= 1f + Variety * Taste(nb);
-                    if (Exposure > 0f)
+                    float step = Vector3.Distance(pos[cur], pos[nb]);
+                    if (variety > 0f) step *= 1f + variety * Taste(nb);
+                    if (exposure > 0f)
                     {
-                        if (Exposed(nb)) step *= 1f + Exposure;
+                        if (Exposed(nb)) step *= 1f + exposure;
                         // Wide open ground costs more the further it is from anything to hide behind.
-                        if (_g.Shelter != null) step *= 1f + Exposure * 0.6f * Mathf.Clamp01((_g.Shelter[nb] - 1.5f) / 6f);
+                        if (shelter != null) step *= 1f + openCost * Mathf.Clamp01((shelter[nb] - 1.5f) / 6f);
                     }
-                    if (RimLove > 0f && _g.Rim != null)
+                    if (rim != null)
                     {
-                        float inside = 1f - _g.Rim[nb];
-                        step *= 1f + RimLove * inside * inside;
+                        float inside = 1f - rim[nb];
+                        step *= 1f + rimLove * inside * inside;
                     }
                     step += _edgeCost[nb];
                     byte f = _g.LinkFlags[i];
@@ -178,18 +183,6 @@ namespace CW.Bots.Nav
             LastExpanded = _spent;
             _goal = -1;
             return NoWay;
-        }
-
-        /// <summary>Takes the route taste of <paramref name="other"/> (and its learned stretches) for a search of this one.</summary>
-        internal void TasteOf(NavQuery other)
-        {
-            Salt = other.Salt;
-            Variety = other.Variety;
-            Exposure = other.Exposure;
-            RimLove = other.RimLove;
-            HasThreat = other.HasThreat;
-            ThreatAt = other.ThreatAt;
-            Learned = other.Learned;
         }
 
         /// <summary>This bot's taste for the square <paramref name="n"/> lies in, 0 to 1.</summary>
