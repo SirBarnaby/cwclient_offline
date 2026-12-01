@@ -188,6 +188,7 @@ namespace CW.Kex.Fx
             {
                 Audio.Reverb.OnGunshot(muzzle, own);
                 Audio.Loudness.Gunshot(muzzle, own);
+                Weather.RainLights.Gunshot(muzzle + forward * 0.1f, own);
                 Hdr.MuzzleGlow.Flash(muzzle, forward, own);
                 Debris.DebrisField.Casing(muzzle, forward, own);
                 // Only for the player's own gun: its barrel line is the line of sight, which is known exactly.
@@ -219,6 +220,7 @@ namespace CW.Kex.Fx
                 Hdr.MuzzleGlow.Blast(point, radius);
                 Audio.Reverb.Kick(1f);
                 Audio.Loudness.Explosion(point);
+                Weather.RainLights.Explosion(point, radius);
             }
             catch (Exception e) { Failed("explosion", e); }
         }

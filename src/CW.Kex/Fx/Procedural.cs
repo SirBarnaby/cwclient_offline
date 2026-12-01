@@ -6,7 +6,7 @@ namespace CW.Kex.Fx
     /// <summary>Small textures and sounds made in code, so the effects need no asset files.</summary>
     internal static class Procedural
     {
-        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet;
+        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet, _droplet, _trail;
 
         /// <summary>A rain streak: thin, bright in the middle, fading to both ends.</summary>
         internal static Texture2D Streak
@@ -166,6 +166,58 @@ namespace CW.Kex.Fx
                     float all = body + shade + glow + glint;
                     float white = (body * 0.7f + shade * 0.06f + glow * 0.95f + glint) / all;
                     return new Color(white, white, white, Mathf.Clamp01(all) * edge);
+                });
+            }
+        }
+
+        /// <summary>
+        /// A drop of water lying on a surface, seen from straight above; v = 1 is uphill, toward the
+        /// sky. Mostly clear (a faint darkening where it bends the light), a thin dark edge on the
+        /// downhill side, a bright crescent where the sky shines into it and one sharp glint.
+        /// </summary>
+        internal static Texture2D Droplet
+        {
+            get
+            {
+                if (_droplet != null) return _droplet;
+                return _droplet = Paint(64, 64, delegate(float u, float v)
+                {
+                    float x = (u - 0.5f) * 2f, y = (v - 0.5f) * 2f;
+                    float r = Mathf.Sqrt(x * x + y * y);
+                    if (r >= 1f) return new Color(1f, 1f, 1f, 0f);
+                    float edge = Mathf.Clamp01((1f - r) / 0.08f);
+                    // The lens: a little darker inside, darker still toward the rim.
+                    float body = 0.12f + 0.25f * r * r;
+                    float rim = Mathf.Clamp01(1f - Mathf.Abs(r - 0.9f) / 0.1f) * Mathf.Clamp01(-y * 0.8f + 0.5f);
+                    // The sky in it: a crescent toward the top, and a glint off centre.
+                    float crescent = Mathf.Clamp01(1f - Mathf.Abs(r - 0.66f) / 0.16f) * Mathf.Clamp01(y * 1.4f - 0.1f);
+                    float gx = x + 0.28f, gy = y - 0.38f;
+                    float glint = Mathf.Clamp01(1f - Mathf.Sqrt(gx * gx + gy * gy) / 0.2f);
+                    glint *= glint * glint;
+                    // Light that came through the drop gathers on the downhill side.
+                    float caustic = Mathf.Clamp01(1f - Mathf.Abs(r - 0.55f) / 0.2f) * Mathf.Clamp01(-y * 1.2f - 0.2f) * 0.45f;
+                    float dark = body + rim * 0.55f;
+                    float bright = crescent * 0.75f + glint + caustic;
+                    float a = Mathf.Clamp01(dark + bright) * edge;
+                    float white = a <= 0.0001f ? 0f : Mathf.Clamp01((bright + dark * 0.12f) / (dark + bright));
+                    return new Color(white, white, Mathf.Min(1f, white * 1.04f + 0.02f), a);
+                });
+            }
+        }
+
+        /// <summary>The wet line a running drop leaves: soft at the sides, fading toward its start (v = 0).</summary>
+        internal static Texture2D WetTrail
+        {
+            get
+            {
+                if (_trail != null) return _trail;
+                return _trail = Paint(16, 64, delegate(float u, float v)
+                {
+                    float across = 1f - Mathf.Abs(u - 0.5f) * 2f;
+                    float sheen = Mathf.Clamp01(1f - Mathf.Abs(u - 0.62f) / 0.12f);
+                    float a = Mathf.Clamp01(across * 1.6f) * (0.15f + 0.85f * v) * (1f - Mathf.Clamp01((v - 0.9f) / 0.1f) * 0.6f);
+                    float white = 0.2f + 0.7f * sheen;
+                    return new Color(white, white, white, a * (0.35f + 0.4f * sheen));
                 });
             }
         }

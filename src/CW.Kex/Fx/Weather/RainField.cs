@@ -21,8 +21,12 @@ namespace CW.Kex.Fx.Weather
         private readonly float[] _speed;
         private readonly Vector3[] _vertices;
         private readonly Color32[] _colors;
-        private readonly Mesh _mesh;
-        private readonly Material _material;
+        private readonly Mesh _mesh, _glowMesh;
+        private readonly Material _material, _glowMaterial;
+        private const int MaxGlow = 900;
+        private readonly Vector3[] _glowVertices = new Vector3[MaxGlow * 4];
+        private readonly Color32[] _glowColors = new Color32[MaxGlow * 4];
+        private int _glowUsed;
 
         private readonly Vector3[] _splashAt = new Vector3[MaxSplashes];
         private readonly float[] _splashAge = new float[MaxSplashes];
@@ -53,6 +57,8 @@ namespace CW.Kex.Fx.Weather
             }
             _mesh = QuadMesh.Make(drops);
             _material = FxMaterials.WorldBlend(Procedural.Streak);
+            _glowMesh = QuadMesh.Make(MaxGlow);
+            _glowMaterial = FxMaterials.WorldAdd(Procedural.Streak);
             _ringMesh = QuadMesh.Make(MaxSplashes);
             _crownMesh = QuadMesh.Make(MaxSplashes);
             _ringMaterial = FxMaterials.WorldBlend(Procedural.Ripple);
@@ -79,9 +85,13 @@ namespace CW.Kex.Fx.Weather
             _hasLast = true;
 
             int live = Mathf.Clamp(Mathf.RoundToInt(_max * amount), 0, _max);
-            byte grey = (byte)Mathf.Lerp(196f, 255f, flash);
-            float baseAlpha = Mathf.Lerp(104f, 190f, flash);
+            // Faint on its own: rain is mostly seen where light catches it.
+            byte grey = (byte)Mathf.Lerp(180f, 255f, flash);
+            float baseAlpha = Mathf.Lerp(62f, 180f, flash);
             Vector3 hidden = eye + Vector3.down * 500f;
+            int glowWas = _glowUsed;
+            _glowUsed = 0;
+            bool lit = RainLights.Count > 0;
 
             for (int i = 0; i < _max; i++)
             {
@@ -138,6 +148,15 @@ namespace CW.Kex.Fx.Weather
                 float fade = Mathf.Clamp01((dist - 0.35f) / 1.2f) * Mathf.Clamp01((HalfWidth - dist) / 5f + 0.25f) * (0.45f + 0.55f * ((i * 37) % 100) * 0.01f);
                 var c = new Color32(grey, grey, (byte)Mathf.Min(255, grey + 14), (byte)(baseAlpha * fade));
                 _colors[v] = _colors[v + 1] = _colors[v + 2] = _colors[v + 3] = c;
+                if (lit && dist < 24f && _glowUsed < MaxGlow) Glow(p, tail, side, toEye / dist, fade);
+            }
+            for (int g = _glowUsed; g < glowWas; g++) QuadMesh.Hide(_glowVertices, g, hidden);
+            if (_glowUsed > 0 || glowWas > 0)
+            {
+                _glowMesh.vertices = _glowVertices;
+                _glowMesh.colors32 = _glowColors;
+                _glowMesh.bounds = new Bounds(eye, new Vector3(120f, 120f, 120f));
+                Graphics.DrawMesh(_glowMesh, Matrix4x4.identity, _glowMaterial, 0, cam);
             }
 
             _mesh.vertices = _vertices;
@@ -156,6 +175,25 @@ namespace CW.Kex.Fx.Weather
                 if (_roof.TopAt(x, z, out top) && top < eye.y + 3f) Splash(new Vector3(x, top, z), eye);
             }
             DrawSplashes(cam, eye, dt, flash);
+        }
+
+        /// <summary>A drop in the light of a flash, a lamp or a flashlight: the same streak again, added as light in the lamp's colour.</summary>
+        private void Glow(Vector3 head, Vector3 tail, Vector3 side, Vector3 toEye, float fade)
+        {
+            float r, g, b;
+            float k = RainLights.At(head, toEye, out r, out g, out b);
+            if (k < 0.04f) return;
+            float most = Mathf.Max(r, Mathf.Max(g, b));
+            if (most <= 0f) return;
+            float a = Mathf.Clamp01(k) * (0.4f + 0.6f * fade);
+            int q = _glowUsed++, v = q * 4;
+            Vector3 wide = side * 1.7f;
+            _glowVertices[v] = tail - wide;
+            _glowVertices[v + 1] = tail + wide;
+            _glowVertices[v + 2] = head + wide;
+            _glowVertices[v + 3] = head - wide;
+            var c = new Color32((byte)(255f * r / most), (byte)(255f * g / most), (byte)(255f * b / most), (byte)(255f * a));
+            _glowColors[v] = _glowColors[v + 1] = _glowColors[v + 2] = _glowColors[v + 3] = c;
         }
 
         /// <summary>A splash on any surface (a rain drop landing, a bullet in a puddle).</summary>
@@ -232,6 +270,8 @@ namespace CW.Kex.Fx.Weather
         internal void Destroy()
         {
             Object.Destroy(_mesh);
+            Object.Destroy(_glowMesh);
+            Object.Destroy(_glowMaterial);
             Object.Destroy(_ringMesh);
             Object.Destroy(_crownMesh);
             Object.Destroy(_material);

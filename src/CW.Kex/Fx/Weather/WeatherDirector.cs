@@ -93,6 +93,7 @@ namespace CW.Kex.Fx.Weather
             }
             if (Amount > 0f)
             {
+                RainLights.Gather(eye);
                 _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
                 if (_curtains == null) _curtains = new RainCurtains();
                 _curtains.Draw(cam, Amount * Mathf.Lerp(0.6f, 1f, _storm), OpenSky, _wind, _flash, dt);

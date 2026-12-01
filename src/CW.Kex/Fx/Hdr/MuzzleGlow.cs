@@ -118,7 +118,7 @@ namespace CW.Kex.Fx.Hdr
             _root.hideFlags = HideFlags.HideAndDontSave;
             for (int i = 0; i < Slots; i++)
             {
-                var go = new GameObject("light " + i);
+                var go = new GameObject("Kex light " + i);
                 go.hideFlags = HideFlags.HideAndDontSave;
                 go.transform.parent = _root.transform;
                 Light l = go.AddComponent<Light>();

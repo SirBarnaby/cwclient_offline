@@ -4,21 +4,24 @@ using UnityEngine;
 namespace CW.Kex.Fx.Weather
 {
     /// <summary>
-    /// Rain on the gun in the player's hands. Under an open sky, drops land on the weapon and the
-    /// arms: on the real surface, read from the meshes, and only where it faces the sky. Each one
-    /// bursts into a few specks of spray and leaves a small bead of water that sits there, and on a
-    /// slope gathers itself and runs down. The beads ride the bones they landed on, so they stay
-    /// put as the gun sways, reloads or kicks, and they are hidden by whatever is in front of them.
-    /// Under a roof nothing new lands and the gun dries.
+    /// Rain on the gun in the player's hands. Under an open sky, drops land on the weapon: on the real
+    /// surface, read from the meshes, and only where it faces the sky. Each drop is drawn lying flat
+    /// on the part it landed on, as a small lens of water that shows the sky in it, so it is
+    /// foreshortened with the surface and turns with it; on a slope it gathers itself, runs down and
+    /// leaves a wet line behind. Drops ride the bones they landed on, so they stay put as the gun
+    /// sways, reloads or kicks, and the parts in front of them hide them. A muzzle flash, a lamp or a
+    /// flashlight lights them up. Under a roof nothing new lands and the gun dries.
     /// </summary>
     internal sealed class GunRain
     {
-        private const int MaxBeads = 128, MaxSpecks = 96;
+        private const int MaxBeads = 128;
         private const float PerSecond = 55f;
         private const int Budget = 900, PerMesh = 220;
-        private const float SpeckLife = 0.12f, BurstLife = 0.07f;
-        // How far a bead runs before it is gone: short, so it never leaves a narrow part and hangs in the air beside it.
-        private const float MaxRun = 0.012f;
+        private const float RingLife = 0.09f;
+        // How far a drop runs before it is gone: short, so it never leaves a narrow part.
+        private const float MaxRun = 0.014f;
+        // Drops sit this far off the surface (in metres), enough for the depth test and no more.
+        private const float Lift = 0.0005f;
 
         /// <summary>A place a drop can land: a point on a part's surface, kept in the space of what it moves with.</summary>
         private struct Spot
@@ -35,12 +38,6 @@ namespace CW.Kex.Fx.Weather
             internal float Born, Life, Hold, Size;
         }
 
-        private struct Speck
-        {
-            internal Vector3 At, Velocity;
-            internal float Born;
-        }
-
         /// <summary>Points spread evenly over one mesh, read once: mesh data is slow to fetch.</summary>
         private sealed class Samples
         {
@@ -50,16 +47,15 @@ namespace CW.Kex.Fx.Weather
         }
 
         private readonly Bead[] _beads = new Bead[MaxBeads];
-        private readonly Speck[] _specks = new Speck[MaxSpecks];
-        private readonly Vector3[] _beadVertices = new Vector3[MaxBeads * 4], _burstVertices = new Vector3[MaxBeads * 4], _speckVertices = new Vector3[MaxSpecks * 4];
-        private readonly Color32[] _beadColors = new Color32[MaxBeads * 4], _burstColors = new Color32[MaxBeads * 4], _speckColors = new Color32[MaxSpecks * 4];
-        private readonly Mesh _beadMesh = QuadMesh.Make(MaxBeads), _burstMesh = QuadMesh.Make(MaxBeads), _speckMesh = QuadMesh.Make(MaxSpecks);
-        private readonly Material _beadMaterial = FxMaterials.WorldBlend(Procedural.Bead), _burstMaterial = FxMaterials.WorldBlend(Procedural.Dot),
-            _speckMaterial = FxMaterials.WorldBlend(Procedural.Streak);
+        private readonly Vector3[] _dropVertices = new Vector3[MaxBeads * 4], _trailVertices = new Vector3[MaxBeads * 4], _ringVertices = new Vector3[MaxBeads * 4];
+        private readonly Color32[] _dropColors = new Color32[MaxBeads * 4], _trailColors = new Color32[MaxBeads * 4], _ringColors = new Color32[MaxBeads * 4];
+        private readonly Mesh _dropMesh = QuadMesh.Make(MaxBeads), _trailMesh = QuadMesh.Make(MaxBeads), _ringMesh = QuadMesh.Make(MaxBeads);
+        private readonly Material _dropMaterial = FxMaterials.WorldBlend(Procedural.Droplet), _trailMaterial = FxMaterials.WorldBlend(Procedural.WetTrail),
+            _ringMaterial = FxMaterials.WorldBlend(Procedural.Ring);
         private readonly List<Spot> _spots = new List<Spot>();
         private readonly Dictionary<int, Samples> _meshes = new Dictionary<int, Samples>();
         private Transform _arms;
-        private int _signature, _layer, _nextBead, _nextSpeck;
+        private int _signature, _layer, _nextBead;
         private float _owed, _nextScan;
         private bool _drawn, _told, _shown;
         private GameObject _holder;
@@ -72,7 +68,7 @@ namespace CW.Kex.Fx.Weather
         /// <summary>How many places on the gun and arms a drop can land on right now (0: nothing readable).</summary>
         internal int LandingPoints { get { return _spots.Count; } }
 
-        /// <summary>How many beads of water sit on the gun right now.</summary>
+        /// <summary>How many drops of water sit on the gun right now.</summary>
         internal int Beads
         {
             get
@@ -91,9 +87,7 @@ namespace CW.Kex.Fx.Weather
         /// none, as when dead or in third person); <paramref name="rate"/> is 0..1.
         ///
         /// Everything is worked out and drawn in the space of the arms, by objects that hang under
-        /// them. The game turns the view and sways the arms at the very end of the frame; drops
-        /// placed in the world before that were a frame behind the gun and came off it whenever the
-        /// player turned or the gun moved.
+        /// them: the game turns the view and sways the arms at the very end of the frame.
         /// </summary>
         internal void Draw(Transform arms, Camera cam, float rate, float flash, float dt)
         {
@@ -107,24 +101,23 @@ namespace CW.Kex.Fx.Weather
             Hold(arms);
 
             Transform view = cam.transform;
-            Matrix4x4 toArms = arms.worldToLocalMatrix;
+            Matrix4x4 toArms = arms.worldToLocalMatrix, toWorld = arms.localToWorldMatrix;
             // One metre of the world in the arms' own units (1 unless the game ever scales them).
             float unit = 1f / Mathf.Max(0.0001f, Mathf.Abs(arms.lossyScale.x));
             Vector3 worldEye = view.position;
             Vector3 eye = toArms.MultiplyPoint3x4(worldEye);
-            Vector3 right = toArms.MultiplyVector(view.right).normalized, up = toArms.MultiplyVector(view.up).normalized,
-                forward = toArms.MultiplyVector(view.forward).normalized, down = toArms.MultiplyVector(Vector3.down).normalized;
+            Vector3 up = toArms.MultiplyVector(view.up).normalized, down = toArms.MultiplyVector(Vector3.down).normalized;
             _owed = Mathf.Min(_owed + PerSecond * rate * dt, 6f);
             while (_owed >= 1f)
             {
                 _owed -= 1f;
-                Land(cam, worldEye, toArms, unit, now);
+                Land(cam, worldEye, now);
             }
 
             Vector3 hidden = eye - up * (900f * unit);
             // Water shows the light around it: dull under a storm sky, white in a lightning flash.
-            float lit = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.5f, 0.55f, 1f);
-            byte light = (byte)Mathf.Lerp(225f * lit, 255f, flash);
+            float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.5f, 0.55f, 1f);
+            float baseLight = Mathf.Lerp(215f * sky, 255f, flash) / 255f;
             bool any = false;
             for (int i = 0; i < MaxBeads; i++)
             {
@@ -132,96 +125,86 @@ namespace CW.Kex.Fx.Weather
                 float age = now - b.Born;
                 if (b.On == null || age >= b.Life)
                 {
-                    QuadMesh.Hide(_beadVertices, i, hidden);
-                    QuadMesh.Hide(_burstVertices, i, hidden);
+                    HideAll(i, hidden);
                     continue;
                 }
                 any = true;
                 Matrix4x4 m = toArms * b.On.localToWorldMatrix;
-                Vector3 at = m.MultiplyPoint3x4(b.Local);
+                Vector3 landed = m.MultiplyPoint3x4(b.Local);
                 Vector3 n = m.MultiplyVector(b.Normal).normalized;
 
-                // Downhill along the surface. A bead on a slope holds for a moment, then lets go.
-                Vector3 slope = down - n * Vector3.Dot(n, down);
-                float steep = slope.magnitude, ran = age - b.Hold, run = 0f, speed = 0f;
+                // The surface's own directions: uphill (toward the sky) and across.
+                Vector3 uphill = -down - n * Vector3.Dot(n, -down);
+                float steep = uphill.magnitude;
+                if (steep > 0.0001f) uphill /= steep;
+                else uphill = Vector3.Cross(n, Vector3.Cross(up, n)).normalized;
+                Vector3 across = Vector3.Cross(n, uphill);
+
+                // A drop on a slope holds for a moment, then lets go and runs downhill.
+                float ran = age - b.Hold, run = 0f, speed = 0f;
                 if (ran > 0f && steep > 0.25f)
                 {
                     speed = 0.3f * steep * ran;
-                    run = 0.5f * speed * ran;
-                    at += slope * (Mathf.Min(run, MaxRun) * unit / steep);
+                    run = Mathf.Min(0.5f * speed * ran, MaxRun);
                 }
-
-                Vector3 toEye = eye - at;
-                float dist = toEye.magnitude;
-                if (dist < 0.02f * unit)
+                Vector3 lift = n * (Lift * unit);
+                Vector3 at = landed - uphill * (run * unit) + lift;
+                if ((eye - at).sqrMagnitude < 0.0004f * unit * unit)
                 {
-                    QuadMesh.Hide(_beadVertices, i, hidden);
-                    QuadMesh.Hide(_burstVertices, i, hidden);
+                    HideAll(i, hidden);
                     continue;
                 }
-                // Lifted a little off the surface toward the eye, so the round bead is not cut in half by the part it sits on.
-                at += toEye * (Mathf.Min(0.006f, b.Size * 1.6f) * unit / dist) + n * (0.0008f * unit);
 
-                float fade = Mathf.Clamp01((b.Life - age) / 0.45f) * (1f - Mathf.Clamp01((run - MaxRun * 0.4f) / (MaxRun * 0.6f)));
-                float grow = Mathf.Clamp01(0.45f + age / 0.06f);
-                float stretch = 1f + Mathf.Clamp01(speed / 0.06f) * 0.9f;
-                Vector3 beadUp = up, beadRight = right;
-                if (stretch > 1.05f)
+                float fade = Mathf.Clamp01((b.Life - age) / 0.45f) * (1f - Mathf.Clamp01((run - MaxRun * 0.7f) / (MaxRun * 0.3f)));
+                float grow = Mathf.Clamp01(0.5f + age / 0.05f);
+                // A running drop is long along its way, its round head below and a thin tail above.
+                float stretch = 1f + Mathf.Clamp01(speed / 0.05f) * 0.8f;
+                float size = b.Size * grow * unit;
+
+                // Light on the water: the sky, a flash, a lamp, a flashlight.
+                float r = baseLight, g = baseLight, bl = Mathf.Min(1f, baseLight * 1.04f);
+                if (RainLights.Count > 0)
                 {
-                    // A running bead is a teardrop: long along its way as the eye sees it, tail behind.
-                    Vector3 seen = slope - forward * Vector3.Dot(slope, forward);
-                    if (seen.sqrMagnitude > 0.0004f)
+                    Vector3 world = toWorld.MultiplyPoint3x4(at);
+                    float lr, lg, lb;
+                    float k = RainLights.At(world, (worldEye - world).normalized, out lr, out lg, out lb);
+                    if (k > 0.01f)
                     {
-                        beadUp = -seen.normalized;
-                        beadRight = Vector3.Cross(beadUp, forward);
+                        r = Mathf.Min(1f, r + lr * 0.8f);
+                        g = Mathf.Min(1f, g + lg * 0.8f);
+                        bl = Mathf.Min(1f, bl + lb * 0.8f);
+                        fade = Mathf.Min(1f, fade * (1f + Mathf.Clamp01(k) * 0.6f));
                     }
                 }
-                float size = b.Size * grow * unit;
-                QuadMesh.Set(_beadVertices, _beadColors, i, at, beadRight, beadUp, size / Mathf.Sqrt(stretch), size * stretch,
-                    new Color32(light, light, (byte)Mathf.Min(255, light + 12), (byte)(235f * fade)));
+                var colour = new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * bl), (byte)(240f * fade));
+                QuadMesh.Set(_dropVertices, _dropColors, i, at, across, uphill, size / Mathf.Sqrt(stretch), size * stretch, colour);
 
-                if (age < BurstLife)
+                if (run > 0.0005f)
                 {
-                    // The hit itself: a small white burst, gone in a blink.
-                    float s = age / BurstLife;
-                    float r = b.Size * (1.1f + 0.9f * s) * unit;
-                    QuadMesh.Set(_burstVertices, _burstColors, i, at, right, up, r, r, new Color32(light, light, light, (byte)(150f * (1f - s))));
+                    // The wet line from where it landed to where it is now, thinner than the drop.
+                    Vector3 from = landed + lift * 0.5f, to = at + uphill * (size * 0.4f);
+                    Vector3 mid = (from + to) * 0.5f;
+                    float half = (from - to).magnitude * 0.5f;
+                    QuadMesh.Set(_trailVertices, _trailColors, i, mid, across, -uphill, size * 0.45f, half,
+                        new Color32(colour.r, colour.g, colour.b, (byte)(150f * fade)));
                 }
                 else
                 {
-                    QuadMesh.Hide(_burstVertices, i, hidden);
+                    QuadMesh.Hide(_trailVertices, i, hidden);
                 }
-            }
 
-            for (int i = 0; i < MaxSpecks; i++)
-            {
-                int v = i * 4;
-                Speck s = _specks[i];
-                float age = now - s.Born;
-                if (s.Born <= 0f || age >= SpeckLife)
+                if (age < RingLife)
                 {
-                    QuadMesh.Hide(_speckVertices, i, hidden);
-                    continue;
+                    // The hit itself: a ring that spreads on the surface and is gone in a blink.
+                    float s = age / RingLife;
+                    float ring = b.Size * (1.2f + 1.8f * s) * unit;
+                    QuadMesh.Set(_ringVertices, _ringColors, i, landed + lift, across, uphill, ring, ring,
+                        new Color32(colour.r, colour.g, colour.b, (byte)(110f * (1f - s))));
                 }
-                any = true;
-                s.Velocity += down * (7f * unit * dt);
-                s.At += s.Velocity * dt;
-                _specks[i] = s;
-                Vector3 side = Vector3.Cross(s.Velocity, eye - s.At);
-                float sideLen = side.magnitude;
-                if (sideLen < 0.00001f * unit * unit)
+                else
                 {
-                    QuadMesh.Hide(_speckVertices, i, hidden);
-                    continue;
+                    QuadMesh.Hide(_ringVertices, i, hidden);
                 }
-                side *= 0.0011f * unit / sideLen;
-                Vector3 tail = s.At - s.Velocity * 0.02f;
-                _speckVertices[v] = tail - side;
-                _speckVertices[v + 1] = tail + side;
-                _speckVertices[v + 2] = s.At + side;
-                _speckVertices[v + 3] = s.At - side;
-                _speckColors[v] = _speckColors[v + 1] = _speckColors[v + 2] = _speckColors[v + 3] =
-                    new Color32(light, light, light, (byte)(200f * (1f - age / SpeckLife)));
             }
             if (!any && !_drawn)
             {
@@ -231,16 +214,24 @@ namespace CW.Kex.Fx.Weather
             _drawn = any;
 
             var bounds = new Bounds(eye, Vector3.one * (20f * unit));
-            _beadMesh.vertices = _beadVertices;
-            _beadMesh.colors32 = _beadColors;
-            _beadMesh.bounds = bounds;
-            _burstMesh.vertices = _burstVertices;
-            _burstMesh.colors32 = _burstColors;
-            _burstMesh.bounds = bounds;
-            _speckMesh.vertices = _speckVertices;
-            _speckMesh.colors32 = _speckColors;
-            _speckMesh.bounds = bounds;
+            Upload(_dropMesh, _dropVertices, _dropColors, bounds);
+            Upload(_trailMesh, _trailVertices, _trailColors, bounds);
+            Upload(_ringMesh, _ringVertices, _ringColors, bounds);
             Show(any);
+        }
+
+        private static void Upload(Mesh mesh, Vector3[] vertices, Color32[] colors, Bounds bounds)
+        {
+            mesh.vertices = vertices;
+            mesh.colors32 = colors;
+            mesh.bounds = bounds;
+        }
+
+        private void HideAll(int i, Vector3 hidden)
+        {
+            QuadMesh.Hide(_dropVertices, i, hidden);
+            QuadMesh.Hide(_trailVertices, i, hidden);
+            QuadMesh.Hide(_ringVertices, i, hidden);
         }
 
         /// <summary>Not raining on the gun this frame: nothing of it is drawn.</summary>
@@ -250,9 +241,9 @@ namespace CW.Kex.Fx.Weather
         }
 
         /// <summary>
-        /// The three drawn objects, hanging under the arms in the arms' own layer: whichever camera
-        /// draws the gun draws its drops too, where the gun is at that moment, with the same field of
-        /// view and behind whatever part of the gun covers them.
+        /// The drawn objects, hanging under the arms in the arms' own layer: whichever camera draws
+        /// the gun draws its drops too, where the gun is at that moment, with the same field of view
+        /// and behind whatever part of the gun covers them. Trails first, then rings, then drops.
         /// </summary>
         private void Hold(Transform arms)
         {
@@ -263,9 +254,9 @@ namespace CW.Kex.Fx.Weather
             }
             if (_holder != null) Object.Destroy(_holder);
             _holder = new GameObject("KexGunRain");
-            Part(_beadMesh, _beadMaterial);
-            Part(_burstMesh, _burstMaterial);
-            Part(_speckMesh, _speckMaterial);
+            Part(_trailMesh, _trailMaterial);
+            Part(_ringMesh, _ringMaterial);
+            Part(_dropMesh, _dropMaterial);
             Transform t = _holder.transform;
             t.parent = arms;
             t.localPosition = Vector3.zero;
@@ -301,7 +292,7 @@ namespace CW.Kex.Fx.Weather
         }
 
         /// <summary>One drop arrives: on a spot that faces the sky and the eye, so it is a drop the player can see.</summary>
-        private void Land(Camera cam, Vector3 eye, Matrix4x4 toArms, float unit, float now)
+        private void Land(Camera cam, Vector3 eye, float now)
         {
             for (int attempt = 0; attempt < 10; attempt++)
             {
@@ -324,27 +315,11 @@ namespace CW.Kex.Fx.Weather
                     Local = s.Local,
                     Normal = s.Normal,
                     Born = now,
-                    Life = Random.Range(1.5f, 3.1f),
-                    Hold = Random.Range(0.25f, 1.1f),
-                    Size = Random.value < 0.2f ? Random.Range(0.003f, 0.0042f) : Random.Range(0.0015f, 0.003f)
+                    Life = Random.Range(1.6f, 3.4f),
+                    Hold = Random.Range(0.3f, 1.2f),
+                    Size = Random.value < 0.2f ? Random.Range(0.0026f, 0.0036f) : Random.Range(0.0012f, 0.0024f)
                 };
                 _nextBead = (_nextBead + 1) % MaxBeads;
-
-                // Spray: two or three specks thrown up and outwards off the surface.
-                int specks = Random.Range(2, 4);
-                for (int k = 0; k < specks; k++)
-                {
-                    Vector3 off = Random.onUnitSphere;
-                    off -= n * Vector3.Dot(off, n);
-                    // Kept in the arms' space, like the beads: the spray leaves the gun where the gun is.
-                    _specks[_nextSpeck] = new Speck
-                    {
-                        At = toArms.MultiplyPoint3x4(at + n * 0.002f),
-                        Velocity = toArms.MultiplyVector(n * Random.Range(0.15f, 0.35f) + off * Random.Range(0.1f, 0.25f)),
-                        Born = now
-                    };
-                    _nextSpeck = (_nextSpeck + 1) % MaxSpecks;
-                }
                 return;
             }
         }
@@ -524,7 +499,9 @@ namespace CW.Kex.Fx.Weather
                 Vector3 a, b, c;
                 int bone;
                 Corner(vertices, triangles, weights, bind, t, out a, out b, out c, out bone);
-                total += Vector3.Cross(b - a, c - a).magnitude * 0.5f;
+                // On a skinned part, only where one bone alone moves the surface: where bones blend,
+                // a point held by one of them drifts off the bent surface and the drop would float.
+                if (weights == null || Rigid(weights, triangles, t)) total += Vector3.Cross(b - a, c - a).magnitude * 0.5f;
                 upTo[t] = total;
             }
             if (total <= 0f) return null;
@@ -556,6 +533,13 @@ namespace CW.Kex.Fx.Weather
             return samples;
         }
 
+        private static bool Rigid(BoneWeight[] weights, int[] triangles, int t)
+        {
+            BoneWeight w0 = weights[triangles[t * 3]], w1 = weights[triangles[t * 3 + 1]], w2 = weights[triangles[t * 3 + 2]];
+            return w0.weight0 >= 0.95f && w1.weight0 >= 0.95f && w2.weight0 >= 0.95f
+                   && w0.boneIndex0 == w1.boneIndex0 && w0.boneIndex0 == w2.boneIndex0;
+        }
+
         /// <summary>A triangle's corners: as stored for a rigid mesh, in the first corner's main bone's space for a skinned one.</summary>
         private static void Corner(Vector3[] vertices, int[] triangles, BoneWeight[] weights, Matrix4x4[] bind, int t,
             out Vector3 a, out Vector3 b, out Vector3 c, out int bone)
@@ -579,18 +563,17 @@ namespace CW.Kex.Fx.Weather
             if (!_drawn) return;
             _drawn = false;
             for (int i = 0; i < MaxBeads; i++) _beads[i].On = null;
-            for (int i = 0; i < MaxSpecks; i++) _specks[i].Born = 0f;
         }
 
         internal void Destroy()
         {
             if (_holder != null) Object.Destroy(_holder);
-            Object.Destroy(_beadMesh);
-            Object.Destroy(_burstMesh);
-            Object.Destroy(_speckMesh);
-            Object.Destroy(_beadMaterial);
-            Object.Destroy(_burstMaterial);
-            Object.Destroy(_speckMaterial);
+            Object.Destroy(_dropMesh);
+            Object.Destroy(_trailMesh);
+            Object.Destroy(_ringMesh);
+            Object.Destroy(_dropMaterial);
+            Object.Destroy(_trailMaterial);
+            Object.Destroy(_ringMaterial);
         }
     }
 }
