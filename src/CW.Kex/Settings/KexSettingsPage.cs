@@ -128,6 +128,8 @@ namespace CW.Kex.Settings
             Slide(gui, Text.CrouchTime, KexConfig.CrouchTime, 0.05f, 0.4f, KexConfig.CrouchTime.Value.ToString("0.00") + Text.Seconds, 0.01f);
             Check(gui, Text.LenientJump, KexConfig.LenientJump, KexConfig.SourceMovement.Value);
             Slide(gui, Text.JumpBob, KexConfig.JumpBob, 0f, 2f, Percent(KexConfig.JumpBob.Value), 0.01f);
+            Choice(gui, Text.WalkingBob, KexConfig.ViewBobStyle, Text.WalkingBobStyles);
+            if (KexConfig.ViewBobStyle.Value == 1) Slide(gui, Text.WalkingBobAmount, KexConfig.ViewBobAmount, 0f, 2f, Percent(KexConfig.ViewBobAmount.Value), 0.01f);
             Check(gui, Text.TarkovRecoil, KexConfig.TarkovRecoil);
             Slide(gui, Text.TarkovRecoilStrength, KexConfig.TarkovRecoilStrength, 0.5f, 1.5f, Percent(KexConfig.TarkovRecoilStrength.Value), 0.01f);
             Check(gui, Text.SmoothHosting, KexConfig.SmoothHosting);
@@ -188,10 +190,12 @@ namespace CW.Kex.Settings
             Header(gui, Text.GunfireHeader);
             Check(gui, Text.FarGunfire, KexConfig.FarGunfire);
             Check(gui, Text.GunfireEchoes, KexConfig.GunfireEchoes);
-            Slide(gui, Text.EchoLevel, KexConfig.EchoLevel, 0f, 2f, Percent(KexConfig.EchoLevel.Value), 0.01f);
+            Slide(gui, Text.EchoLevel, KexConfig.EchoLevel, 0f, 4f, Percent(KexConfig.EchoLevel.Value), 0.01f);
+            Slide(gui, Text.EchoTail, KexConfig.EchoTail, 0.5f, 3f, Percent(KexConfig.EchoTail.Value), 0.01f);
             Header(gui, Text.AudioHdrHeader);
-            Slide(gui, Text.LoudMoments, KexConfig.AudioHdr, 0f, 1f, KexConfig.AudioHdr.Value <= 0f ? Text.Off : Percent(KexConfig.AudioHdr.Value), 0.01f);
-            Slide(gui, Text.HdrRecovery, KexConfig.HdrRecovery, 1f, 5f, KexConfig.HdrRecovery.Value.ToString("0.0") + Text.Seconds, 0.1f);
+            Slide(gui, Text.LoudMoments, KexConfig.AudioHdr, 0f, 2f, KexConfig.AudioHdr.Value <= 0f ? Text.Off : Percent(KexConfig.AudioHdr.Value), 0.01f);
+            Slide(gui, Text.HdrRange, KexConfig.HdrRange, 20f, 60f, KexConfig.HdrRange.Value.ToString("0") + " dB", 1f);
+            Slide(gui, Text.HdrRecovery, KexConfig.HdrRecovery, 1f, 10f, KexConfig.HdrRecovery.Value.ToString("0.0") + Text.Seconds, 0.1f);
             Note(gui, Text.AudioHdrNote, 3);
         }
 
@@ -239,7 +243,6 @@ namespace CW.Kex.Settings
 
             Header(gui, "PHYSX");
             Choice(gui, Text.PhysX, KexConfig.PhysXEffects, Text.OffLowHigh);
-            Check(gui, Text.PhysXCasings, KexConfig.PhysXCasings, KexConfig.PhysXEffects.Value > 0);
         }
 
         /// <summary>Which renderer the game starts with, and HDR on the display.</summary>

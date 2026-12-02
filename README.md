@@ -23,15 +23,22 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
 - **Jump and landing bob.** Legs push off with a small dip, and a landing sinks the view by how fast
   you came down, then springs back: a hop off a crate barely nods, a two-storey drop thumps. One
   slider (0-200%) scales it and the game's own jump and fall curves.
+- **Human walking bob.** In place of the game's boat-like sway, the view follows the gait as in Squad:
+  lowest as each heel strikes and caught by the neck, swaying toward the standing leg once a stride,
+  eyes holding their target, and the gun hanging from the arms in a loose figure of eight, lagging
+  the head. Walking is gentle, a sprint heavier; crouching and aiming steady it. "Walking bob" picks
+  Human or the game's own; a strength slider (0-200%) sits under it.
 - **Tarkov recoil (0.12).** A switch for recoil the way Escape from Tarkov played it around patch 0.12:
   each shot kicks the gun up and a little to the side and back into the shoulder, the view follows part
   of the way, and the gun settles back toward where you aimed. Full auto climbs, then holds a band. The
-  bullets go where the gun points; the game's own growing spread is cut to a quarter while it is on.
+  bullets go where the gun points; nothing of the game's own recoil is left under it (its growing
+  spread is off, and the kick baked into each gun's fire animation is held still while the bolt and
+  hands still move).
   Built from what is publicly known of 0.12 and tuned by feel; nothing is read from Tarkov. A strength
   slider (50-150%) sits under it.
 - **Second speaker.** Pick an output device; kill streaks, kill and XP sounds, sonar beeps, banners,
   round-end calls and (with "Menu sounds too") menu clicks play there instead of the main mix, as in
-  NFM:LIT.
+  NFM:LIT. The log says once per session whether routed sounds reach it.
 - **Steam Audio reverb.** Rooms ring the way their size and walls say: Steam Audio traces the map's own
   collision geometry, gunfire indoors rings hard, and sounds behind a wall lose their highs. Reverb
   and the indoor gunfire ring each go up to 400%. Needs `phonon.dll` (Steam Audio 4.6, the 32-bit
@@ -42,22 +49,29 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   you; every shot and blast comes back off each one the shot can reach, later by the extra way the
   sound travelled, duller for the longer path and from that side (trees smear the echo, walls clap it
   back), and in open country a rolling tail stands in for the land further out. Far gunfire is mostly
-  echo. Its own switch and level under Sound > GUNFIRE.
+  echo. Its own switch, level (up to 400%) and tail length (how long gunfire rolls on over open
+  country, up to 300%) under Sound > GUNFIRE.
 - **Audio HDR.** A loudness window like Battlefield's: right after your shot (or a blast) the quiet
   world (wind, rain, footsteps, reloads, far voices) is gone and fades back in over about 2.5 s,
   longer after a louder bang; many guns at once add up, so a heavy firefight is a choir of guns until
-  it stops. Strength and recovery time under Sound > GUNFIRE. Works through each sound's volume, so
-  it does not depend on Unity running filters on the game's sounds.
+  it stops. Strength (up to 200%), how many decibels are heard at once (a narrower window drops more)
+  and recovery time (up to 10 s) under Sound > GUNFIRE. Works through each sound's volume, so it
+  does not depend on Unity running filters on the game's sounds. The game's grenade muffle can no
+  longer stick: a muffle left on from an earlier match or past its time is opened (and logged).
 - **Weather.** Clear, rain or storm, picked in the create game window. Streaks that stop at roofs,
   splashes where they land, drops that run down the lens and bend the picture, beads of water on the
   gun in your hands that catch the sky and run off its slopes, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
-  The world reacts: water pours off roof edges and ledges and drips with a plip, puddles form on flat
+  The world reacts: water pours off roof edges and ledges and drips, puddles form on flat
   ground and ripple, and footsteps splash, more so in a puddle.
 - **HDR.** Brighter-than-white light with a filmic tone curve, bloom and eye adaptation; gunfire and
   explosions light the walls around them; the sun glows and hides behind buildings. This is rendering
   inside the game: the game's Direct3D 9 cannot send an HDR10 signal to the monitor.
-- **PhysX effects.** Chips from bullet hits, rubble from explosions and empty cases that bounce and ring
-  on the floor, on the PhysX the engine already runs (2.8, on the CPU).
+- **PhysX effects.** Blasts tear the ground up into lumps, stones and gravel coloured like it, with
+  embers that glow and cool as they fall; the rubble stays for the rest of the match, the next blast
+  throws it about again, walking through it kicks it aside and bullets make it jump. Bullets knock
+  chips off what they hit (sparks off dark metal). On the PhysX the engine already runs (2.8, on the
+  CPU); the oldest pieces out of sight are reused, so the cost has a ceiling. The game's own shell
+  casings are left to the game.
 - **Smooth hosting.** Hosting alone with bots, your own view of the match is updated 30 times a second
   instead of 10 and shown sooner, and the bots are no longer each sent the whole match ten times a second.
 - **Split-screen.** Up to four players on this PC, each with a part of the screen, the game's own HUD,

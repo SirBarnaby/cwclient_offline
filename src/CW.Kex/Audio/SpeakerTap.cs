@@ -26,9 +26,18 @@ namespace CW.Kex.Audio
             // would still come out of the main speakers (heard as a short blip of the kill and XP
             // sounds). Start it again with the tap in place so all of it goes to the second speaker.
             source.Stop();
-            var tap = source.GetComponent<SpeakerTap>() ?? source.gameObject.AddComponent<SpeakerTap>();
+            var tap = source.GetComponent<SpeakerTap>();
+            if (tap == null)
+            {
+                // Not put on when the object left the pool: switching the sound off and on makes
+                // Unity build its filter chain again with the tap in it.
+                tap = source.gameObject.AddComponent<SpeakerTap>();
+                source.enabled = false;
+                source.enabled = true;
+            }
             tap.Begin(source, clip);
             source.Play();
+            Routed++;
         }
 
         private void Begin(AudioSource source, AudioClip clip)
@@ -66,10 +75,15 @@ namespace CW.Kex.Audio
             Cancel();
         }
 
+        /// <summary>Sounds sent to the second speaker, and blocks of them its taps were handed (for the log).</summary>
+        internal static int Routed;
+        internal static volatile int Blocks;
+
         private void OnAudioFilterRead(float[] data, int channels)
         {
             var v = _voice;
             if (v == null) return;
+            Blocks++;
             SecondSpeaker.BlockFrames = data.Length / Math.Max(1, channels);
             v.Push(data, channels);
             Array.Clear(data, 0, data.Length);

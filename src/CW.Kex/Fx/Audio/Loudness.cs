@@ -142,8 +142,9 @@ namespace CW.Kex.Fx.Audio
                 _reportAt = now + 60f;
                 VoiceStats.Reset();
             }
-            _strength = FxHost.InMatch ? Mathf.Clamp01(KexConfig.AudioHdr.Value) : 0f;
+            _strength = FxHost.InMatch ? Mathf.Clamp(KexConfig.AudioHdr.Value, 0f, 2f) : 0f;
             Window.SetRecovery(KexConfig.HdrRecovery.Value);
+            Window.SetRange(KexConfig.HdrRange.Value);
             Window.Step(dt);
 
             Transform ear = FxHost.Ear != null ? FxHost.Ear.transform : null;

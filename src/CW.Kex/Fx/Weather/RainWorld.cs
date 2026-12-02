@@ -6,7 +6,7 @@ namespace CW.Kex.Fx.Weather
     /// <summary>
     /// The map getting wet. Water finds its way: every roof, container top and ledge drips and
     /// pours off its edges once it is wet, the drops falling to whatever is below and splashing
-    /// there with a plip; flat open ground gathers puddles that grow as the rain goes on and ripple
+    /// there (silently: the storm's own sound carries the rain); flat open ground gathers puddles that grow as the rain goes on and ripple
     /// under it, with the sky in them at a low angle; feet splash, harder in a puddle; and in a
     /// storm a spray hangs low over open ground. It is all read from the map itself through the
     /// roof map (the highest surface under the sky, square by square), so it lands where the map
@@ -106,11 +106,6 @@ namespace CW.Kex.Fx.Weather
 
         private int _scanCursor;
         private float _nextForget;
-        private readonly AudioSource[] _plips = new AudioSource[4];
-        private AudioClip[] _plipClips;
-        private int _nextPlip;
-        private float _plipBudget;
-        private GameObject _holder;
 
         internal RainWorld(RoofMap roof, System.Action<Vector3> splash)
         {
@@ -339,7 +334,6 @@ namespace CW.Kex.Fx.Weather
                     _drips[i] = d;
                     var at = new Vector3(d.At.x, d.Floor, d.At.z);
                     if ((at - eye).sqrMagnitude < 18f * 18f && Random.value < 0.6f) _splash(at);
-                    Plip(at, eye);
                     QuadMesh.Hide(_drip.Vertices, i, hidden);
                     continue;
                 }
@@ -370,42 +364,6 @@ namespace CW.Kex.Fx.Weather
             int i = _nextDrip;
             _nextDrip = (_nextDrip + 1) % MaxDrips;
             _drips[i] = new Drip { At = at + new Vector3(Random.Range(-0.01f, 0.01f), 0f, Random.Range(-0.01f, 0.01f)), Fall = Random.Range(0f, 0.4f), Floor = floor, Live = true };
-        }
-
-        /// <summary>A drop landing in water close by: plip, now and then (a handful a second at most).</summary>
-        private void Plip(Vector3 at, Vector3 eye)
-        {
-            _plipBudget = Mathf.Min(_plipBudget + Time.deltaTime * 5f, 2f);
-            if (_plipBudget < 1f || (at - eye).sqrMagnitude > 7f * 7f || Random.value > 0.35f) return;
-            _plipBudget -= 1f;
-            if (_holder == null) MakeVoices();
-            AudioSource s = _plips[_nextPlip];
-            _nextPlip = (_nextPlip + 1) % _plips.Length;
-            if (s == null) return;
-            s.transform.position = at;
-            s.pitch = Random.Range(0.85f, 1.2f);
-            s.PlayOneShot(_plipClips[Random.Range(0, _plipClips.Length)], 0.35f * Mathf.Clamp01(KexConfig.WeatherVolume.Value));
-        }
-
-        private void MakeVoices()
-        {
-            _holder = new GameObject("CW Kex drips");
-            _holder.hideFlags = HideFlags.HideAndDontSave;
-            _plipClips = new[] { Procedural.Drip(3), Procedural.Drip(17), Procedural.Drip(41) };
-            for (int i = 0; i < _plips.Length; i++)
-            {
-                var go = new GameObject("drip");
-                go.hideFlags = HideFlags.HideAndDontSave;
-                go.transform.parent = _holder.transform;
-                AudioSource s = go.AddComponent<AudioSource>();
-                s.playOnAwake = false;
-                s.minDistance = 0.6f;
-                s.maxDistance = 9f;
-                s.rolloffMode = AudioRolloffMode.Linear;
-                s.dopplerLevel = 0f;
-                _plips[i] = s;
-                Audio.KexVoice.On(go, Audio.SoundKind.Ambient);
-            }
         }
 
         // ------------------------------------------------------------------ puddles
@@ -551,8 +509,6 @@ namespace CW.Kex.Fx.Weather
             _puddle.Destroy();
             _ripple.Destroy();
             _wisp.Destroy();
-            if (_holder != null) Object.Destroy(_holder);
-            _holder = null;
         }
     }
 }

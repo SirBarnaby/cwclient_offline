@@ -20,8 +20,17 @@ namespace CW.Kex.Fx.Audio
         /// <summary>Where the top rests when nothing loud is heard (a quiet map with footsteps nearby).</summary>
         internal const float Rest = 76f;
 
-        /// <summary>How many decibels below the top are still heard untouched.</summary>
-        internal const float Range = 42f;
+        /// <summary>How many decibels below the top are still heard untouched, by default.</summary>
+        internal const float DefaultRange = 42f;
+
+        /// <summary>How many decibels below the top are still heard untouched (the setting).</summary>
+        internal float Range { get; private set; } = DefaultRange;
+
+        /// <summary>A narrower window drops more of the quiet world after every shot (20 to 60 dB).</summary>
+        internal void SetRange(float db)
+        {
+            Range = Math.Max(20f, Math.Min(60f, db));
+        }
 
         /// <summary>Half width of the soft edge at the bottom of the window, in dB.</summary>
         internal const float Knee = 6f;
@@ -104,6 +113,7 @@ namespace CW.Kex.Fx.Audio
             if (under <= -Knee) return 0f;
             // A soft edge: a sound just at the bottom of the window is lowered a little, not switched off.
             float cut = under < Knee ? (under + Knee) * (under + Knee) / (4f * Knee) : under;
+            // Past full strength (up to 2) every cut, and each kind's floor, goes deeper in step.
             return Math.Min(most, cut) * strength;
         }
 

@@ -19,10 +19,10 @@ namespace CW.Kex.Fx.Audio
 
         private const float Reach = 260f, SpeedOfSound = 343f, MinDelay = 0.035f, Nearest = 2f;
         private const int Rays = 32, LowRays = 24, RaysPerFrame = 4, Strongest = 10;
-        internal const int MostTaps = 24;
+        internal const int MostTaps = 32;
 
-        /// <summary>Echoes on their way to the ear, up to about three seconds.</summary>
-        internal static readonly EchoLine Line = new EchoLine(1 << 17);
+        /// <summary>Echoes on their way to the ear, up to about five seconds.</summary>
+        internal static readonly EchoLine Line = new EchoLine(1 << 18);
 
         // The ray fan from the ear and what each ray last met (Reflect 0: nothing there).
         private static readonly Vector3[] Directions = Fan();
@@ -57,6 +57,9 @@ namespace CW.Kex.Fx.Audio
         /// <summary>How loud the echoes are mixed (the setting); read on the sound thread.</summary>
         internal static volatile float Gain;
 
+        /// <summary>How long the rolling tail of open country lasts, as a share of the plain one (the setting).</summary>
+        private static float Tail = 1f;
+
         internal static bool On => FxHost.InMatch && KexConfig.GunfireEchoes.Value;
 
         internal static void Tick()
@@ -66,7 +69,8 @@ namespace CW.Kex.Fx.Audio
                 if (_out != null) Stop();
                 return;
             }
-            Gain = Mathf.Clamp(KexConfig.EchoLevel.Value, 0f, 2f);
+            Gain = Mathf.Clamp(KexConfig.EchoLevel.Value, 0f, 4f);
+            Tail = Mathf.Clamp(KexConfig.EchoTail.Value, 0.5f, 3f);
             if (_matchSeen != FxHost.MatchSerial)
             {
                 _matchSeen = FxHost.MatchSerial;
@@ -233,12 +237,16 @@ namespace CW.Kex.Fx.Audio
             if (_openness > 0.15f)
             {
                 uint h = (uint)key;
+                // A longer tail stretches the roll and lets more of the far land answer; it also
+                // keeps each answer a little louder, the way Battlefield's open maps rumble on.
+                float lift = Mathf.Sqrt(Tail);
                 for (int k = 0; k < Roll.Length; k++)
                 {
+                    if (Roll[k] > PlainTail * Tail) break;
                     h = h * 1664525u + 1013904223u;
-                    float t = Roll[k] * (0.9f + 0.2f * (h >> 8) / 16777216f);
+                    float t = Roll[k] * Mathf.Lerp(1f, Tail, 0.35f) * (0.9f + 0.2f * (h >> 8) / 16777216f);
                     float path = direct + SpeedOfSound * t;
-                    float g = 0.18f * _openness * FarSound.Gain(kind, path, min, max);
+                    float g = 0.18f * lift * _openness * FarSound.Gain(kind, path, min, max);
                     plan.Add(t, (k % 2 == 0 ? 0.55f : -0.55f) + 0.3f * ((h >> 4) % 100 / 100f - 0.5f), g, rate);
                     weighedPath += path * g;
                     weight += g;
@@ -272,7 +280,10 @@ namespace CW.Kex.Fx.Audio
         }
 
         // Seconds after the sound for the rolling tail of open country.
-        private static readonly float[] Roll = { 0.17f, 0.29f, 0.44f, 0.63f, 0.86f, 1.12f };
+        private static readonly float[] Roll = { 0.17f, 0.29f, 0.44f, 0.63f, 0.86f, 1.12f, 1.41f, 1.74f, 2.12f, 2.55f, 3.05f, 3.6f };
+
+        // The plain tail (EchoTail 100%) ends here, in seconds; the setting stretches it.
+        private const float PlainTail = 1.15f;
 
         /// <summary>The shooter and the ear to the nearest two metres, and the kind of sound.</summary>
         private static long Key(Vector3 from, Vector3 ear, SoundKind kind)

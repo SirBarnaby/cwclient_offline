@@ -63,6 +63,14 @@ namespace CW.Kex.Fx
             return m;
         }
 
+        /// <summary>One flat colour that lights itself: embers thrown by a blast, glowing as they cool.</summary>
+        internal static Material Glow(Color color)
+        {
+            Material m = Make("Hidden/Kex/Glow", "Pass { Lighting Off Fog { Mode Off } SetTexture [_MainTex] { constantColor [_Color] combine constant } } }", null);
+            m.color = color;
+            return m;
+        }
+
         /// <summary>
         /// One of CW Kex's own Direct3D 11 shaders (compiled programs, shipped next to the shader pack),
         /// or null: another renderer, the file is not there, or the engine does not take it.

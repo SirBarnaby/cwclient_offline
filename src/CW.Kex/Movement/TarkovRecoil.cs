@@ -9,8 +9,10 @@ namespace CW.Kex.Movement
     /// (the camera's share of the recoil), and the gun then settles back toward where you aimed
     /// (convergence). Full auto climbs for the first few rounds and then holds a band, so a whole
     /// magazine stays controllable, and the sight visibly bounces off the point of aim and returns.
-    /// The bullets go where the gun points. The game's own recoil, a spread that grows with every
-    /// shot, is cut to a quarter while this is on, so what you see is what you get.
+    /// The bullets go where the gun points. The game's own recoil is taken out while this is on, so
+    /// nothing of it is layered on top: the spread that grew with every shot does not grow at all,
+    /// and the kick baked into each gun's fire animation (the whole gun jumping in the hands) is held
+    /// still, while the bolt, slide and hands inside that animation still move.
     ///
     /// Built from what is publicly known of 0.12 (forces up and back, recoil angle and dispersion,
     /// convergence, camera share), tuned by feel; nothing is read from Tarkov itself. Each gun's own
@@ -25,8 +27,8 @@ namespace CW.Kex.Movement
         private const float BackStiffness = 420f, BackDamping = 34f;
         /// <summary>Share of the gun's climb the view itself follows.</summary>
         private const float CameraShare = 0.3f;
-        /// <summary>Share of the game's own spread growth kept while this is on.</summary>
-        private const float BloomKept = 0.25f;
+        /// <summary>Share of the game's own spread growth kept while this is on: none, as in Tarkov.</summary>
+        private const float BloomKept = 0f;
         /// <summary>Degrees a second of climb one shot of a middling rifle starts.</summary>
         private const float Kick = 23.8f;
         /// <summary>Recoil angle: 90 degrees is straight up; each shot wanders this far either side.</summary>
@@ -155,6 +157,7 @@ namespace CW.Kex.Movement
         private static void AfterLateUpdate(ClientMoveController __instance)
         {
             if (!ReferenceEquals(__instance, _for) || __instance.camRoot == null || __instance.armsRoot == null) return;
+            HoldAnimationKick(__instance.armsRoot);
             if (Mathf.Abs(_appliedPitch) < 0.0005f && Mathf.Abs(_appliedYaw) < 0.0005f && Mathf.Abs(_back) < 0.00005f && Mathf.Abs(_roll) < 0.001f) return;
             Transform eye = LocalView.Eye(__instance);
             Vector3 pivot = eye.position;
@@ -166,8 +169,112 @@ namespace CW.Kex.Movement
             __instance.armsRoot.RotateAround(pivot, eye.forward, _roll * 0.6f);
         }
 
+        // ------------------------------------------------------------------ the game's own kick
+
+        private static readonly string[] FireClips = { "fire", "fire1", "fire2", "fire_end" };
+        private static GameObject _gunRoot;
+        private static Transform _gunBody;
+        private static Vector3 _rootPos, _basePos;
+        private static Quaternion _rootRot, _baseRot = Quaternion.identity;
+        private static bool _haveBase, _rootMoved;
+        private static float _hold;
+
+        /// <summary>
+        /// Each gun's fire animation throws the whole gun up and back in the hands: the game's own
+        /// recoil, which would sit on top of this one. While it plays, the gun body (its
+        /// "Weapons_Root") is held where it was just before the shot, relative to the arms; what
+        /// moves inside the animation (bolt, slide, hands working the gun) still moves. It lets go
+        /// over a tenth of a second once the animation is over, so nothing snaps.
+        /// </summary>
+        private static void HoldAnimationKick(Transform arms)
+        {
+            ClientWeapon gun = CurrentGun();
+            GameObject root = gun != null ? gun._root : null;
+            if (!ReferenceEquals(root, _gunRoot))
+            {
+                LetGo();
+                _gunRoot = root;
+                _gunBody = root != null ? root.transform.FindChild("Weapons_Root") : null;
+                _haveBase = false;
+                if (root != null)
+                {
+                    _rootPos = root.transform.localPosition;
+                    _rootRot = root.transform.localRotation;
+                }
+            }
+            if (_gunBody == null || root == null) return;
+            Transform rt = root.transform;
+            if (_rootMoved)
+            {
+                // Back to the gun's own place first: the animation moves the bones under it, not it.
+                rt.localPosition = _rootPos;
+                rt.localRotation = _rootRot;
+                _rootMoved = false;
+            }
+
+            bool kicking = On && Kicking(root.animation);
+            Quaternion relRot = Quaternion.Inverse(arms.rotation) * _gunBody.rotation;
+            Vector3 relPos = arms.InverseTransformPoint(_gunBody.position);
+            if (!kicking)
+            {
+                _hold = Mathf.Max(0f, _hold - Time.deltaTime / 0.1f);
+                if (_hold <= 0f)
+                {
+                    _basePos = relPos;
+                    _baseRot = relRot;
+                    _haveBase = true;
+                    return;
+                }
+            }
+            else
+            {
+                if (!_haveBase) return;
+                _hold = 1f;
+            }
+
+            // Turn and move the gun's root so that its body is back where it was, relative to the arms.
+            Quaternion fix = Quaternion.Slerp(Quaternion.identity, _baseRot * Quaternion.Inverse(relRot), _hold);
+            Quaternion worldFix = arms.rotation * fix * Quaternion.Inverse(arms.rotation);
+            Vector3 body = _gunBody.position;
+            rt.rotation = worldFix * rt.rotation;
+            rt.position = body + worldFix * (rt.position - body);
+            Vector3 want = Vector3.Lerp(body, arms.TransformPoint(_basePos), _hold);
+            rt.position += want - _gunBody.position;
+            _rootMoved = true;
+        }
+
+        private static bool Kicking(Animation a)
+        {
+            if (a == null) return false;
+            for (int i = 0; i < FireClips.Length; i++)
+                if (a[FireClips[i]] != null && a.IsPlaying(FireClips[i])) return true;
+            return false;
+        }
+
+        private static ClientWeapon CurrentGun()
+        {
+            BaseClientGame game = Peer.ClientGame;
+            ClientNetPlayer me = game != null ? game.LocalPlayer : null;
+            BaseAmmunitions ammo = me != null ? me.Ammo : null;
+            return ammo != null ? ammo.CurrentWeapon as ClientWeapon : null;
+        }
+
+        private static void LetGo()
+        {
+            if (_rootMoved && _gunRoot != null)
+            {
+                _gunRoot.transform.localPosition = _rootPos;
+                _gunRoot.transform.localRotation = _rootRot;
+            }
+            _rootMoved = false;
+            _gunRoot = null;
+            _gunBody = null;
+            _hold = 0f;
+        }
+
         internal static void Reset()
         {
+            LetGo();
             _pitch = _pitchV = _yaw = _yawV = _back = _backV = _roll = _rollV = 0f;
             _appliedPitch = _appliedYaw = _drift = 0f;
         }

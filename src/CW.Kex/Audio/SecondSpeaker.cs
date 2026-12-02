@@ -101,6 +101,8 @@ namespace CW.Kex.Audio
                 }
             }
 
+            if (_running) Watch(now);
+
             if (_running)
             {
                 float gain = 0f;
@@ -112,6 +114,33 @@ namespace CW.Kex.Audio
                 catch { gain = 1f; }
                 _gain = gain * Mathf.Clamp01(KexConfig.SecondSpeakerVolume.Value);
             }
+        }
+
+        private static int _routedSeen, _blocksSeen;
+        private static float _watchAt;
+        private static bool _deafSaid, _workingSaid;
+
+        /// <summary>
+        /// Once a second: sounds were sent here, did their taps hear them? Says so in the log once
+        /// either way, so a play session shows whether the second speaker got anything at all.
+        /// </summary>
+        private static void Watch(float now)
+        {
+            if (now < _watchAt) return;
+            _watchAt = now + 1f;
+            int routed = SpeakerTap.Routed, blocks = SpeakerTap.Blocks;
+            if (routed >= _routedSeen + 2 && blocks == _blocksSeen && !_deafSaid)
+            {
+                _deafSaid = true;
+                Plugin.Log.LogWarning("second speaker: " + (routed - _routedSeen) + " sound(s) sent to \"" + _openedName + "\" but their taps heard nothing");
+            }
+            else if (blocks > _blocksSeen && !_workingSaid)
+            {
+                _workingSaid = true;
+                Plugin.Log.LogInfo("second speaker: sounds reach \"" + _openedName + "\" (" + routed + " sent so far)");
+            }
+            _routedSeen = routed;
+            _blocksSeen = blocks;
         }
 
         /// <summary>A new routed sound; samples arrive through <see cref="Voice.Push"/>.</summary>

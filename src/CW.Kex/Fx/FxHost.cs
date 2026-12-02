@@ -162,7 +162,7 @@ namespace CW.Kex.Fx
         private static readonly Action ReverbTick = Audio.Reverb.Tick, OcclusionTick = Audio.Occlusion.Tick,
             WeatherTick = Weather.WeatherDirector.Tick, HdrTick = Hdr.HdrPipeline.Tick, DebrisTick = Debris.DebrisField.Tick,
             SunTick = SceneLights.Tick, SpeakersTick = Split.PlayerSpeakers.Tick, LoudnessTick = Audio.Loudness.Tick,
-            EchoesTick = Audio.Echoes.Tick;
+            EchoesTick = Audio.Echoes.Tick, MuffleTick = Audio.MuffleGuard.Tick;
 
         /// <summary>
         /// Every frame from the plugin's runner; <paramref name="view"/> is the player's camera while a
@@ -186,6 +186,7 @@ namespace CW.Kex.Fx
             Run("player speakers", SpeakersTick);
             Run("loud moments", LoudnessTick);
             Run("echoes", EchoesTick);
+            Run("grenade muffle", MuffleTick);
         }
 
         /// <summary>
@@ -212,7 +213,6 @@ namespace CW.Kex.Fx
                 Audio.Loudness.Gunshot(muzzle, own, silenced);
                 Weather.RainLights.Gunshot(muzzle + forward * 0.1f, own);
                 Hdr.MuzzleGlow.Flash(muzzle, forward, own);
-                Debris.DebrisField.Casing(muzzle, forward, own);
                 // Only for the player's own gun: its barrel line is the line of sight, which is known exactly.
                 RaycastHit hit;
                 if (own && !ImpactsFromGame && Physics.Raycast(muzzle, forward, out hit, 250f, SolidMask)) OnImpact(hit.point, hit.normal);

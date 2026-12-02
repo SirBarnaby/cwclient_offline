@@ -323,7 +323,16 @@ namespace CW.Kex.Fx.Audio
         internal static KexVoice On(GameObject holder, SoundKind kind)
         {
             if (holder == null) return null;
-            var v = holder.GetComponent<KexVoice>() ?? holder.AddComponent<KexVoice>();
+            var v = holder.GetComponent<KexVoice>();
+            if (v == null)
+            {
+                // The second speaker's tap goes on with the voice, before the object's first sound:
+                // Unity wires a sound's filters in when it first plays, and a filter added to an
+                // object that already has one is never handed any sound (the tap then heard nothing
+                // and the kill and XP sounds stayed on the main speakers).
+                if (holder.GetComponent<PoolItem>() != null && holder.GetComponent<CW.Kex.Audio.SpeakerTap>() == null) holder.AddComponent<CW.Kex.Audio.SpeakerTap>();
+                v = holder.AddComponent<KexVoice>();
+            }
             v.Kind = kind;
             v.Silenced = false;
             return v;

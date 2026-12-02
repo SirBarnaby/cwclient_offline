@@ -51,6 +51,8 @@ namespace CW.Kex
         internal static ConfigEntry<float> CrouchTime;
         internal static ConfigEntry<bool> LenientJump;
         internal static ConfigEntry<float> JumpBob;
+        internal static ConfigEntry<int> ViewBobStyle;
+        internal static ConfigEntry<float> ViewBobAmount;
         internal static ConfigEntry<bool> TarkovRecoil;
         internal static ConfigEntry<float> TarkovRecoilStrength;
 
@@ -76,6 +78,8 @@ namespace CW.Kex
         internal static ConfigEntry<float> HdrRecovery;
         internal static ConfigEntry<bool> GunfireEchoes;
         internal static ConfigEntry<float> EchoLevel;
+        internal static ConfigEntry<float> EchoTail;
+        internal static ConfigEntry<float> HdrRange;
 
         // Weather, HDR and PhysX effects (Settings > CW Kex > Graphics).
         internal static ConfigEntry<int> RainQuality;
@@ -97,7 +101,6 @@ namespace CW.Kex
         internal static ConfigEntry<int> HdrPeak;
         internal static ConfigEntry<int> HdrPaperWhite;
         internal static ConfigEntry<int> HdrUi;
-        internal static ConfigEntry<bool> PhysXCasings;
 
         // Split-screen: an output of their own for players two to four (the rest of split-screen is CW.Bots').
         internal static ConfigEntry<string> SplitSpeaker2;
@@ -154,7 +157,9 @@ namespace CW.Kex
             SmoothCrouch = cfg.Bind(mv, "SmoothCrouch", true, "The view glides down and up when you crouch and stand instead of jumping.");
             CrouchTime = cfg.Bind(mv, "CrouchTime", 0.2f, "Seconds the view takes to go between standing and crouching.");
             LenientJump = cfg.Bind(mv, "LenientJump", true, "Forgiving jumps as in Half-Life 2 and Counter-Strike: a jump pressed just before landing or just after running off an edge still happens, and jump stands you up from a crouch.");
-            JumpBob = cfg.Bind(mv, "JumpBob", 1f, "How much the view moves when you jump and land (0 still, 1 normal, 2 double). The game's own walking bob is left as it is.");
+            JumpBob = cfg.Bind(mv, "JumpBob", 1f, "How much the view moves when you jump and land (0 still, 1 normal, 2 double).");
+            ViewBobStyle = cfg.Bind(mv, "WalkingBob", 1, "Walking bob: 0 the game's own, 1 human (follows the gait like Squad: heel strikes, sway toward the standing leg, the gun swinging and lagging behind the head).");
+            ViewBobAmount = cfg.Bind(mv, "WalkingBobAmount", 1f, "How strong the human walking bob is (0-2).");
             TarkovRecoil = cfg.Bind(mv, "TarkovRecoil", false, "Recoil kicks the gun and the view up and back, then the gun settles back toward where you aimed (Escape from Tarkov 0.12 style), instead of the game's own spread that grows with each shot.");
             TarkovRecoilStrength = cfg.Bind(mv, "TarkovRecoilStrength", 1f, "How hard the Tarkov style recoil kicks (0.5-1.5).");
 
@@ -173,15 +178,23 @@ namespace CW.Kex
             ReverbPerSound = cfg.Bind(au, "ReverbPerSound", true, "Each sound sends its own share to the reverb: gunfire most, footsteps and reloads little, hits on you and the interface none. Off sends the whole mix.");
             FarGunfire = cfg.Bind(au, "FarGunfire", true, "Gunfire and blasts carry far: loud a long way off, dulled by the distance the sound travelled.");
             GunfireEchoes = cfg.Bind(au, "GunfireEchoes", true, "Gunfire and blasts echo back off the trees, hills and buildings around you; far gunfire rolls round the map.");
-            EchoLevel = cfg.Bind(au, "EchoLevel", 1f, "How loud the echoes are (0-2).");
-            AudioHdr = cfg.Bind(au, "LoudMoments", 1f, "Audio HDR (0-1): after a shot or a blast the quiet sounds drop away and fade back in; in a heavy firefight mostly the guns are heard. 0 is off.");
-            HdrRecovery = cfg.Bind(au, "HdrRecovery", 2.5f, "Seconds until the quiet sounds are back after a rifle shot at your ear (1-5); a louder bang takes longer.");
+            EchoLevel = cfg.Bind(au, "EchoLevel", 1.5f, "How loud the echoes are (0-4).");
+            EchoTail = cfg.Bind(au, "EchoTail", 1.5f, "How long gunfire rolls on over open country, as a share of a plain echo tail (0.5-3).");
+            AudioHdr = cfg.Bind(au, "LoudMoments", 1f, "Audio HDR (0-2): after a shot or a blast the quiet sounds drop away and fade back in; in a heavy firefight mostly the guns are heard. 0 is off.");
+            HdrRecovery = cfg.Bind(au, "HdrRecovery", 2.5f, "Seconds until the quiet sounds are back after a rifle shot at your ear (1-10); a louder bang takes longer.");
+            HdrRange = cfg.Bind(au, "HdrRange", 36f, "How many decibels the ear hears at once (20-60): a narrower window drops more of the quiet world after every shot.");
             // 1.8 rebuilt audio HDR as a loudness window: the old, much gentler setting is raised to full once.
             var hdrLevels = cfg.Bind(au, "HdrLevels", 1, "Which audio HDR the LoudMoments setting was chosen for; the plugin keeps this up to date.");
             if (hdrLevels.Value < 2)
             {
                 AudioHdr.Value = 1f;
                 hdrLevels.Value = 2;
+            }
+            // 1.9 made the HDR window narrower and the echoes louder and longer by default: echoes left at the old default follow.
+            if (hdrLevels.Value < 3)
+            {
+                if (System.Math.Abs(EchoLevel.Value - 1f) < 0.001f) EchoLevel.Value = 1.5f;
+                hdrLevels.Value = 3;
             }
             // 1.4 made the reverb about ten times louder at the same setting: a slider pushed past 100% to hear the old one comes back once.
             var levels = cfg.Bind(au, "Levels", 1, "Which loudness the reverb setting was chosen for; the plugin keeps this up to date.");
@@ -203,8 +216,7 @@ namespace CW.Kex
             HdrBloom = cfg.Bind(gr, "HdrBloom", 0.6f, "Glow around very bright things (0-1.5).");
             HdrMuzzleFlash = cfg.Bind(gr, "HdrMuzzleFlash", true, "Gunfire and explosions light the world around them and glow.");
             HdrSunGlow = cfg.Bind(gr, "HdrSunGlow", true, "The sun glows in the sky and hides behind buildings.");
-            PhysXEffects = cfg.Bind(gr, "PhysXEffects", 0, "PhysX effects: 0 off, 1 low, 2 high. Chips from bullet hits, bouncing brass, rubble from explosions.");
-            PhysXCasings = cfg.Bind(gr, "PhysXCasings", true, "Empty cases drop from the gun and ring on the floor.");
+            PhysXEffects = cfg.Bind(gr, "PhysXEffects", 0, "PhysX effects: 0 off, 1 low, 2 high. Explosions tear up the ground into rubble and embers that stay where they land; bullets knock chips off what they hit.");
 
             const string ds = "Display";
             Renderer = cfg.Bind(ds, "Renderer", "Direct3D9", "Direct3D9 or Direct3D11. Read by \"Play Contract Wars.cmd\" when the game starts; Direct3D11 is needed for HDR output.");

@@ -143,6 +143,21 @@ namespace CW.Kex.Fx.Tests
         }
 
         [Fact]
+        public void A_narrower_window_drops_more_and_full_strength_twice_cuts_twice_as_deep()
+        {
+            var wide = new HdrWindow();
+            var narrow = new HdrWindow();
+            narrow.SetRange(24f);
+            wide.Push(OwnRifle);
+            narrow.Push(OwnRifle);
+            float atWide = wide.Cut(Footstep, 1f, 45f), atNarrow = narrow.Cut(Footstep, 1f, 45f);
+            Assert.True(atNarrow > atWide, "narrow " + atNarrow + " dB, wide " + atWide + " dB");
+            Assert.Equal(2f * wide.Cut(90f, 1f, 45f), wide.Cut(90f, 2f, 45f), 3);
+            narrow.SetRange(5f);
+            Assert.Equal(20f, narrow.Range);
+        }
+
+        [Fact]
         public void Pan_keeps_power()
         {
             float l, r;

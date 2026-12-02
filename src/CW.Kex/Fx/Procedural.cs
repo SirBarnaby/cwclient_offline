@@ -355,41 +355,6 @@ namespace CW.Kex.Fx
             return Clip("kex thunder", data);
         }
 
-        /// <summary>A brass casing touching the floor.</summary>
-        internal static AudioClip Tink(int seed)
-        {
-            int n = Rate / 5;
-            var data = new float[n];
-            var rng = new System.Random(seed);
-            float f1 = 3800f + (float)rng.NextDouble() * 900f, f2 = f1 * 2.71f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                data[i] = (Mathf.Sin(t * f1 * 6.2832f) * Mathf.Exp(-t * 38f) + 0.5f * Mathf.Sin(t * f2 * 6.2832f) * Mathf.Exp(-t * 60f)) * 0.5f;
-            }
-            return Clip("kex tink", data);
-        }
-
-        /// <summary>A drop falling into water: a short plip that rises in pitch as the bubble rings.</summary>
-        internal static AudioClip Drip(int seed)
-        {
-            int n = Rate / 12;
-            var data = new float[n];
-            var rng = new System.Random(seed);
-            float f0 = 900f + (float)rng.NextDouble() * 900f;
-            double phase = 0.0;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                float f = f0 * (1f + t * 22f);
-                phase += f * 6.2832 / Rate;
-                float tap = i < 40 ? (float)(rng.NextDouble() * 2.0 - 1.0) * (1f - i / 40f) * 0.4f : 0f;
-                data[i] = (float)Math.Sin(phase) * Mathf.Exp(-t * 70f) * Mathf.Clamp01(t * 3000f) + tap;
-            }
-            Normalize(data, 0.8f);
-            return Clip("kex drip", data);
-        }
-
         private static void Normalize(float[] data, float peak)
         {
             float max = 0.0001f;

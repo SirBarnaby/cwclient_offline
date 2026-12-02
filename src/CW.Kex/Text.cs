@@ -128,6 +128,9 @@ namespace CW.Kex
         internal static string SmoothCrouch => T("Crouch and stand smoothly", "Плавно приседать и вставать");
         internal static string CrouchTime => T("Crouch time", "Время приседания");
         internal static string LenientJump => T("Forgiving jumps (Half-Life 2 style)", "Прощающие прыжки (как в Half-Life 2)");
+        internal static string WalkingBob => T("Walking bob", "Покачивание при ходьбе");
+        internal static string[] WalkingBobStyles => Ru ? new[] { "Игровое", "Человеческое" } : new[] { "Game's own", "Human" };
+        internal static string WalkingBobAmount => T("Walking bob strength", "Сила покачивания");
         internal static string JumpBob => T("Jump and landing bob", "Покачивание при прыжке и приземлении");
         internal static string TarkovRecoil => T("Tarkov recoil (0.12)", "Отдача как в Tarkov (0.12)");
         internal static string TarkovRecoilStrength => T("Tarkov recoil strength", "Сила отдачи Tarkov");
@@ -154,6 +157,8 @@ namespace CW.Kex
         internal static string GunfireHeader => T("GUNFIRE", "ВЫСТРЕЛЫ");
         internal static string GunfireEchoes => T("Echoes off trees, hills and buildings", "Эхо от деревьев, холмов и зданий");
         internal static string EchoLevel => T("Echo level", "Громкость эха");
+        internal static string EchoTail => T("Echo tail", "Длина эха");
+        internal static string HdrRange => T("Heard at once", "Слышно сразу");
         internal static string AudioHdrHeader => T("AUDIO HDR", "АУДИО HDR");
         internal static string HdrRecovery => T("Hearing comes back in", "Слух возвращается за");
         internal static string AudioHdrNote => T("After a shot or a blast the quiet sounds drop away and fade back in; in a heavy firefight mostly the guns are heard. A louder bang takes longer to come back from.",
@@ -199,7 +204,6 @@ namespace CW.Kex
             : T("On, but Windows has HDR off for this display: the picture is the normal one.", "Вкл., но HDR в Windows для дисплея отключён: картинка обычная.");
         internal static string HdrOutFailed(string why) => T("HDR output could not start (" + why + ").", "Вывод HDR не запустился (" + why + ").");
         internal static string PhysX => T("PhysX effects", "Эффекты PhysX");
-        internal static string PhysXCasings => T("Shell casings", "Гильзы");
 
         /// <summary>The caption on a player tab of the main menu, above its number (like "set" on the weapon-set tabs).</summary>
         internal static string PlayerTab => T("player", "игрок");
