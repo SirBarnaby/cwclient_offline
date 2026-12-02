@@ -73,6 +73,9 @@ namespace CW.Kex
         internal static ConfigEntry<bool> MuffleBehindWalls;
         internal static ConfigEntry<bool> ReverbPerSound;
         internal static ConfigEntry<float> AudioHdr;
+        internal static ConfigEntry<float> HdrRecovery;
+        internal static ConfigEntry<bool> GunfireEchoes;
+        internal static ConfigEntry<float> EchoLevel;
 
         // Weather, HDR and PhysX effects (Settings > CW Kex > Graphics).
         internal static ConfigEntry<int> RainQuality;
@@ -169,7 +172,17 @@ namespace CW.Kex
             MuffleBehindWalls = cfg.Bind(au, "MuffleBehindWalls", true, "With Steam Audio on, sounds with a wall between you and them lose their highs.");
             ReverbPerSound = cfg.Bind(au, "ReverbPerSound", true, "Each sound sends its own share to the reverb: gunfire most, footsteps and reloads little, hits on you and the interface none. Off sends the whole mix.");
             FarGunfire = cfg.Bind(au, "FarGunfire", true, "Gunfire and blasts carry far: loud a long way off, dulled by the distance the sound travelled.");
-            AudioHdr = cfg.Bind(au, "LoudMoments", 0.7f, "Audio HDR (0-1): after a shot or a blast close by, everything quieter drops and goes dull, then comes back over one to two seconds. 0 is off.");
+            GunfireEchoes = cfg.Bind(au, "GunfireEchoes", true, "Gunfire and blasts echo back off the trees, hills and buildings around you; far gunfire rolls round the map.");
+            EchoLevel = cfg.Bind(au, "EchoLevel", 1f, "How loud the echoes are (0-2).");
+            AudioHdr = cfg.Bind(au, "LoudMoments", 1f, "Audio HDR (0-1): after a shot or a blast the quiet sounds drop away and fade back in; in a heavy firefight mostly the guns are heard. 0 is off.");
+            HdrRecovery = cfg.Bind(au, "HdrRecovery", 2.5f, "Seconds until the quiet sounds are back after a rifle shot at your ear (1-5); a louder bang takes longer.");
+            // 1.8 rebuilt audio HDR as a loudness window: the old, much gentler setting is raised to full once.
+            var hdrLevels = cfg.Bind(au, "HdrLevels", 1, "Which audio HDR the LoudMoments setting was chosen for; the plugin keeps this up to date.");
+            if (hdrLevels.Value < 2)
+            {
+                AudioHdr.Value = 1f;
+                hdrLevels.Value = 2;
+            }
             // 1.4 made the reverb about ten times louder at the same setting: a slider pushed past 100% to hear the old one comes back once.
             var levels = cfg.Bind(au, "Levels", 1, "Which loudness the reverb setting was chosen for; the plugin keeps this up to date.");
             if (levels.Value < 2)

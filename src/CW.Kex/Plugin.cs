@@ -14,7 +14,7 @@ namespace CW.Kex
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.cw.kex";
-        public const string Version = "1.7.1";
+        public const string Version = "1.8.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;

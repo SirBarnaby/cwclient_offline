@@ -20,18 +20,20 @@ namespace CW.Kex.Effects
         private static GameObject _spawned;
         private static float _nextSweep;
 
-        /// <summary>Every frame from the runner: loops of the place are handed to the loudness mixer.</summary>
+        /// <summary>
+        /// Every frame from the runner: sounds of the place that never pass through <c>Audio.Play</c>
+        /// (the map's own loops and placed sounds, the weather) are handed to the loudness mixer.
+        /// </summary>
         internal static void Tick()
         {
             if (!FxHost.InMatch || Time.realtimeSinceStartup < _nextSweep) return;
             _nextSweep = Time.realtimeSinceStartup + 2f;
             foreach (AudioSource s in (AudioSource[])UnityEngine.Object.FindObjectsOfType(typeof(AudioSource)))
             {
-                if (!s.loop || !s.isPlaying || s.GetComponent<KexVoice>() != null) continue;
+                if (!s.isPlaying || Loudness.Knows(s) || (!s.loop && !KexVoice.Positioned(s)) || s.GetComponent<KexVoice>() != null) continue;
                 var auto = s.GetComponent<AutoSound>();
                 if (auto != null && (auto.type == SoundType.music || auto.type == SoundType.radio)) continue;
-                if (s.GetComponent<BaseWeapon>() != null) continue;
-                Loudness.Ambient(s);
+                if (s.GetComponent<BaseWeapon>() == null) Loudness.Ambient(s);
             }
         }
 
@@ -50,15 +52,19 @@ namespace CW.Kex.Effects
             _spawned = null;
         }
 
-        /// <summary>Ends the call: the spawned object (if any) gets <paramref name="kind"/>.</summary>
-        private static void End(SoundKind kind)
+        /// <summary>Ends the call: the spawned object (if any) gets <paramref name="kind"/>; <paramref name="silenced"/> for a suppressed shot.</summary>
+        private static void End(SoundKind kind, bool silenced = false)
         {
             _inPlay = false;
             GameObject go = _spawned;
             _spawned = null;
             if (go == null) return;
             var v = go.GetComponent<KexVoice>();
-            if (v != null) v.Kind = kind;
+            if (v == null) return;
+            v.Kind = kind;
+            v.Silenced = silenced;
+            // The sound is playing now: its echoes are planned before its first block is mixed.
+            v.Begin();
         }
 
         // ------------------------------------------------------------------ the four ways in
@@ -92,7 +98,7 @@ namespace CW.Kex.Effects
         private static void HeldFinalizer(PoolItem poolItem, AudioClip clip, float minDistance, float maxDistance)
         {
             SoundKind kind = _spawned == null ? SoundKind.Unknown : Held(poolItem, clip, minDistance, maxDistance);
-            End(kind);
+            End(kind, kind == SoundKind.Gunshot && poolItem != null && Silenced(poolItem.GetComponent<BaseWeapon>()));
             // A footstep in the rain splashes where the foot came down.
             if (kind == SoundKind.Movement && poolItem != null && Fx.Weather.WeatherDirector.Splashy)
             {
@@ -170,6 +176,13 @@ namespace CW.Kex.Effects
             // Footsteps (yours and everyone's) are played at the step distances.
             if (Mathf.Approximately(min, CVars.pl_minStepDistance) && Mathf.Approximately(max, CVars.pl_maxStepDistance)) return SoundKind.Movement;
             return SoundKind.Unknown;
+        }
+
+        /// <summary>True when <paramref name="gun"/> has a suppressor on (the game's own test, which also picks its quieter sounds).</summary>
+        internal static bool Silenced(BaseWeapon gun)
+        {
+            try { return gun != null && gun.SS; }
+            catch (Exception) { return false; }
         }
 
         private static bool PlacementBlast(SoundFactory f, AudioClip clip)

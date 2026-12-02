@@ -335,7 +335,7 @@ namespace CW.Kex.Fx.Weather
             else if (volume <= 0.005f && _loop.isPlaying) _loop.Stop();
             // Indoors the rain is a dull drumming on the roof.
             // After a bang close by the ear hears it dull too, like everything else quiet.
-            _muffle.cutoffFrequency = Mathf.Min(Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky), Audio.Loudness.Cutoff(1f));
+            _muffle.cutoffFrequency = Mathf.Min(Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky), Audio.Loudness.AmbientCutoff);
         }
 
         private static void EnsureRig()

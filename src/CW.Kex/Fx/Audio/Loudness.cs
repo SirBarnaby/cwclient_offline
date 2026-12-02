@@ -1,86 +1,100 @@
 using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 
 namespace CW.Kex.Fx.Audio
 {
     /// <summary>
-    /// Loud moments. A shot or a blast close by takes over the ear: right after the bang everything
-    /// quieter drops away and goes dull, then comes back over one to two seconds, the way a game
-    /// mixer with a high dynamic range (or a real ear) recovers. The drop comes back evenly in
-    /// decibels, so the return is heard as a slope and not a snap. Your own gun and blasts are never
-    /// lowered, nor bullets passing you and what happens to you; other people's gunfire gives way a
-    /// little, so your own shooting stands over a firefight further off.
+    /// Audio HDR. Every sound gets a rough loudness at the ear (its kind's level a metre away, less
+    /// 6 dB for each doubling of distance) and the <see cref="HdrWindow"/> decides how far it drops:
+    /// right after a shot the quiet world (wind, birds, footsteps, reloads, far voices) is gone and
+    /// comes back over two to three seconds, longer after a louder bang; in a heavy firefight only
+    /// the guns are left. Sounds are lowered through their own volume, so this works whether or not
+    /// Unity runs the voices' filters; where it does, a lowered sound is also dulled.
     /// </summary>
     internal static class Loudness
     {
-        /// <summary>Deepest drop at the strongest setting, in decibels.</summary>
-        private const float DepthDb = 18f;
-        private const float Hold = 0.08f;
-        /// <summary>Seconds from a full-strength moment back to nothing (a blast next to you runs longer).</summary>
-        private const float Recover = 1.6f;
+        // Rough level of each kind a metre away, in dB (SoundKind order). Plain is never touched.
+        private static readonly float[] AtOneMetre = { 84f, 140f, 150f, 98f, 104f, 94f, 72f, 72f, 0f, 62f };
 
-        private static float _level, _holdUntil, _lastTick;
-        private static volatile float _depth;
+        // The most each kind is lowered by, in dB: guns and blasts stay in the choir, the quiet world can vanish.
+        private static readonly float[] MostCut = { 36f, 18f, 12f, 30f, 6f, 30f, 42f, 42f, 0f, 45f };
 
-        private sealed class Loop
+        /// <summary>Your own reloads and weapon changes stay within reach, so you can still tell your gun is ready.</summary>
+        private const float OwnHandlingCut = 14f;
+
+        /// <summary>A silenced shot at the shooter's ear, in dB (an open rifle is 140).</summary>
+        private const float SilencedShot = 118f;
+
+        private static readonly HdrWindow Window = new HdrWindow();
+        private static float _lastTick, _strength;
+        private static int _matchSeen = -1;
+        private static float _reportAt;
+
+        /// <summary>A sound of the place (not a <see cref="KexVoice"/>) that is lowered with the rest.</summary>
+        private sealed class World
         {
             public AudioSource Source;
-            public float Base, Applied;
+            public SoundKind Kind;
+            public readonly HeldVolume Volume = new HeldVolume();
         }
 
-        private static readonly List<Loop> Loops = new List<Loop>();
-        private static readonly Dictionary<int, Loop> LoopById = new Dictionary<int, Loop>();
+        private static readonly List<World> Worlds = new List<World>();
+        private static readonly Dictionary<int, World> WorldById = new Dictionary<int, World>();
 
-        /// <summary>How far a sound of <paramref name="kind"/> gives way (0 never, 1 fully); <paramref name="own"/>: at the ear.</summary>
-        internal static float YieldOf(SoundKind kind, bool own)
+        /// <summary>Rough loudness at the ear of a sound of <paramref name="kind"/>, <paramref name="distance"/> metres off.</summary>
+        internal static float Level(SoundKind kind, float distance, bool own, bool silenced)
         {
-            if (kind == SoundKind.Gunshot) return own ? 0f : 0.45f;
-            return SoundKinds.Yield(kind);
+            float at = silenced && kind == SoundKind.Gunshot ? SilencedShot : AtOneMetre[(int)kind];
+            // A loop of the place is heard the same wherever you stand.
+            if (kind == SoundKind.Ambient) return at;
+            float d = own ? 1.5f : Mathf.Max(distance, 1f);
+            return at - 20f * Mathf.Log10(d);
         }
 
-        /// <summary>How much of a sound that gives way by <paramref name="yield"/> is let through now (0 to 1).</summary>
-        internal static float Gain(float yield)
+        /// <summary>How many dB a sound of <paramref name="kind"/> at <paramref name="level"/> is lowered by now.</summary>
+        internal static float CutDb(SoundKind kind, float level, bool own)
         {
-            float d = _depth * yield;
-            return d <= 0.0001f ? 1f : Mathf.Pow(10f, -DepthDb * d / 20f);
+            float most = own && kind == SoundKind.Handling ? OwnHandlingCut : MostCut[(int)kind];
+            return Window.Cut(level, _strength, most);
         }
 
-        /// <summary>The highest frequency (Hz) a stunned ear hears of a sound that gives way by <paramref name="yield"/>.</summary>
-        internal static float Cutoff(float yield)
+        /// <summary>The highest frequency (Hz) left of a sound lowered by <paramref name="cutDb"/>: a stunned ear loses the highs first.</summary>
+        internal static float Dull(float cutDb)
         {
-            float d = Mathf.Clamp01(_depth * yield);
+            float d = Mathf.Clamp01(cutDb / 36f);
             if (d <= 0.02f) return 22050f;
-            // Glides on a log scale from full range down to about 1.8 kHz at the deepest.
-            return Mathf.Exp(Mathf.Lerp(Mathf.Log(22050f), Mathf.Log(1800f), d * d));
+            return Mathf.Exp(Mathf.Lerp(LogFull, LogDull, d * d));
         }
 
-        /// <summary>Something loud reached the ear: 1 is your own rifle, more for a blast next to you.</summary>
-        internal static void Hit(float amount)
+        private static readonly float LogFull = Mathf.Log(22050f), LogDull = Mathf.Log(1800f);
+
+        /// <summary>
+        /// Lowers <paramref name="source"/> (kept in <paramref name="volume"/>) for the loudness of the
+        /// moment; returns the cut in dB. One rule for the voices and the sounds of the place.
+        /// </summary>
+        internal static float Lower(HeldVolume volume, AudioSource source, SoundKind kind, float distance, bool own, bool silenced)
         {
-            if (amount <= 0f) return;
-            if (amount > _level) _level = Mathf.Min(1.3f, amount);
-            _holdUntil = Time.realtimeSinceStartup + Hold;
+            float cut = kind == SoundKind.Plain ? 0f : CutDb(kind, Level(kind, distance, own, silenced), own);
+            volume.Apply(source, cut);
+            return cut;
         }
 
-        /// <summary>A shot at <paramref name="at"/>; <paramref name="own"/> for the player's own gun.</summary>
-        internal static void Gunshot(Vector3 at, bool own)
+        /// <summary>How far the wind and rain of the place are dulled now (Hz).</summary>
+        internal static float AmbientCutoff => Dull(CutDb(SoundKind.Ambient, AtOneMetre[(int)SoundKind.Ambient], false));
+
+        /// <summary>A shot at <paramref name="at"/>; <paramref name="own"/> for the player's own gun, <paramref name="silenced"/> with a suppressor on.</summary>
+        internal static void Gunshot(Vector3 at, bool own, bool silenced)
         {
-            if (own) { Hit(0.85f); return; }
-            float d = EarDistance(at);
-            if (d >= 0f) Hit(Near(d, 3f, 0.9f));
+            float d = own ? 0f : EarDistance(at);
+            if (d < 0f) return;
+            Window.Push(Level(SoundKind.Gunshot, d, own, silenced));
         }
 
         internal static void Explosion(Vector3 at)
         {
             float d = EarDistance(at);
-            if (d >= 0f) Hit(Near(d, 6f, 1.3f));
-        }
-
-        /// <summary>How hard a bang <paramref name="d"/> metres off hits: full within <paramref name="close"/>, nothing below a third of it.</summary>
-        internal static float Near(float d, float close, float full)
-        {
-            float heard = Mathf.Sqrt(close / Mathf.Max(d, close));
-            return Mathf.Clamp01((heard - 0.3f) / 0.7f) * full;
+            if (d >= 0f) Window.Push(Level(SoundKind.Explosion, d, false, false));
         }
 
         private static float EarDistance(Vector3 at)
@@ -88,54 +102,128 @@ namespace CW.Kex.Fx.Audio
             return FxHost.Ear != null ? Vector3.Distance(at, FxHost.Ear.transform.position) : -1f;
         }
 
-        /// <summary>Steps the moment: hold, then an even return in decibels (testable without Unity's clock).</summary>
-        internal static float Step(float level, float dt, bool holding)
+        // Sounds of the plugin's own (the echoes, the self-test's probe) that are not sounds of the place.
+        private static readonly HashSet<int> Left = new HashSet<int>();
+
+        /// <summary><paramref name="source"/> is the plugin's own and is never lowered as a sound of the place.</summary>
+        internal static void Leave(AudioSource source)
         {
-            if (holding || level <= 0f) return level;
-            // Stronger moments take longer to come back from: 1.6 s for a rifle, about 2 s for a blast.
-            float span = Recover * (0.75f + 0.25f * Mathf.Max(level, 1f));
-            level -= dt / span;
-            return level < 0.002f ? 0f : level;
+            if (source != null) Left.Add(source.GetInstanceID());
         }
 
-        /// <summary>A loop of the place (wind, rain, ambience) gives way under loud moments from now on.</summary>
+        /// <summary>True when <paramref name="source"/> is already looked after here or is to be left alone.</summary>
+        internal static bool Knows(AudioSource source)
+        {
+            int id = source.GetInstanceID();
+            return Left.Contains(id) || WorldById.ContainsKey(id);
+        }
+
+        /// <summary>A sound of the place (a loop, or a positioned sound of the map) is lowered with the rest from now on.</summary>
         internal static void Ambient(AudioSource source)
         {
-            if (source == null) return;
+            if (source == null || Knows(source)) return;
             int id = source.GetInstanceID();
-            Loop l;
-            if (LoopById.TryGetValue(id, out l) && l.Source == source) return;
-            l = new Loop { Source = source, Base = source.volume, Applied = source.volume };
-            LoopById[id] = l;
-            Loops.Add(l);
+            var w = new World { Source = source, Kind = source.loop ? SoundKind.Ambient : SoundKind.Unknown };
+            w.Volume.Take(source);
+            WorldById[id] = w;
+            Worlds.Add(w);
         }
 
         internal static void Tick()
         {
-            float strength = FxHost.InMatch ? Mathf.Clamp01(KexConfig.AudioHdr.Value) : 0f;
             float now = Time.realtimeSinceStartup;
             float dt = Mathf.Clamp(now - _lastTick, 0f, 0.25f);
             _lastTick = now;
-            _level = Step(_level, dt, now <= _holdUntil);
-            _depth = strength * Mathf.Clamp(_level, 0f, 1.3f);
-
-            float loopGain = Gain(SoundKinds.Yield(SoundKind.Ambient));
-            for (int i = Loops.Count - 1; i >= 0; i--)
+            if (_matchSeen != FxHost.MatchSerial)
             {
-                Loop l = Loops[i];
-                if (l.Source == null) { Loops.RemoveAt(i); continue; }
-                // Someone else set the volume since (the game's settings, the weather): that is the new level.
-                if (Mathf.Abs(l.Source.volume - l.Applied) > 0.0005f) l.Base = l.Source.volume;
-                l.Applied = l.Base * loopGain;
-                l.Source.volume = l.Applied;
+                // A new match starts in a quiet world.
+                _matchSeen = FxHost.MatchSerial;
+                Window.Reset();
+                _reportAt = now + 60f;
+                VoiceStats.Reset();
             }
-            if (LoopById.Count > Loops.Count + 32) Rebuild();
+            _strength = FxHost.InMatch ? Mathf.Clamp01(KexConfig.AudioHdr.Value) : 0f;
+            Window.SetRecovery(KexConfig.HdrRecovery.Value);
+            Window.Step(dt);
+
+            Transform ear = FxHost.Ear != null ? FxHost.Ear.transform : null;
+            for (int i = Worlds.Count - 1; i >= 0; i--)
+            {
+                World w = Worlds[i];
+                AudioSource s = w.Source;
+                if (s == null || !s.isPlaying)
+                {
+                    // Stopped: its own volume back, and the sweep takes it up again if it plays again.
+                    w.Volume.Release(s);
+                    Worlds.RemoveAt(i);
+                    if (s != null) WorldById.Remove(s.GetInstanceID());
+                    continue;
+                }
+                float d = ear != null && KexVoice.Positioned(s) ? Vector3.Distance(ear.position, s.transform.position) : 0f;
+                Lower(w.Volume, s, w.Kind, d, false, false);
+            }
+            if (WorldById.Count > Worlds.Count + 32) Rebuild();
+
+            if (FxHost.InMatch && now >= _reportAt)
+            {
+                _reportAt = float.MaxValue;
+                Plugin.Log.LogInfo(Report());
+            }
+        }
+
+        /// <summary>What the mix has seen this match, in one line (written to the log a minute into a match).</summary>
+        internal static string Report()
+        {
+            var b = new StringBuilder("audio HDR: strength ").Append((_strength * 100f).ToString("F0")).Append("%, top ").Append(Window.Top.ToString("F0"))
+                .Append(" dB, ").Append(Window.Rate.ToString("F1")).Append(" shots/s; ").Append(VoiceStats.Describe())
+                .Append("; echo output ").Append(Echoes.OutBlocks).Append(" blocks; ").Append(Worlds.Count).Append(" sounds of the place");
+            int named = 0;
+            for (int i = 0; i < Worlds.Count && named < 6; i++)
+            {
+                AudioSource s = Worlds[i].Source;
+                if (s == null || s.clip == null) continue;
+                b.Append(named == 0 ? " (" : ", ").Append(s.clip.name);
+                named++;
+            }
+            if (named > 0) b.Append(')');
+            return b.ToString();
         }
 
         private static void Rebuild()
         {
-            LoopById.Clear();
-            for (int i = 0; i < Loops.Count; i++) LoopById[Loops[i].Source.GetInstanceID()] = Loops[i];
+            WorldById.Clear();
+            for (int i = 0; i < Worlds.Count; i++) WorldById[Worlds[i].Source.GetInstanceID()] = Worlds[i];
+        }
+    }
+
+    /// <summary>
+    /// The volume a sound was given by whoever started it, and what the HDR mix made of it. When the
+    /// game (or the weather, or the settings) sets the volume again, that is the new level to lower from.
+    /// </summary>
+    internal sealed class HeldVolume
+    {
+        private float _base = -1f, _applied = -1f;
+
+        internal void Take(AudioSource s)
+        {
+            _base = s.volume;
+            _applied = s.volume;
+        }
+
+        /// <summary>Sets the sound to its own volume lowered by <paramref name="cutDb"/>.</summary>
+        internal void Apply(AudioSource s, float cutDb)
+        {
+            if (_base < 0f || Mathf.Abs(s.volume - _applied) > 0.0005f) _base = s.volume;
+            float v = cutDb <= 0.01f ? _base : _base * Mathf.Pow(10f, -cutDb / 20f);
+            if (Mathf.Abs(v - s.volume) > 0.0001f) s.volume = v;
+            _applied = s.volume;
+        }
+
+        /// <summary>Gives the sound its own volume back (it stops being looked after).</summary>
+        internal void Release(AudioSource s)
+        {
+            if (s != null && _base >= 0f && Mathf.Abs(s.volume - _applied) <= 0.0005f) s.volume = _base;
+            _base = _applied = -1f;
         }
     }
 }

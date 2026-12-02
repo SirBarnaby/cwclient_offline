@@ -12,6 +12,17 @@ namespace CW.Kex.Fx.Audio
     /// </summary>
     internal static class Acoustics
     {
+        /// <summary>What a collider is to sound.</summary>
+        internal enum Surface : byte
+        {
+            /// <summary>A volume of air: invisible fences, triggers, wind zones.</summary>
+            Air,
+            /// <summary>Leaves, bushes, nets: sound goes through, but a stand of trees still scatters an echo back.</summary>
+            Soft,
+            /// <summary>Walls, rock, ground: sound stops and reflects.</summary>
+            Hard
+        }
+
         // Lower case parts of object names that mark volumes rather than surfaces.
         private static readonly string[] AirNames =
         {
@@ -21,36 +32,43 @@ namespace CW.Kex.Fx.Audio
 
         private static readonly string[] SoftNames = { "tree", "leaf", "leaves", "bush", "grass", "foliage", "listva", "kust", "derevo" };
 
-        private static readonly Dictionary<int, bool> Known = new Dictionary<int, bool>();
+        private static readonly Dictionary<int, Surface> Known = new Dictionary<int, Surface>();
         private static int _knownFor = -1;
 
         /// <summary>True when sound passes <paramref name="c"/> as if it were not there.</summary>
         internal static bool Passes(Collider c)
         {
-            if (c == null) return true;
+            return Of(c) != Surface.Hard;
+        }
+
+        /// <summary>What <paramref name="c"/> is to sound (remembered per collider for the match).</summary>
+        internal static Surface Of(Collider c)
+        {
+            if (c == null) return Surface.Air;
             if (_knownFor != FxHost.MatchSerial)
             {
                 _knownFor = FxHost.MatchSerial;
                 Known.Clear();
             }
             int id = c.GetInstanceID();
-            bool passes;
-            if (Known.TryGetValue(id, out passes)) return passes;
-            passes = Decide(c);
-            Known[id] = passes;
-            return passes;
+            Surface surface;
+            if (Known.TryGetValue(id, out surface)) return surface;
+            surface = Decide(c);
+            Known[id] = surface;
+            return surface;
         }
 
-        private static bool Decide(Collider c)
+        private static Surface Decide(Collider c)
         {
-            if (c.isTrigger) return true;
+            if (c.isTrigger) return Surface.Air;
             string name = c.name.ToLowerInvariant();
-            if (Has(name, AirNames) || StartsWord(name, SoftNames)) return true;
+            if (Has(name, AirNames)) return Surface.Air;
+            if (StartsWord(name, SoftNames)) return Surface.Soft;
             // Wind volumes are named "wind", "wind_2" and so on; windows are walls.
-            if (name.StartsWith("wind", System.StringComparison.Ordinal) && !name.StartsWith("window", System.StringComparison.Ordinal)) return true;
+            if (name.StartsWith("wind", System.StringComparison.Ordinal) && !name.StartsWith("window", System.StringComparison.Ordinal)) return Surface.Air;
 
             Renderer shown = c.GetComponent<Renderer>();
-            if (shown == null || !shown.enabled) return IsInvisibleFence(c);
+            if (shown == null || !shown.enabled) return IsInvisibleFence(c) ? Surface.Air : Surface.Hard;
 
             // Cut-out surfaces (leaves, chain-link, nets) are mostly holes. Glass is not: it is drawn
             // as plain transparent and stops sound well enough, so only cut-outs count.
@@ -60,9 +78,9 @@ namespace CW.Kex.Fx.Audio
                 string shader = m.shader.name;
                 if (shader.IndexOf("Cutout", System.StringComparison.OrdinalIgnoreCase) >= 0
                     || shader.IndexOf("Particles", System.StringComparison.OrdinalIgnoreCase) >= 0
-                    || shader.IndexOf("Tree", System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                    || shader.IndexOf("Tree", System.StringComparison.OrdinalIgnoreCase) >= 0) return Surface.Soft;
             }
-            return false;
+            return Surface.Hard;
         }
 
         /// <summary>

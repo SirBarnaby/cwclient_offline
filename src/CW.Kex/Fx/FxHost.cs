@@ -80,17 +80,37 @@ namespace CW.Kex.Fx
         /// </summary>
         internal static bool SoundRay(Vector3 from, Vector3 direction, float reach, out RaycastHit nearest)
         {
+            Audio.Acoustics.Surface surface;
+            return SurfaceRay(from, direction, reach, Audio.Acoustics.Surface.Hard, out nearest, out surface);
+        }
+
+        /// <summary>
+        /// The nearest surface that throws an echo back along a ray: walls, rock and ground, and also
+        /// trees and bushes (a stand of trees scatters sound back), but not air volumes or soldiers.
+        /// </summary>
+        internal static bool EchoRay(Vector3 from, Vector3 direction, float reach, out RaycastHit nearest, out Audio.Acoustics.Surface surface)
+        {
+            return SurfaceRay(from, direction, reach, Audio.Acoustics.Surface.Soft, out nearest, out surface);
+        }
+
+        /// <summary>The nearest piece of the map along a ray that is at least <paramref name="stopsAt"/> to sound, through soldiers.</summary>
+        private static bool SurfaceRay(Vector3 from, Vector3 direction, float reach, Audio.Acoustics.Surface stopsAt, out RaycastHit nearest, out Audio.Acoustics.Surface surface)
+        {
+            surface = Audio.Acoustics.Surface.Air;
             if (!MapRay(from, direction, reach, out nearest)) return false;
-            if (!Audio.Acoustics.Passes(nearest.collider)) return true;
+            surface = Audio.Acoustics.Of(nearest.collider);
+            if (surface >= stopsAt) return true;
 
             bool found = false;
             RaycastHit[] hits = Physics.RaycastAll(from, direction, reach, SolidMask);
             for (int i = 0; i < hits.Length; i++)
             {
                 Collider c = hits[i].collider;
-                if (IsSoldier(c) || Audio.Acoustics.Passes(c)) continue;
-                if (found && hits[i].distance >= nearest.distance) continue;
+                if (IsSoldier(c) || (found && hits[i].distance >= nearest.distance)) continue;
+                Audio.Acoustics.Surface s = Audio.Acoustics.Of(c);
+                if (s < stopsAt) continue;
                 nearest = hits[i];
+                surface = s;
                 found = true;
             }
             return found;
@@ -141,7 +161,8 @@ namespace CW.Kex.Fx
         // make a new one every frame.
         private static readonly Action ReverbTick = Audio.Reverb.Tick, OcclusionTick = Audio.Occlusion.Tick,
             WeatherTick = Weather.WeatherDirector.Tick, HdrTick = Hdr.HdrPipeline.Tick, DebrisTick = Debris.DebrisField.Tick,
-            SunTick = SceneLights.Tick, SpeakersTick = Split.PlayerSpeakers.Tick, LoudnessTick = Audio.Loudness.Tick;
+            SunTick = SceneLights.Tick, SpeakersTick = Split.PlayerSpeakers.Tick, LoudnessTick = Audio.Loudness.Tick,
+            EchoesTick = Audio.Echoes.Tick;
 
         /// <summary>
         /// Every frame from the plugin's runner; <paramref name="view"/> is the player's camera while a
@@ -164,6 +185,7 @@ namespace CW.Kex.Fx
             Run("sun", SunTick);
             Run("player speakers", SpeakersTick);
             Run("loud moments", LoudnessTick);
+            Run("echoes", EchoesTick);
         }
 
         /// <summary>
@@ -180,14 +202,14 @@ namespace CW.Kex.Fx
             SolidMask &= ~(1 << layer);
         }
 
-        /// <summary>A gun fired at <paramref name="muzzle"/>; <paramref name="own"/> for the player's own gun.</summary>
-        internal static void OnGunshot(Vector3 muzzle, Vector3 forward, bool own)
+        /// <summary>A gun fired at <paramref name="muzzle"/>; <paramref name="own"/> for the player's own gun, <paramref name="silenced"/> with a suppressor on.</summary>
+        internal static void OnGunshot(Vector3 muzzle, Vector3 forward, bool own, bool silenced)
         {
             if (!InMatch || Off("gunshot")) return;
             try
             {
                 Audio.Reverb.OnGunshot(muzzle, own);
-                Audio.Loudness.Gunshot(muzzle, own);
+                Audio.Loudness.Gunshot(muzzle, own, silenced);
                 Weather.RainLights.Gunshot(muzzle + forward * 0.1f, own);
                 Hdr.MuzzleGlow.Flash(muzzle, forward, own);
                 Debris.DebrisField.Casing(muzzle, forward, own);
@@ -238,6 +260,7 @@ namespace CW.Kex.Fx
             Run("debris", Debris.DebrisField.Shutdown);
             Run("sun", SceneLights.Restore);
             Run("player speakers", Split.PlayerSpeakers.Shutdown);
+            Run("echoes", Audio.Echoes.Shutdown);
         }
 
         private static readonly System.Collections.Generic.Dictionary<string, int> Failures = new System.Collections.Generic.Dictionary<string, int>();

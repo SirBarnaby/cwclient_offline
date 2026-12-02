@@ -722,7 +722,7 @@ namespace CW.Kex.SelfTest
             {
                 for (int i = 0; i < 6; i++) Fx.FxHost.OnImpact(hit.point + UnityEngine.Random.insideUnitSphere * 0.3f, hit.normal);
                 Fx.FxHost.OnExplosion(hit.point + hit.normal * 0.2f, 5f);
-                Fx.FxHost.OnGunshot(cam.transform.position + cam.transform.forward * 1.2f, cam.transform.forward, false);
+                Fx.FxHost.OnGunshot(cam.transform.position + cam.transform.forward * 1.2f, cam.transform.forward, false, false);
                 yield return Wait(0.25f);
                 yield return Shot("14-debris-and-blast");
             }
@@ -746,6 +746,7 @@ namespace CW.Kex.SelfTest
             probeSource.loop = true;
             probeSource.volume = 0f;
             var probe = probeObject.AddComponent<SoundProbe>();
+            Fx.Audio.Loudness.Leave(probeSource);
             probeSource.Play();
             double clock = AudioSettings.dspTime;
             yield return Wait(12f);
@@ -755,6 +756,7 @@ namespace CW.Kex.SelfTest
             AudioListener.pause = wasPaused;
             AudioListener.volume = wasVolume;
             Line("reverb: " + Fx.Audio.Reverb.Status);
+            Line(Fx.Audio.Loudness.Report());
             Line("reverb: " + Fx.Audio.Reverb.Describe() + "; sound clock ran " + ran.ToString("F1") + " s of 12, the test's own sound got " + probeBlocks + " blocks"
                  + ", output " + AudioSettings.outputSampleRate + " Hz, " + AudioSettings.driverCaps + ", was paused " + wasPaused + ", volume " + wasVolume.ToString("F2"));
             bool ringing = Fx.Audio.Reverb.Status != null && Fx.Audio.Reverb.Status.IndexOf("ring", StringComparison.Ordinal) >= 0;

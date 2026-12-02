@@ -149,7 +149,15 @@ namespace CW.Kex
         internal static string Muffle => T("Muffle sounds behind walls", "Глушить звуки за стенами");
         internal static string ReverbPerSound => T("Loud sounds ring more than quiet ones", "Громкие звуки звучат в помещении сильнее тихих");
         internal static string FarGunfire => T("Gunfire carries far (dulled by distance)", "Выстрелы слышны далеко (глуше с расстоянием)");
-        internal static string LoudMoments => T("Loud moments (audio HDR)", "Громкие моменты (аудио HDR)");
+        internal static string LoudMoments => T("Audio HDR", "Аудио HDR");
+        internal static string[] SoundPages => Ru ? new[] { "ДИНАМИК", "РЕВЕРБ.", "ВЫСТРЕЛЫ" } : new[] { "SPEAKER", "REVERB", "GUNFIRE" };
+        internal static string GunfireHeader => T("GUNFIRE", "ВЫСТРЕЛЫ");
+        internal static string GunfireEchoes => T("Echoes off trees, hills and buildings", "Эхо от деревьев, холмов и зданий");
+        internal static string EchoLevel => T("Echo level", "Громкость эха");
+        internal static string AudioHdrHeader => T("AUDIO HDR", "АУДИО HDR");
+        internal static string HdrRecovery => T("Hearing comes back in", "Слух возвращается за");
+        internal static string AudioHdrNote => T("After a shot or a blast the quiet sounds drop away and fade back in; in a heavy firefight mostly the guns are heard. A louder bang takes longer to come back from.",
+                                                 "После выстрела или взрыва тихие звуки пропадают и плавно возвращаются; в плотной перестрелке слышны в основном выстрелы. После более громкого звука слух возвращается дольше.");
 
         internal static string RainDetail => T("Rain detail", "Детализация дождя");
         internal static string RainOnLens => T("Raindrops on the screen", "Капли на экране");

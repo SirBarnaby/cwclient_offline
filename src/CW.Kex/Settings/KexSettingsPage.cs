@@ -75,12 +75,7 @@ namespace CW.Kex.Settings
             gui.BeginGroup(inner, frozen);
             // The groups are tabs in the game's own strip, drawn the way the game draws GAME, VIDEO/AUDIO and CONTROLS.
             string[] groups = Text.KexGroups;
-            for (int i = 0; i < groups.Length; i++)
-            {
-                var at = new Vector2(TabX + i * TabStep, TabY);
-                if (i == _group) gui.ButtonSelected(new ButtonState(h: false, c: false, s: true), at, gui.server_window[14], gui.server_window[15], gui.server_window[16], groups[i], 15, "#FFFFFF");
-                else if (gui.Button(at, gui.server_window[14], gui.server_window[15], gui.server_window[16], groups[i], 15, "#FFFFFF").Clicked) _group = i;
-            }
+            _group = TabStrip(gui, groups, _group, new Vector2(TabX, TabY));
             // Where the game's tabs have OK.
             bool back = gui.Button(new Vector2(295f, 500f), gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1], Text.Back, 15, "#adb0af").Clicked;
 
@@ -150,7 +145,21 @@ namespace CW.Kex.Settings
             Note(gui, Text.GunGameNote);
         }
 
+        private static int _soundPage;
+
+        /// <summary>Three pages under SOUND, picked with the game's own tab buttons in a second row.</summary>
         private static void Sound(MainGUI gui)
+        {
+            _soundPage = SubTabs(gui, Text.SoundPages, _soundPage);
+            switch (_soundPage)
+            {
+                case 0: Speakers(gui); break;
+                case 1: SteamAudio(gui); break;
+                default: Gunfire(gui); break;
+            }
+        }
+
+        private static void Speakers(MainGUI gui)
         {
             Header(gui, Text.SecondSpeakerHeader);
             DeviceRow(gui, 0, Text.SecondSpeaker);
@@ -159,7 +168,10 @@ namespace CW.Kex.Settings
             if (newMenu != menu) KexConfig.SecondSpeakerPlays.Value = newMenu ? 1 : 0;
             _y += Step;
             Slide(gui, Text.Volume, KexConfig.SecondSpeakerVolume, 0f, 1f, Percent(KexConfig.SecondSpeakerVolume.Value), 0.01f);
+        }
 
+        private static void SteamAudio(MainGUI gui)
+        {
             Header(gui, Text.SteamAudioHeader);
             Check(gui, Text.SteamAudio, KexConfig.SteamAudio);
             bool on = KexConfig.SteamAudio.Value;
@@ -169,8 +181,38 @@ namespace CW.Kex.Settings
             Check(gui, Text.TraceMap, KexConfig.ReverbTrace, on);
             Check(gui, Text.Muffle, KexConfig.MuffleBehindWalls, on);
             Check(gui, Text.ReverbPerSound, KexConfig.ReverbPerSound, on);
+        }
+
+        private static void Gunfire(MainGUI gui)
+        {
+            Header(gui, Text.GunfireHeader);
             Check(gui, Text.FarGunfire, KexConfig.FarGunfire);
-            Slide(gui, Text.LoudMoments, KexConfig.AudioHdr, 0f, 1f, Percent(KexConfig.AudioHdr.Value), 0.01f);
+            Check(gui, Text.GunfireEchoes, KexConfig.GunfireEchoes);
+            Slide(gui, Text.EchoLevel, KexConfig.EchoLevel, 0f, 2f, Percent(KexConfig.EchoLevel.Value), 0.01f);
+            Header(gui, Text.AudioHdrHeader);
+            Slide(gui, Text.LoudMoments, KexConfig.AudioHdr, 0f, 1f, KexConfig.AudioHdr.Value <= 0f ? Text.Off : Percent(KexConfig.AudioHdr.Value), 0.01f);
+            Slide(gui, Text.HdrRecovery, KexConfig.HdrRecovery, 1f, 5f, KexConfig.HdrRecovery.Value.ToString("0.0") + Text.Seconds, 0.1f);
+            Note(gui, Text.AudioHdrNote, 3);
+        }
+
+        /// <summary>A second row of the game's tab buttons under the main strip; returns the one picked.</summary>
+        private static int SubTabs(MainGUI gui, string[] names, int picked)
+        {
+            picked = TabStrip(gui, names, picked, new Vector2(X, _y - 6f));
+            _y += Step + 12f;
+            return picked;
+        }
+
+        /// <summary>A row of tabs drawn the way the game draws GAME, VIDEO/AUDIO and CONTROLS; returns the one picked.</summary>
+        private static int TabStrip(MainGUI gui, string[] names, int picked, Vector2 origin)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                var at = new Vector2(origin.x + i * TabStep, origin.y);
+                if (i == picked) gui.ButtonSelected(new ButtonState(h: false, c: false, s: true), at, gui.server_window[14], gui.server_window[15], gui.server_window[16], names[i], 15, "#FFFFFF");
+                else if (gui.Button(at, gui.server_window[14], gui.server_window[15], gui.server_window[16], names[i], 15, "#FFFFFF").Clicked) picked = i;
+            }
+            return picked;
         }
 
         private static void Weather(MainGUI gui)

@@ -38,8 +38,16 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   build) in `BepInEx/plugins/CWKex/`.
 - **Gunfire carries far.** A shot is heard several times further than the game's hearing radius,
   still a hard crack at a few hundred metres but dulled by the air (the highs go with distance).
-- **Loud moments.** After a close bang, the rest of the mix ducks and takes one to two seconds to come
-  back, like ears recovering.
+- **Gunfire echoes.** A ray fan from your ear finds the walls, hillsides and stands of trees around
+  you; every shot and blast comes back off each one the shot can reach, later by the extra way the
+  sound travelled, duller for the longer path and from that side (trees smear the echo, walls clap it
+  back), and in open country a rolling tail stands in for the land further out. Far gunfire is mostly
+  echo. Its own switch and level under Sound > GUNFIRE.
+- **Audio HDR.** A loudness window like Battlefield's: right after your shot (or a blast) the quiet
+  world (wind, rain, footsteps, reloads, far voices) is gone and fades back in over about 2.5 s,
+  longer after a louder bang; many guns at once add up, so a heavy firefight is a choir of guns until
+  it stops. Strength and recovery time under Sound > GUNFIRE. Works through each sound's volume, so
+  it does not depend on Unity running filters on the game's sounds.
 - **Weather.** Clear, rain or storm, picked in the create game window. Streaks that stop at roofs,
   splashes where they land, drops that run down the lens and bend the picture, beads of water on the
   gun in your hands that catch the sky and run off its slopes, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
@@ -134,7 +142,7 @@ must run elevated, as its manifest asks.
 | `src/CW.Bots` | Bot overhaul plugin (`CW.Bots.dll`, net35; game reached only by reflection, reads `CW.Kex.KexMatch`) |
 | `src/CW.Kex/Fx` | Weather, HDR, reverb, debris: engine only, no game types; `FxHost` is the one door in |
 | `tests/CW.Bots.Tests` | xunit tests for the Unity-free bot brain (`src/CW.Bots/Core`), net8 |
-| `tests/CW.Kex.Fx.Tests` | xunit tests for the reverb against the real Steam Audio library |
+| `tests/CW.Kex.Fx.Tests` | xunit tests for the reverb against the real Steam Audio library, the audio HDR window and the echo line |
 | `tests/CW.Kex.Typecheck` | Compiles the effects against a stand-in engine, for machines without the game |
 | `src/Play Contract Wars.cmd`, `src/CWServer/choose-port.ps1` | The launcher in the game folder and its port picker (into `CWServer\`) |
 | `server/cw-server-skill-reset.patch` | Patch for EFT-SDK/CW.Server: working skill reset, unlock-all respects it |

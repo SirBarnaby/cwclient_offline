@@ -84,16 +84,20 @@ namespace CW.Kex.Effects
                 {
                     // A rifle's own sound object plays its automatic fire loop: it gets a voice once, and
                     // Unity wires it in from the next burst.
-                    var gun = __instance as Component;
-                    if (gun != null && gun.GetComponent<Fx.Audio.KexVoice>() == null && gun.GetComponent<AudioSource>() != null)
-                        Fx.Audio.KexVoice.On(gun.gameObject, Fx.Audio.SoundKind.Gunshot);
+                    var gun = __instance as BaseWeapon;
+                    bool silenced = SoundLink.Silenced(gun);
+                    if (gun != null && gun.GetComponent<AudioSource>() != null)
+                    {
+                        Fx.Audio.KexVoice voice = gun.GetComponent<Fx.Audio.KexVoice>() ?? Fx.Audio.KexVoice.On(gun.gameObject, Fx.Audio.SoundKind.Gunshot);
+                        voice.Silenced = silenced;
+                    }
                     var muzzle = _holder.GetValue(__instance) as Transform;
                     if (muzzle == null) return;
                     Camera view = FxHost.View;
                     bool own = _arms != null && Time.frameCount - _armsFrame < 30 && muzzle.IsChildOf(_arms);
                     // The player's own bullets leave along the line of sight; other guns along their barrel.
                     Vector3 forward = own && view != null ? view.transform.forward : muzzle.forward;
-                    FxHost.OnGunshot(muzzle.position, forward, own);
+                    FxHost.OnGunshot(muzzle.position, forward, own, silenced);
                 }
                 catch (Exception e)
                 {
