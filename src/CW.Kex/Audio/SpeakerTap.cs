@@ -75,15 +75,19 @@ namespace CW.Kex.Audio
             Cancel();
         }
 
-        /// <summary>Sounds sent to the second speaker, and blocks of them its taps were handed (for the log).</summary>
-        internal static int Routed;
-        internal static volatile int Blocks;
+        private static int _blocks;
+
+        /// <summary>Sounds sent to the second speaker (for the log).</summary>
+        internal static int Routed { get; private set; }
+
+        /// <summary>Blocks of routed sound the taps were handed (for the log); counted on the sound thread.</summary>
+        internal static int Blocks => System.Threading.Thread.VolatileRead(ref _blocks);
 
         private void OnAudioFilterRead(float[] data, int channels)
         {
             var v = _voice;
             if (v == null) return;
-            Blocks++;
+            System.Threading.Interlocked.Increment(ref _blocks);
             SecondSpeaker.BlockFrames = data.Length / Math.Max(1, channels);
             v.Push(data, channels);
             Array.Clear(data, 0, data.Length);
