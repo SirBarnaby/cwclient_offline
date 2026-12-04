@@ -30,7 +30,7 @@ namespace CW.Kex.Couch
         private static readonly float[] Started = new float[3];
         private static readonly bool[] Answered = new bool[3];
         /// <summary>A copy that has not said a word by then is not running CW Kex: it is closed.</summary>
-        private const float SilentLimit = 150f;
+        private const float SilentLimit = 90f;
         private static IntPtr _window;
         private static Win32.Rect _screen, _tile;
         private static string _savedScreen = string.Empty;
@@ -100,7 +100,10 @@ namespace CW.Kex.Couch
 
             Plugin.Log.LogInfo("split screen: " + players + " players, " + (players == 2 ? (_stacked ? "one above the other" : "side by side") : "in quarters")
                                + " on the " + _screen.Width + "x" + _screen.Height + " screen; player one is " + CouchPlan.Describe(1));
-            for (int p = 2; p <= players; p++) Launch(p);
+            // One copy at a time: started together, a copy now and then hung before the game had even made
+            // its window (live run 115, three players). The next starts once the one before is up.
+            _nextLaunch = 3;
+            Launch(2);
 
             // Player one's own copy goes into its part of the screen.
             Screen.SetResolution(_tile.Width, _tile.Height, false);
@@ -253,10 +256,21 @@ namespace CW.Kex.Couch
             }
         }
 
+        /// <summary>The next player whose copy is still to be started (past <see cref="Players"/> when all are).</summary>
+        private static int _nextLaunch;
+        private const float NextLaunchAfter = 25f;
+
         private static void Watch()
         {
+            if (_nextLaunch <= Players && !Ending)
+            {
+                int before = _nextLaunch - 3;
+                if (Answered[before] || Stage[before] == "failed" || Time.realtimeSinceStartup - Started[before] > NextLaunchAfter)
+                    Launch(_nextLaunch++);
+            }
             for (int p = 2; p <= Players; p++)
             {
+                if (p >= _nextLaunch) continue;
                 int i = p - 2;
                 CouchLink seat = CouchLink.Read(CouchLink.SeatFile(p));
                 if (seat != null && seat.Long("session", 0) == _session)
@@ -269,9 +283,10 @@ namespace CW.Kex.Couch
                 Process c = Copies[i];
                 if (!Answered[i] && c != null && Time.realtimeSinceStartup - Started[i] > SilentLimit)
                 {
+                    // Started again once (below, when it has gone); a second silent start is given up.
                     EndCopy(i, "it did not answer within " + SilentLimit + " s (CW Kex did not load in it?)");
                     Stage[i] = "failed";
-                    Restarts[i] = 2;
+                    Restarts[i]++;
                 }
                 bool gone;
                 try { gone = c == null || c.HasExited; }
