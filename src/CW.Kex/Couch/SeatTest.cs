@@ -33,6 +33,7 @@ namespace CW.Kex.Couch
 
         internal static void LiveTick()
         {
+            SelfTest.LiveTargets.On = true;
             float now = Time.realtimeSinceStartup;
             if (Me != null && !Alive() && now >= _nextSpawn) { _nextSpawn = now + 2f; Spawn(); }
             if (now < _nextLive) return;
@@ -53,6 +54,17 @@ namespace CW.Kex.Couch
             r.Append("messages=").Append(CouchMessages.Counts).Append('\n');
             r.Append("screen=").Append(Screen.width).Append('x').Append(Screen.height).Append('\n');
             r.Append("nick=").Append(Nick()).Append('\n');
+            Vector2 engine = CouchInput.EngineMouse;
+            r.Append("engine=").Append((int)engine.x).Append(',').Append((int)engine.y).Append('\n');
+            r.Append("click=").Append((int)CouchInput.LastClickAt.x).Append(',').Append((int)CouchInput.LastClickAt.y).Append('\n');
+            r.Append("arrow=").Append(CouchInput.ArrowCheckResult).Append('\n');
+            r.Append("arrowcount=").Append(CouchInput.ArrowCheckCount).Append('\n');
+            r.Append("answered=").Append(CouchCursorPos.Answered).Append('\n');
+            Rect button;
+            if (SelfTest.LiveTargets.Find("menu:" + Language.Settings, out button))
+                r.Append("settingsbutton=").Append((int)button.x).Append(',').Append((int)button.y).Append(',').Append((int)button.width).Append(',').Append((int)button.height).Append('\n');
+            var settings = Forms.Get(typeof(SettingsGUI)) as SettingsGUI;
+            r.Append("settings=").Append(settings != null && settings.Visible ? 1 : 0).Append('\n');
             r.Append("time=").Append(DateTime.Now.Ticks).Append('\n');
             r.Append("end=1\n");
             try
@@ -62,6 +74,18 @@ namespace CW.Kex.Couch
                 File.WriteAllText(side, r.ToString());
                 if (File.Exists(file)) File.Delete(file);
                 File.Move(side, file);
+                string arrow = Path.Combine(Dir, "seat" + Couch.Seat + "-arrow.txt");
+                if (File.Exists(arrow))
+                {
+                    File.Delete(arrow);
+                    CouchRunner.CheckArrow();
+                }
+                string close = Path.Combine(Dir, "seat" + Couch.Seat + "-closesettings.txt");
+                if (File.Exists(close))
+                {
+                    File.Delete(close);
+                    EventFactory.Call("HideSettings", null);
+                }
                 string ask = Path.Combine(Dir, "seat" + Couch.Seat + "-shot.txt");
                 if (File.Exists(ask))
                 {

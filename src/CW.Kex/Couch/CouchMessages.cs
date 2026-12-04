@@ -39,6 +39,9 @@ namespace CW.Kex.Couch
 
         internal static bool Hooked { get { return _hook != IntPtr.Zero; } }
 
+        /// <summary>The game window whose messages are handed out (zero when not started).</summary>
+        internal static IntPtr Window { get { return _window; } }
+
         /// <summary>Messages Windows sent and were held back, and ours let through, since the start (for the log).</summary>
         internal static string Counts { get { return _held + " held back, " + _passed + " of ours"; } }
 
@@ -70,6 +73,7 @@ namespace CW.Kex.Couch
             _keepFocus = false;
             if (_hook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_hook);
             _hook = IntPtr.Zero;
+            _window = IntPtr.Zero;
             lock (Gate) Ours.Clear();
             _movePending = 0;
         }

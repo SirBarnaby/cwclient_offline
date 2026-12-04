@@ -53,6 +53,9 @@ namespace CW.Kex.Couch
         /// <summary>The game wants the cursor held (a match is being played and no menu is open).</summary>
         internal static bool CursorLocked { get { return Active ? _wantLock : Screen.lockCursor; } }
 
+        /// <summary>This copy's menus are worked with its own player's cursor (their own mouse or gamepad), not the PC's.</summary>
+        internal static bool VirtualCursor { get { return Active && (_rawMouse || _pad >= 0); } }
+
         /// <summary>
         /// Starts answering. <paramref name="rawKeys"/>/<paramref name="rawMouse"/>: this player's keyboard
         /// and mouse are read on their own (else the engine's are used); <paramref name="pad"/>: their
@@ -69,6 +72,7 @@ namespace CW.Kex.Couch
             CouchRaw.Locked = _wantLock;
             if (!Active) Patch();
             Active = true;
+            if (rawMouse || pad >= 0) CouchCursorPos.Install();
             Plugin.Log.LogInfo("split screen: this player's input is " + (rawKeys ? "their own keyboard" : "the engine's keyboard")
                                + (rawMouse ? ", their own mouse" : ", the engine's mouse") + (pad >= 0 ? ", gamepad " + (pad + 1) : string.Empty));
         }
@@ -78,6 +82,7 @@ namespace CW.Kex.Couch
             if (!Active) return;
             Active = false;
             bool lockNow = _wantLock;
+            CouchCursorPos.Remove();
             Unpatch();
             if (!Screen.showCursor) Screen.showCursor = true;
             Screen.lockCursor = lockNow;
@@ -298,8 +303,11 @@ namespace CW.Kex.Couch
                 CouchRaw.CursorX = Screen.width / 2;
                 CouchRaw.CursorY = Screen.height / 2;
             }
+            bool freed = _wantLock && !value;
             _wantLock = value;
             CouchRaw.Locked = value;
+            // Out of play into a menu: the engine hears where this player's cursor is before it moves.
+            if (freed && _rawMouse) CouchMessages.PostMove();
             // A player on the engine's own mouse (the only mouse in play) has it held by the engine, as always.
             if (!_rawMouse && _pad < 0) Screen.lockCursor = value;
             else if (!_rawMouse && Screen.lockCursor) Screen.lockCursor = false;
@@ -334,15 +342,80 @@ namespace CW.Kex.Couch
         internal static int CursorDraws;
 
         /// <summary>This player's own cursor, when the engine's is not theirs (drawn last, over the game's menus).</summary>
-        internal static void DrawCursor()
+        internal static void DrawCursor(bool inGamePass)
         {
+            if (inGamePass) _gamePassFrame = Time.frameCount;
+            else if (Time.frameCount - _gamePassFrame <= 2) return;
             if (!Active || _wantLock || (!_rawMouse && _pad < 0)) return;
             if (_pad >= 0 && !_rawMouse && !_padNow.Connected) return;
             CursorDraws++;
             if (_arrow == null) _arrow = MakeArrow();
             float s = Mathf.Max(1f, Mathf.Round(Screen.height / 900f * 2f) / 2f);
+            Matrix4x4 matrix = GUI.matrix;
+            Color color = GUI.color;
+            bool enabled = GUI.enabled;
+            GUI.matrix = Matrix4x4.identity;
             GUI.color = Color.white;
-            GUI.DrawTexture(new Rect(CouchRaw.CursorX, CouchRaw.CursorY, _arrow.width * s, _arrow.height * s), _arrow);
+            GUI.enabled = true;
+            // In case a window of the game's left a group open: the cursor is placed on the screen, not in it.
+            Vector2 at = GUIUtility.ScreenToGUIPoint(new Vector2(CouchRaw.CursorX, CouchRaw.CursorY));
+            GUI.DrawTexture(new Rect(at.x, at.y, _arrow.width * s, _arrow.height * s), _arrow, ScaleMode.StretchToFill, true);
+            GUI.matrix = matrix;
+            GUI.color = color;
+            GUI.enabled = enabled;
+        }
+
+        private static int _gamePassFrame = -100;
+
+        /// <summary>Tests: where the game's menus last saw a click (GUI coordinates; -1,-1 none yet).</summary>
+        internal static Vector2 LastClickAt = new Vector2(-1f, -1f);
+
+        /// <summary>Tests: where the engine itself has the mouse (GUI coordinates).</summary>
+        internal static Vector2 EngineMouse
+        {
+            get { Vector3 m = Input.mousePosition; return new Vector2(m.x, Screen.height - m.y); }
+        }
+
+        /// <summary>Tests: the last look for the arrow in the finished picture ("seen 118/118 at x,y" or why not).</summary>
+        internal static string ArrowCheckResult = "not looked";
+        internal static int ArrowCheckCount;
+
+        /// <summary>Tests: at the end of the frame, the arrow's pixels are read back where it should be and compared.</summary>
+        internal static System.Collections.IEnumerator CheckArrow()
+        {
+            yield return new WaitForEndOfFrame();
+            string result;
+            try
+            {
+                if (_arrow == null) result = "no arrow made";
+                else
+                {
+                    float s = Mathf.Max(1f, Mathf.Round(Screen.height / 900f * 2f) / 2f);
+                    int x = CouchRaw.CursorX, y = CouchRaw.CursorY, w = Mathf.CeilToInt(_arrow.width * s), h = Mathf.CeilToInt(_arrow.height * s);
+                    if (x < 0 || y < 0 || x + w > Screen.width || y + h > Screen.height) result = "cursor at " + x + "," + y + " too near the edge";
+                    else
+                    {
+                        var picture = new Texture2D(w, h, TextureFormat.RGB24, false);
+                        picture.ReadPixels(new Rect(x, Screen.height - y - h, w, h), 0, 0);
+                        picture.Apply();
+                        int match = 0, all = 0;
+                        for (int ay = 0; ay < _arrow.height; ay++)
+                            for (int ax = 0; ax < _arrow.width; ax++)
+                            {
+                                Color want = _arrow.GetPixel(ax, ay);
+                                if (want.a < 0.5f) continue;
+                                all++;
+                                Color got = picture.GetPixel(Mathf.Min(w - 1, (int)((ax + 0.5f) * s)), Mathf.Min(h - 1, (int)((ay + 0.5f) * s)));
+                                if (Mathf.Abs(got.r - want.r) < 0.1f && Mathf.Abs(got.g - want.g) < 0.1f && Mathf.Abs(got.b - want.b) < 0.1f) match++;
+                            }
+                        UnityEngine.Object.Destroy(picture);
+                        result = "seen " + match + "/" + all + " at " + x + "," + y;
+                    }
+                }
+            }
+            catch (Exception e) { result = "not read: " + e.Message; }
+            ArrowCheckResult = result;
+            ArrowCheckCount++;
         }
 
         /// <summary>The usual Windows arrow, white with a black edge, drawn once into a small picture.</summary>

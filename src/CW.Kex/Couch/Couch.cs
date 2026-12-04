@@ -211,12 +211,34 @@ namespace CW.Kex.Couch
         {
             private static bool Prefix() { return !IsSeat; }
         }
+
+        /// <summary>The player's cursor is drawn last in the game's own GUI pass, over all of its windows.</summary>
+        [HarmonyPatch(typeof(Main), "OnGUI")]
+        internal static class CursorOnTop
+        {
+            private static void Prefix()
+            {
+                Event e = Event.current;
+                if (e != null && e.type == EventType.MouseDown) CouchInput.LastClickAt = e.mousePosition;
+            }
+
+            private static void Postfix()
+            {
+                if (Event.current.type != EventType.Repaint) return;
+                try { CouchInput.DrawCursor(true); }
+                catch (Exception e) { Plugin.Log.LogError("split screen (cursor): " + e.Message); }
+            }
+        }
     }
 
     /// <summary>Lives on the plugin's object: split screen's place in every frame.</summary>
     internal sealed class CouchRunner : MonoBehaviour
     {
-        private void Awake() { useGUILayout = false; }
+        private void Awake()
+        {
+            useGUILayout = false;
+            Instance = this;
+        }
 
         private void Start()
         {
@@ -240,12 +262,21 @@ namespace CW.Kex.Couch
             catch (Exception e) { Failed(e); }
         }
 
+        internal static CouchRunner Instance { get; private set; }
+
+
+        /// <summary>Tests: at the end of this frame, looks whether the player's arrow is in the finished picture.</summary>
+        internal static void CheckArrow()
+        {
+            if (Instance != null) Instance.StartCoroutine(CouchInput.CheckArrow());
+        }
+
         private void OnGUI()
         {
-            // Drawn after (over) the game's own windows.
+            // Only when the game's own GUI pass is not running (it draws the cursor itself, see CursorOnTop).
             GUI.depth = -10000;
             if (Event.current.type != EventType.Repaint) return;
-            try { CouchInput.DrawCursor(); }
+            try { CouchInput.DrawCursor(false); }
             catch (Exception e) { Failed(e); }
         }
 

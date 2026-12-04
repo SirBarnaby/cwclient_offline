@@ -24,7 +24,7 @@ namespace CW.Kex.SelfTest
         internal static bool LiveTest { get { return _dir != null && _only != null && _only.Contains("couchlive"); } }
 
         private static readonly int LivePlayers = Mathf.Clamp(ArgInt("-kexplayers=", 2), 2, 4);
-        private static bool _liveStopped;
+        private static bool _liveStopped, _liveVerbose = true;
         private static IntPtr _liveWindow;
 
         private const int VkW = 0x57, VkEscape = 0x1B, VkK = 0x4B;
@@ -67,13 +67,18 @@ namespace CW.Kex.SelfTest
                 _liveStopped = true;
                 yield break;
             }
+            yield return LiveDesktop("live-00-before", 1280);
+            Line("watching for a person at the PC");
             LiveInput.WatchPerson();
+            yield return Wait(1f);
+            Line("watch running");
             for (int i = 0; i < 5 && !LiveInput.GameInFront(); i++)
             {
                 LiveInput.BringToFront(_liveWindow);
                 yield return Wait(0.5f);
             }
             if (!Check("the game's window is in front", LiveInput.GameInFront())) { _liveStopped = true; LiveInput.StopWatching(); yield break; }
+            _liveVerbose = true;
             yield return LiveDesktop("live-00-start", 1280);
 
             // ---- the Players page, with real clicks
@@ -140,6 +145,8 @@ namespace CW.Kex.SelfTest
             yield return LiveDesktop("live-02-split-menu", 2560);
             yield return LiveCursors("menu");
             if (LiveStop()) yield break;
+            yield return LiveSeatClicks();
+            if (LiveStop()) yield break;
             yield return LivePace("menu", 10f);
         }
 
@@ -159,7 +166,7 @@ namespace CW.Kex.SelfTest
             yield return VirtualClick("create");
             yield return Wait(2f);
             var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
-            Check("CREATE (clicked with player one's cursor) starts loading the match", form == null || !form.Visible || Main.IsGameLoading || Main.IsGameLoaded);
+            Check("CREATE (clicked with player one's cursor) starts hosting the match", Main.IsGameLoaded || (Peer.IsHost && (form == null || !form.Visible)));
         }
 
         private static IEnumerator LiveMatch()
@@ -320,7 +327,96 @@ namespace CW.Kex.SelfTest
                 Check("in the " + where + ", every player's own cursor is drawn (draws in a second:" + counts + ")", drawn);
                 if (LiveStop()) yield break;
             }
+            for (int p = 1; p <= LivePlayers; p++)
+            {
+                yield return LiveArrow(p, where);
+                if (LiveStop()) yield break;
+            }
             yield return LiveDesktop("live-02b-cursors-" + where, 2560);
+        }
+
+        /// <summary>The player's arrow is in their finished picture where their cursor is, and the engine's menus have the mouse there too.</summary>
+        private static IEnumerator LiveArrow(int p, string where)
+        {
+            int before = p == 1 ? CouchInput.ArrowCheckCount : SeatInt(p, "arrowcount");
+            if (p == 1) Couch.CouchRunner.CheckArrow();
+            else File.WriteAllText(Path.Combine(_dir, "seat" + p + "-arrow.txt"), "look");
+            float until = Time.realtimeSinceStartup + 4f;
+            while ((p == 1 ? CouchInput.ArrowCheckCount : SeatInt(p, "arrowcount")) <= before && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
+            string result = p == 1 ? CouchInput.ArrowCheckResult : SeatText(p, "arrow");
+            int seen = 0, all = 1;
+            string[] words = (result ?? string.Empty).Split(' ');
+            if (words.Length >= 2 && words[0] == "seen")
+            {
+                string[] parts = words[1].Split('/');
+                if (parts.Length == 2) { int.TryParse(parts[0], out seen); int.TryParse(parts[1], out all); }
+            }
+            Check("in the " + where + ", player " + p + "'s arrow is in their picture where their cursor is (" + result + ")", seen * 10 >= all * 9);
+            int[] cursor = CursorOf(p);
+            int ex, ey;
+            if (p == 1) { ex = (int)CouchInput.EngineMouse.x; ey = (int)CouchInput.EngineMouse.y; }
+            else SeatPair(p, "engine", out ex, out ey);
+            Check("in the " + where + ", the engine's menus have player " + p + "'s mouse where their arrow is (engine " + ex + "," + ey + ", arrow " + cursor[0] + "," + cursor[1] + ")",
+                  Math.Abs(ex - cursor[0]) <= 2 && Math.Abs(ey - cursor[1]) <= 2);
+        }
+
+        /// <summary>Every other player opens SETTINGS in their own main menu with their own cursor and mouse.</summary>
+        private static IEnumerator LiveSeatClicks()
+        {
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                int bx = 0, by = 0, bw = 0, bh = 0;
+                string[] r = SeatText(p, "settingsbutton").Split(',');
+                bool known = r.Length == 4 && int.TryParse(r[0], out bx) && int.TryParse(r[1], out by) && int.TryParse(r[2], out bw) && int.TryParse(r[3], out bh);
+                if (!Check("player " + p + "'s SETTINGS button is on their screen to click", known)) continue;
+                int cx = bx + bw / 2, cy = by + bh / 2;
+                for (int tries = 0; tries < 6; tries++)
+                {
+                    int[] at = CursorOf(p);
+                    int dx = cx - at[0], dy = cy - at[1];
+                    if (Math.Abs(dx) <= 3 && Math.Abs(dy) <= 3) break;
+                    int steps = Math.Max(1, Math.Max(Math.Abs(dx), Math.Abs(dy)) / 25);
+                    for (int i = 0; i < steps; i++)
+                    {
+                        LiveInput.Mouse(p, dx / steps + (i == steps - 1 ? dx % steps : 0), dy / steps + (i == steps - 1 ? dy % steps : 0), LiveInput.Move);
+                        yield return Wait(0.01f);
+                    }
+                    yield return Wait(0.5f);
+                    if (LiveStop()) yield break;
+                }
+                int[] cur = CursorOf(p);
+                LiveInput.Mouse(p, 0, 0, LiveInput.LeftDown);
+                yield return Wait(0.08f);
+                LiveInput.Mouse(p, 0, 0, LiveInput.LeftUp);
+                float until = Time.realtimeSinceStartup + 3f;
+                while (SeatInt(p, "settings") != 1 && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
+                Check("player " + p + " opens SETTINGS by clicking it with their own cursor (cursor " + cur[0] + "," + cur[1] + ", button " + cx + "," + cy + ", the menu saw the click at " + SeatText(p, "click") + ")",
+                      SeatInt(p, "settings") == 1);
+                Check("player one's menu is still closed after player " + p + "'s click", !(Forms.Get(typeof(SettingsGUI)) is SettingsGUI s1 && s1.Visible));
+                File.WriteAllText(Path.Combine(_dir, "seat" + p + "-closesettings.txt"), "close");
+                until = Time.realtimeSinceStartup + 3f;
+                while (SeatInt(p, "settings") != 0 && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
+                if (LiveStop()) yield break;
+            }
+        }
+
+        private static int SeatInt(int p, string key)
+        {
+            CouchLink s = Seat(p);
+            return s != null ? s.Int(key, 0) : 0;
+        }
+
+        private static string SeatText(int p, string key)
+        {
+            CouchLink s = Seat(p);
+            return s != null ? s[key] ?? string.Empty : string.Empty;
+        }
+
+        private static void SeatPair(int p, string key, out int x, out int y)
+        {
+            x = y = -1;
+            string[] xy = SeatText(p, key).Split(',');
+            if (xy.Length == 2) { int.TryParse(xy[0], out x); int.TryParse(xy[1], out y); }
         }
 
         private static IEnumerator LivePace(string where, float seconds)
@@ -383,17 +479,21 @@ namespace CW.Kex.SelfTest
                 yield return Wait(0.3f);
                 if (LiveStop()) yield break;
             }
-            Line("player one's cursor at " + CouchRaw.CursorX + "," + CouchRaw.CursorY + " for \"" + name + "\" at " + r.center.x.ToString("F0") + "," + r.center.y.ToString("F0"));
+            Line("player one's cursor at " + CouchRaw.CursorX + "," + CouchRaw.CursorY + " for \"" + name + "\" at " + r.center.x.ToString("F0") + "," + r.center.y.ToString("F0")
+                 + "; the engine has the mouse at " + CouchInput.EngineMouse.x.ToString("F0") + "," + CouchInput.EngineMouse.y.ToString("F0"));
             LiveInput.Mouse(1, 0, 0, LiveInput.LeftDown);
             yield return Wait(0.08f);
             LiveInput.Mouse(1, 0, 0, LiveInput.LeftUp);
+            yield return Wait(0.2f);
+            Line("the game's menus saw the click at " + CouchInput.LastClickAt.x.ToString("F0") + "," + CouchInput.LastClickAt.y.ToString("F0"));
         }
 
         private static IEnumerator LiveDesktop(string name, int width)
         {
             yield return Wait(0.2f);
             Couch.Win32.Rect area = Couch.Host.Running ? Couch.Host.ScreenArea : Couch.Win32.MonitorOf(_liveWindow);
-            string problem = LiveInput.Desktop(Path.Combine(_dir, name + ".bmp"), area, width);
+            string problem = LiveInput.Desktop(Path.Combine(_dir, name + ".bmp"), area, width, _liveVerbose ? (Action<string>)Line : null);
+            _liveVerbose = false;
             Line(problem == null ? "desktop picture " + name + ".bmp (" + area.Width + "x" + area.Height + " screen)" : "desktop picture " + name + " not saved: " + problem);
         }
 

@@ -209,17 +209,20 @@ namespace CW.Kex.SelfTest
         /// Saves the screen area <paramref name="area"/> as a .bmp of width <paramref name="width"/>
         /// (what a person sees: every window, the game's own cursors; not the Windows cursor).
         /// </summary>
-        internal static string Desktop(string file, Couch.Win32.Rect area, int width)
+        internal static string Desktop(string file, Couch.Win32.Rect area, int width, Action<string> say = null)
         {
+            if (say == null) say = delegate { };
             IntPtr screen = GetDC(IntPtr.Zero), dc = IntPtr.Zero, bmp = IntPtr.Zero, old = IntPtr.Zero;
             try
             {
                 int w = Math.Max(16, Math.Min(width, area.Width)), h = Math.Max(16, (int)((long)area.Height * w / Math.Max(1, area.Width)));
+                say("desktop picture: screen dc " + screen + ", " + w + "x" + h + " from " + area.Left + "," + area.Top + " " + area.Width + "x" + area.Height);
                 dc = CreateCompatibleDC(screen);
                 bmp = CreateCompatibleBitmap(screen, w, h);
                 old = SelectObject(dc, bmp);
                 SetStretchBltMode(dc, 4 /* HALFTONE */);
                 SetBrushOrgEx(dc, 0, 0, IntPtr.Zero);
+                say("desktop picture: dc " + dc + ", bitmap " + bmp + "; copying");
                 if (!StretchBlt(dc, 0, 0, w, h, screen, area.Left, area.Top, area.Width, area.Height, 0x00CC0020 | 0x40000000 /* SRCCOPY | CAPTUREBLT */))
                     return "copy failed (error " + Marshal.GetLastWin32Error() + ")";
                 int stride = (w * 3 + 3) & ~3;
@@ -232,7 +235,9 @@ namespace CW.Kex.SelfTest
                 BitConverter.GetBytes((short)24).CopyTo(header, 14);
                 SelectObject(dc, old);
                 old = IntPtr.Zero;
+                say("desktop picture: copied; reading " + pixels.Length + " bytes");
                 if (GetDIBits(dc, bmp, 0, (uint)h, pixels, header, 0) == 0) return "read failed";
+                say("desktop picture: read; writing");
                 using (var f = new FileStream(file, FileMode.Create, FileAccess.Write))
                 {
                     var bw = new BinaryWriter(f);

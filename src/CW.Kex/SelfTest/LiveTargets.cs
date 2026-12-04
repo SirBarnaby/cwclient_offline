@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HarmonyLib;
 using UnityEngine;
 
 namespace CW.Kex.SelfTest
@@ -32,6 +33,17 @@ namespace CW.Kex.SelfTest
             if (Rects.TryGetValue(name, out rect) && Frames.TryGetValue(name, out frame) && Time.frameCount - frame <= 5) return true;
             rect = default(Rect);
             return false;
+        }
+    }
+
+    /// <summary>The main menu's column of buttons, each noted as "menu:" and its text while a live test runs.</summary>
+    [HarmonyPatch(typeof(MainGUI), "IncrementedHeightButton")]
+    internal static class LiveMenuButtons
+    {
+        private static void Prefix(ref Vector2 pos, Texture2D over, string text)
+        {
+            if (!LiveTargets.On || string.IsNullOrEmpty(text)) return;
+            LiveTargets.Note("menu:" + text, new Rect(pos.x, pos.y, over != null ? over.width : 64f, over != null ? over.height : 64f));
         }
     }
 }

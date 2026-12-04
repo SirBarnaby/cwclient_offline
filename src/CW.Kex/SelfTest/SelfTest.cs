@@ -257,6 +257,12 @@ namespace CW.Kex.SelfTest
             var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
             Check("create game window opens", form != null && form.Visible);
             yield return Shot("04-create-game");
+            if (LiveTest && !(form != null && form.Visible))
+            {
+                Couch.Host.End("live test");
+                Finish();
+                yield break;
+            }
 
             // 4. Host it, once the weapon setups the loader needs are in.
             Step("weapon setups");
