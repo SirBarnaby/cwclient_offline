@@ -17,7 +17,7 @@ namespace CW.Kex.Couch
     {
         private static int _seat;
         private static AudioListener _listener;
-        private static Tap _tap;
+        private static CouchSpeakerTap _tap;
         private static SpeakerOut _out;
         private static string _opened;
         private static float _nextCheck, _nextOpen;
@@ -80,7 +80,14 @@ namespace CW.Kex.Couch
             {
                 if (_tap != null) UnityEngine.Object.Destroy(_tap);
                 _listener = found;
-                _tap = found.gameObject.AddComponent<Tap>();
+                _tap = found.gameObject.AddComponent<CouchSpeakerTap>();
+                if (_tap == null)
+                {
+                    Plugin.Log.LogWarning("split screen: player " + _seat + "'s sound cannot be moved to its own speaker; it plays on the default output");
+                    _seat = 0;
+                    CloseOut();
+                    return;
+                }
                 // Unity builds the listener's chain when it switches on; switching it off and on
                 // again puts the new filter in.
                 if (found.enabled)
@@ -89,7 +96,7 @@ namespace CW.Kex.Couch
                     found.enabled = true;
                 }
             }
-            _tap.Out = _out;
+            if (_tap != null) _tap.Out = _out;
         }
 
         /// <summary>True when no other sound filter on <paramref name="go"/> comes after the tap.</summary>
@@ -135,29 +142,32 @@ namespace CW.Kex.Couch
             Release();
             _seat = 0;
         }
+    }
 
-        /// <summary>The filter on the listener: takes the finished mix away to the player's own output.</summary>
-        private sealed class Tap : MonoBehaviour
+    /// <summary>
+    /// The filter on a split-screen player's listener: takes the finished mix away to the player's own output.
+    /// At namespace level because the game's Unity cannot add a nested script type.
+    /// </summary>
+    internal sealed class CouchSpeakerTap : MonoBehaviour
+    {
+        internal volatile SpeakerOut Out;
+        private float[] _stereo = new float[0];
+
+        private void OnAudioFilterRead(float[] data, int channels)
         {
-            internal volatile SpeakerOut Out;
-            private float[] _stereo = new float[0];
-
-            private void OnAudioFilterRead(float[] data, int channels)
+            SpeakerOut o = Out;
+            if (o == null || !o.Running || channels <= 0) return;
+            int frames = data.Length / channels;
+            if (_stereo.Length < frames * 2) _stereo = new float[frames * 2];
+            for (int f = 0; f < frames; f++)
             {
-                SpeakerOut o = Out;
-                if (o == null || !o.Running || channels <= 0) return;
-                int frames = data.Length / channels;
-                if (_stereo.Length < frames * 2) _stereo = new float[frames * 2];
-                for (int f = 0; f < frames; f++)
-                {
-                    int i = f * channels;
-                    _stereo[f * 2] = data[i];
-                    _stereo[f * 2 + 1] = channels > 1 ? data[i + 1] : data[i];
-                }
-                // A cushion of a few blocks: more than that means the output fell behind, so drop.
-                if (o.Buffered < o.Rate / 8) o.Write(_stereo, frames);
-                Array.Clear(data, 0, data.Length);
+                int i = f * channels;
+                _stereo[f * 2] = data[i];
+                _stereo[f * 2 + 1] = channels > 1 ? data[i + 1] : data[i];
             }
+            // A cushion of a few blocks: more than that means the output fell behind, so drop.
+            if (o.Buffered < o.Rate / 8) o.Write(_stereo, frames);
+            Array.Clear(data, 0, data.Length);
         }
     }
 }

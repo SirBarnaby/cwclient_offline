@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using BepInEx;
@@ -35,6 +36,23 @@ namespace CW.Kex.Couch
 
         internal static int HostMatch { get { return _host == null ? 0 : _host.Int("match", 0); } }
         internal static int HostPort { get { return _host == null ? 0 : _host.Int("port", 0); } }
+
+        /// <summary>The guns player one's gun game hands out (empty outside a gun game).</summary>
+        internal static int[] HostGuns
+        {
+            get
+            {
+                string list = _host == null ? null : _host["guns"];
+                if (string.IsNullOrEmpty(list)) return new int[0];
+                var guns = new List<int>();
+                foreach (string part in list.Split(','))
+                {
+                    int gun;
+                    if (int.TryParse(part, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out gun)) guns.Add(gun);
+                }
+                return guns.ToArray();
+            }
+        }
 
         /// <summary>Main.Awake: the sign-in this copy uses is its player's own, never the one this PC remembers.</summary>
         internal static void UseOwnAccount()
@@ -90,9 +108,22 @@ namespace CW.Kex.Couch
             BotsLink.SetNow("CouchLocked", CouchInput.CursorLocked);
             SignIn();
             Join(now);
-            CouchSpeaker.Tick();
+            // The player's own speaker is a nicety: trouble there must never stop the copy
+            // reporting to player one or playing.
+            try { CouchSpeaker.Tick(); }
+            catch (Exception e) { SpeakerFailed(e); }
             if (now >= _nextWrite) Write(now);
             if (SeatTest.Requested) SeatTest.Tick();
+        }
+
+        private static bool _speakerFailed;
+
+        private static void SpeakerFailed(Exception e)
+        {
+            if (_speakerFailed) return;
+            _speakerFailed = true;
+            Plugin.Log.LogError("split screen: player " + Couch.Seat + "'s own speaker: " + e);
+            try { CouchSpeaker.Stop(); } catch (Exception) { /* already reported above */ }
         }
 
         private static void Read(float now)

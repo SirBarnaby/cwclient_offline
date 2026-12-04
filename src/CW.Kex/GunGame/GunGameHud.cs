@@ -136,10 +136,13 @@ namespace CW.Kex.GunGame
     {
         private static void Postfix()
         {
-            if (!GunGameServer.Armed) return;
+            // Player one's copy hosts the gun game; a split-screen player's copy joins it and
+            // learns the guns from player one.
+            int[] guns = GunGameServer.Armed ? GunGameServer.Guns : Couch.Couch.IsSeat ? Couch.SeatSide.HostGuns : null;
+            if (guns == null || guns.Length == 0) return;
             var loader = SingletoneForm<Loader>.Instance;
             int added = 0;
-            foreach (int gun in GunGameServer.Guns)
+            foreach (int gun in guns)
             {
                 string name = EnumNames.Weapons(gun);
                 loader.Download("GameData", WWWUtil.weaponsUrl(name));

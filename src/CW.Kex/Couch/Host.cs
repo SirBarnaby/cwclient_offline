@@ -424,6 +424,8 @@ namespace CW.Kex.Couch
             link.Set("screen.bottom", _screen.Bottom);
             link.Set("match", _hosting ? _match : 0);
             link.Set("port", _port);
+            // A gun game hands out guns the other copies never chose: they load them with the map.
+            link["guns"] = _hosting && GunGame.GunGameServer.Armed ? string.Join(",", Array.ConvertAll(GunGame.GunGameServer.Guns, g => g.ToString(System.Globalization.CultureInfo.InvariantCulture))) : string.Empty;
             link["password"] = _password;
             link.Set("quit", Ending ? 1 : 0);
             link.Set("mousescale", CouchInput.MouseScale);
