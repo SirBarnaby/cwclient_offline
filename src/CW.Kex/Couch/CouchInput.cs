@@ -421,10 +421,85 @@ namespace CW.Kex.Couch
             return t == "PlayerInfo" && n == "get_Health";
         }
 
+        private static readonly object ScanGate = new object();
+
+        /// <summary>
+        /// Finds the game methods to redirect on a thread of its own, at the game's start, so that
+        /// starting split screen (or a player's copy coming up) does not stop the game while the
+        /// game's code is read. The list is kept on disk for the next start of the same game build.
+        /// </summary>
+        internal static void Prepare()
+        {
+            var t = new System.Threading.Thread(() =>
+            {
+                try { Targets(); }
+                catch (Exception e) { Plugin.Log.LogWarning("split screen: looking for the game's input calls: " + e.Message); }
+            }) { IsBackground = true, Name = "CW Kex split screen scan", Priority = System.Threading.ThreadPriority.BelowNormal };
+            t.Start();
+        }
+
+        private static string CacheFile { get { return System.IO.Path.Combine(BepInEx.Paths.CachePath, "cw-kex-couch-input.txt"); } }
+
+        private static string CacheKey { get { return typeof(MainGUI).Assembly.ManifestModule.ModuleVersionId + "|" + Plugin.Version; } }
+
         /// <summary>Every method of the game that asks the engine for keys or the mouse (found once, by reading their code).</summary>
         private static List<MethodBase> Targets()
         {
-            if (_targets != null) return _targets;
+            lock (ScanGate)
+            {
+                if (_targets != null) return _targets;
+                List<MethodBase> kept = FromCache();
+                if (kept != null)
+                {
+                    _targets = kept;
+                    Plugin.Log.LogInfo("split screen: " + kept.Count + " game methods ask for keys or the mouse (kept from an earlier start)");
+                    return _targets;
+                }
+                Scan();
+                ToCache();
+                return _targets;
+            }
+        }
+
+        private static List<MethodBase> FromCache()
+        {
+            try
+            {
+                if (!System.IO.File.Exists(CacheFile)) return null;
+                string[] lines = System.IO.File.ReadAllLines(CacheFile);
+                if (lines.Length == 0 || lines[0] != CacheKey) return null;
+                Module module = typeof(MainGUI).Assembly.ManifestModule;
+                var list = new List<MethodBase>();
+                for (int k = 1; k < lines.Length; k++)
+                {
+                    int token;
+                    if (!int.TryParse(lines[k], out token)) return null;
+                    MethodBase m = module.ResolveMethod(token);
+                    if (m == null) return null;
+                    list.Add(m);
+                }
+                return list;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static void ToCache()
+        {
+            try
+            {
+                var text = new System.Text.StringBuilder(CacheKey).Append('\n');
+                foreach (MethodBase m in _targets) text.Append(m.MetadataToken).Append('\n');
+                System.IO.Directory.CreateDirectory(BepInEx.Paths.CachePath);
+                string side = CacheFile + "." + System.Diagnostics.Process.GetCurrentProcess().Id;
+                System.IO.File.WriteAllText(side, text.ToString());
+                if (System.IO.File.Exists(CacheFile)) System.IO.File.Delete(CacheFile);
+                System.IO.File.Move(side, CacheFile);
+            }
+            catch (Exception e) { Plugin.Log.LogInfo("split screen: list of input calls not kept: " + e.Message); }
+        }
+
+        private static void Scan()
+        {
             var watch = Stopwatch.StartNew();
             var map = Map();
             _targets = new List<MethodBase>();
@@ -460,7 +535,6 @@ namespace CW.Kex.Couch
                 }
             }
             Plugin.Log.LogInfo("split screen: " + _targets.Count + " game methods ask for keys or the mouse (" + skipped + " left alone), found in " + watch.ElapsedMilliseconds + " ms");
-            return _targets;
         }
 
         private static void Patch()

@@ -30,6 +30,7 @@ namespace CW.Kex.Couch
         private static string _prefLogin, _prefPassword;
         private static int _prefSave = -1;
         private static int _joined = -1, _joinTries;
+        private static float _readySince = -1f;
         private static string _stage = "starting";
 
         internal static int HostMatch { get { return _host == null ? 0 : _host.Int("match", 0); } }
@@ -90,8 +91,8 @@ namespace CW.Kex.Couch
             SignIn();
             Join(now);
             CouchSpeaker.Tick();
-            if (SeatTest.Requested) SeatTest.Tick();
             if (now >= _nextWrite) Write(now);
+            if (SeatTest.Requested) SeatTest.Tick();
         }
 
         private static void Read(float now)
@@ -241,14 +242,24 @@ namespace CW.Kex.Couch
         }
 
         /// <summary>Player one hosts a match this copy has not joined yet.</summary>
-        internal static bool CanJoin { get { return HostMatch > 0 && HostPort > 0 && Free(); } }
+        internal static bool CanJoin { get { return HostMatch > 0 && HostPort > 0 && Free() && CreateGameWindow.WeaponDataReady(); } }
+
+        private static bool InMatch()
+        {
+            try { return Peer.ClientGame != null; }
+            catch (Exception) { return false; }   // the game's network object is not up yet
+        }
 
         private static void Join(float now)
         {
-            if (Peer.ClientGame != null) _stage = "match";
+            if (InMatch()) _stage = "match";
             else if (Free()) _stage = "menu";
             int match = HostMatch;
             if (match <= 0 || match == _joined || !Free() || now < _joinAt) return;
+            // The menu has to have the player's weapons in first: a soldier spawned without them has no hands to hold a gun.
+            if (!CreateGameWindow.WeaponDataReady()) { _readySince = -1f; return; }
+            if (_readySince < 0f) _readySince = now;
+            if (now - _readySince < 3f) return;
             if (_joinTries >= 5) { _joined = match; _joinTries = 0; Plugin.Log.LogWarning("split screen: player one's match " + match + " could not be joined"); return; }
             _joinTries++;
             _joinAt = now + 6f;
@@ -281,7 +292,7 @@ namespace CW.Kex.Couch
         private static void Write(float now)
         {
             _nextWrite = now + 1f;
-            if (Peer.ClientGame != null && HostMatch > 0) Joined();
+            if (InMatch() && HostMatch > 0) Joined();
             var link = new CouchLink();
             link.Set("session", _session);
             link.Set("pid", Process.GetCurrentProcess().Id);

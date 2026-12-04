@@ -40,7 +40,7 @@ namespace CW.Kex.Couch
                 case 0:
                     if (!Alive())
                     {
-                        if (Peer.ClientGame != null && now >= _nextSpawn) { _nextSpawn = now + 2f; Spawn(); }
+                        if (Me != null && now >= _nextSpawn) { _nextSpawn = now + 2f; Spawn(); }
                         return;
                     }
                     _phase = 1;
@@ -101,7 +101,14 @@ namespace CW.Kex.Couch
             Diagnostics.MotionLog.Note(what);
         }
 
-        private static ClientNetPlayer Me { get { return Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null; } }
+        private static ClientNetPlayer Me
+        {
+            get
+            {
+                try { return Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null; }
+                catch (Exception) { return null; }   // the game's network object is not up yet
+            }
+        }
 
         // playerInfo, never IsAlive: the game reacts when code outside it reads IsAlive.
         private static bool Alive()
