@@ -282,6 +282,7 @@ namespace CW.Kex.ServerCreator
             _antics = gui.CheckBox(new Vector2(250f, 445f), _antics, box, Text.BotAntics, 16, Label);
             if (_bots == 0) gui.TextLabel(new Rect(30f, 480f, 440f, 30f), Text.NoBots, 14, Grey, TextAnchor.UpperLeft);
 
+            if (gui.mainMenuButtons[1] != null) SelfTest.LiveTargets.Note("create", new Rect(492f, 500f, gui.mainMenuButtons[1].width, gui.mainMenuButtons[1].height));
             if (gui.Button(new Vector2(492f, 500f), gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1], Text.Create, 15, "#adb0af").Clicked)
             {
                 gui.EndGroup();

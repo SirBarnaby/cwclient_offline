@@ -23,9 +23,18 @@ namespace CW.Kex.Settings
         private static float _listenUntil;
         private static readonly CouchPad.State[] PadsBefore = new CouchPad.State[4];
         private static string _startProblem = string.Empty;
+        /// <summary>Where CHANGE/DONE is drawn: a click there is the button, never a player picking their mouse.</summary>
+        private static Rect _changeRect;
 
         /// <summary>The self-test presses CHANGE (or DONE) on the next drawing of the page, as a click would.</summary>
         internal static bool TestPressChange;
+
+        /// <summary>The live self-test turns to player N's controls, as the arrows would.</summary>
+        internal static void ShowPlayer(int player)
+        {
+            _shownPlayer = player;
+            StopListening();
+        }
 
         /// <summary>A player is picking their keyboard and mouse right now.</summary>
         internal static bool Listening { get { return _listen != 0; } }
@@ -73,7 +82,11 @@ namespace CW.Kex.Settings
             gui.TextField(new Rect(X, _y, 120f, 30f), Text.CouchPlaysWith, 16, Label);
             gui.TextLabel(new Rect(X + 110f, _y, 230f, 30f), with, 15, "#FFFFFF", TextAnchor.UpperLeft);
             bool listening = _listen == p;
-            bool change = gui.Button(new Vector2(X + 345f, _y - 4f), gui.server_window[14], gui.server_window[15], gui.server_window[16],
+            var changeAt = new Vector2(X + 345f, _y - 4f);
+            Texture2D changeLook = gui.server_window[15];
+            _changeRect = new Rect(changeAt.x, changeAt.y, changeLook != null ? changeLook.width : 64f, changeLook != null ? changeLook.height : 64f);
+            SelfTest.LiveTargets.Note("change", _changeRect);
+            bool change = gui.Button(changeAt, gui.server_window[14], changeLook, gui.server_window[16],
                                      listening ? Text.CouchDone : Text.CouchChange, 15, "#FFFFFF").Clicked;
             if (TestPressChange && Event.current.type == EventType.Repaint) { TestPressChange = false; change = true; }
             if (change && !running)
@@ -115,7 +128,9 @@ namespace CW.Kex.Settings
             // Start and end, where the page's other buttons are.
             if (_startProblem.Length > 0 && !running)
                 gui.TextLabel(new Rect(X, 430f, 440f, 40f), _startProblem, 14, "#e06c5c", TextAnchor.UpperLeft);
-            if (gui.Button(new Vector2(X + 20f, 465f), gui.mainMenuButtons[0], gui.mainMenuButtons[1], gui.mainMenuButtons[1],
+            Texture2D startLook = gui.mainMenuButtons[1];
+            if (startLook != null) SelfTest.LiveTargets.Note("start", new Rect(X + 20f, 465f, startLook.width, startLook.height));
+            if (gui.Button(new Vector2(X + 20f, 465f), gui.mainMenuButtons[0], startLook, gui.mainMenuButtons[1],
                            running ? Text.CouchEnd : Text.CouchStart, 15, "#FFFFFF").Clicked)
             {
                 StopListening();
@@ -183,10 +198,14 @@ namespace CW.Kex.Settings
                 return;
             }
             List<CouchRaw.Press> presses = CouchRaw.TakePresses();
+            // A click on DONE (or CHANGE) is someone pressing the button, not a player picking that mouse.
+            bool onButton = _changeRect.Contains(Event.current.mousePosition);
             foreach (CouchRaw.Press press in presses)
             {
                 string path = press.Device.Path;
-                if (string.IsNullOrEmpty(path) || path.StartsWith("(", StringComparison.Ordinal)) continue;
+                if (string.IsNullOrEmpty(path)) continue;
+                if (path.StartsWith("(", StringComparison.Ordinal) && !(CouchRaw.TestDevices && path.StartsWith("(test", StringComparison.Ordinal))) continue;
+                if (press.Click && onButton) continue;
                 if (press.Click ? _gotMouse : _gotKeyboard) continue;
                 if (!_gotKeyboard && !_gotMouse)
                 {

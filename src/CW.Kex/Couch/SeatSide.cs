@@ -114,6 +114,7 @@ namespace CW.Kex.Couch
             catch (Exception e) { SpeakerFailed(e); }
             if (now >= _nextWrite) Write(now);
             if (SeatTest.Requested) SeatTest.Tick();
+            if (SeatTest.Live) SeatTest.LiveTick();
         }
 
         private static bool _speakerFailed;

@@ -3,8 +3,9 @@ namespace CW.Kex.Couch
     /// <summary>Who plays with what, as set on the Players page (BepInEx\config\com.cw.kex.cfg, [Split screen]).</summary>
     internal static class CouchPlan
     {
-        internal static string Keyboard(int player) { return Valid(player) ? KexConfig.CouchKeyboard[player - 1].Value : string.Empty; }
-        internal static string Mouse(int player) { return Valid(player) ? KexConfig.CouchMouse[player - 1].Value : string.Empty; }
+        /// <summary>Player N's keyboard, as <see cref="CouchRaw.Id"/> (settings saved by 1.11.0 may still hold the whole path).</summary>
+        internal static string Keyboard(int player) { return Valid(player) ? CouchRaw.Id(KexConfig.CouchKeyboard[player - 1].Value) : string.Empty; }
+        internal static string Mouse(int player) { return Valid(player) ? CouchRaw.Id(KexConfig.CouchMouse[player - 1].Value) : string.Empty; }
         internal static int Pad(int player) { return Valid(player) ? KexConfig.CouchPad[player - 1].Value : -1; }
 
         private static bool Valid(int player) { return player >= 1 && player <= 4; }
@@ -38,6 +39,20 @@ namespace CW.Kex.Couch
         /// <summary>The device number CW Bots plays the soldier with: 1 to 4 a gamepad, 0 the keyboard and mouse.</summary>
         internal static int BotsDevice(int player) { int pad = Pad(player); return pad >= 0 ? pad + 1 : 0; }
 
+        /// <summary>
+        /// At start: devices saved as whole paths by 1.11.0 are saved again in the form that reads
+        /// back unchanged (see <see cref="CouchRaw.Id"/>).
+        /// </summary>
+        internal static void TidySaved()
+        {
+            for (int p = 1; p <= 4; p++)
+            {
+                BepInEx.Configuration.ConfigEntry<string> k = KexConfig.CouchKeyboard[p - 1], m = KexConfig.CouchMouse[p - 1];
+                if (k.Value != CouchRaw.Id(k.Value)) k.Value = CouchRaw.Id(k.Value);
+                if (m.Value != CouchRaw.Id(m.Value)) m.Value = CouchRaw.Id(m.Value);
+            }
+        }
+
         internal static void Clear(int player)
         {
             if (!Valid(player)) return;
@@ -55,6 +70,7 @@ namespace CW.Kex.Couch
                 if (pad >= 0 && Pad(p) == pad) KexConfig.CouchPad[p - 1].Value = -1;
                 if (!string.IsNullOrEmpty(path))
                 {
+                    path = CouchRaw.Id(path);
                     if (!mouse && string.Equals(Keyboard(p), path, System.StringComparison.OrdinalIgnoreCase)) KexConfig.CouchKeyboard[p - 1].Value = string.Empty;
                     if (mouse && string.Equals(Mouse(p), path, System.StringComparison.OrdinalIgnoreCase)) KexConfig.CouchMouse[p - 1].Value = string.Empty;
                 }

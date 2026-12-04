@@ -55,6 +55,7 @@ namespace CW.Kex.Couch
         internal static void Tick()
         {
             CouchRaw.Tell();
+            CouchPace.Tick();
             if (IsSeat) SeatSide.Tick();
             else Host.Tick();
         }
@@ -222,6 +223,7 @@ namespace CW.Kex.Couch
             try { Couch.AfterSplitQuit(); }
             catch (Exception e) { Plugin.Log.LogError("split screen (start): " + e); }
             if (Couch.IsSeat) SeatSide.Starting();
+            else CouchPlan.TidySaved();
             // Ready before it is needed: a player's copy always, player one's when split screen is set up.
             if (Couch.IsSeat || KexConfig.CouchPlayers.Value >= 2) CouchInput.Prepare();
         }

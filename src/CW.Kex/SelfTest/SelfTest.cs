@@ -26,7 +26,7 @@ namespace CW.Kex.SelfTest
     /// exception in a step fails it instead of silently ending the run, and a watcher thread
     /// notes a frozen game loop. Game errors reach LogOutput.log through GameLogMirror.
     /// </summary>
-    internal static class SelfTest
+    internal static partial class SelfTest
     {
         private const float StepLimit = 420f;       // one step, seconds
         private const float WholeLimit = 25f * 60f; // whole run, seconds
@@ -84,7 +84,8 @@ namespace CW.Kex.SelfTest
             Plugin.Instance.Config.SaveOnConfigSet = false;
             try { _settingsBefore = File.ReadAllBytes(Plugin.Instance.Config.ConfigFilePath); }
             catch (IOException) { _settingsBefore = null; }
-            if (KexConfig.SelfTestHideWindow.Value) Diagnostics.HiddenWindow.Activate("self-test");
+            // The live split-screen test plays on the real desktop, in sight.
+            if (KexConfig.SelfTestHideWindow.Value && !LiveTest) Diagnostics.HiddenWindow.Activate("self-test");
             _deadline = Time.realtimeSinceStartup + WholeLimit;
             Step("start");
             new Thread(Watch) { IsBackground = true, Name = "CW Kex self-test watcher" }.Start();
@@ -235,6 +236,11 @@ namespace CW.Kex.SelfTest
 
             // 2b. Split screen: player two's own copy of the game, started from player one's.
             if (CouchTest) yield return CouchStart();
+            if (LiveTest)
+            {
+                yield return LiveStart();
+                if (_liveStopped) { Finish(); yield break; }
+            }
 
             // 3. Create game window, set up a gun game.
             Step("create game window");
@@ -245,7 +251,8 @@ namespace CW.Kex.SelfTest
             KexConfig.MaxPlayers.Value = 10;
             KexConfig.BotCount.Value = 5;
             KexConfig.BotDifficulty.Value = 1;
-            CreateGameWindow.Open();
+            if (LiveTest) yield return LiveOpenCreate();
+            else CreateGameWindow.Open();
             yield return Wait(1.5f);
             var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
             Check("create game window opens", form != null && form.Visible);
@@ -260,7 +267,8 @@ namespace CW.Kex.SelfTest
 
             Step("hosting");
             Line("hosting " + (_tourMode >= 0 ? ((GameMode)_tourMode).ToString() : "gun game") + " on " + Globals.I.maps[map].Name);
-            CreateGameWindow.PressCreate();
+            if (LiveTest) yield return LivePressCreate();
+            else CreateGameWindow.PressCreate();
             Line("create pressed; waiting for the match to load");
             until = Time.realtimeSinceStartup + 300f;
             float nextNote = Time.realtimeSinceStartup + 30f;
@@ -385,6 +393,7 @@ namespace CW.Kex.SelfTest
 
             // 7c. Player two's copy joins the match and plays through its own keyboard and mouse.
             if (CouchTest) yield return CouchTour();
+            if (LiveTest) yield return LiveMatch();
 
             // 8. Extra steps other plugins' tests add, still in the match.
             if (Do("extra")) yield return ExtraSteps();

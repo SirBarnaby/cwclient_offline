@@ -142,13 +142,13 @@ namespace CW.Kex.Couch
                 MyKeyboards.Clear();
                 MyMice.Clear();
                 Others.Clear();
-                if (!string.IsNullOrEmpty(keyboard)) MyKeyboards.Add(keyboard);
-                if (!string.IsNullOrEmpty(mouse)) MyMice.Add(mouse);
+                if (!string.IsNullOrEmpty(keyboard)) MyKeyboards.Add(Id(keyboard));
+                if (!string.IsNullOrEmpty(mouse)) MyMice.Add(Id(mouse));
                 _restKeyboards = others != null && MyKeyboards.Count == 0;
                 _restMice = others != null && MyMice.Count == 0;
                 if (others != null)
                     foreach (string o in others)
-                        if (!string.IsNullOrEmpty(o)) Others.Add(o);
+                        if (!string.IsNullOrEmpty(o)) Others.Add(Id(o));
                 Array.Clear(KeyHeld, 0, Keys);
                 Array.Clear(VkState, 0, VkState.Length);
                 Array.Clear(ButtonHeld, 0, ButtonHeld.Length);
@@ -311,7 +311,7 @@ namespace CW.Kex.Couch
             {
                 if (Devices.TryGetValue(handle, out d)) return d;
             }
-            d = new Device { Handle = handle, IsMouse = mouse, Path = PathOf(handle) };
+            d = new Device { Handle = handle, IsMouse = mouse, Path = Id(PathOf(handle)) };
             lock (Gate) Devices[handle] = d;
             return d;
         }
@@ -321,7 +321,8 @@ namespace CW.Kex.Couch
             int d = HeaderSize;
             int make = (ushort)Marshal.ReadInt16(buffer, d), flags = (ushort)Marshal.ReadInt16(buffer, d + 2), vkey = (ushort)Marshal.ReadInt16(buffer, d + 6);
             if (vkey == 0xFF) return; // a fake key some keyboards send around Pause and Print Screen
-            Key(Find(handle, false), vkey, make, flags);
+            Device dev = handle == IntPtr.Zero ? Tagged(Marshal.ReadInt32(buffer, d + 12), false) : null;
+            Key(dev ?? Find(handle, false), vkey, make, flags);
         }
 
         /// <summary>
@@ -341,7 +342,7 @@ namespace CW.Kex.Couch
 
         private static Device TestDevice(string path, bool mouse)
         {
-            IntPtr handle = new IntPtr(mouse ? -101 : -102);
+            IntPtr handle = new IntPtr(-(100 + (path.GetHashCode() & 0xFFFF) * 2 + (mouse ? 1 : 0)));
             Device d;
             lock (Gate)
             {
@@ -414,8 +415,36 @@ namespace CW.Kex.Couch
             int data = Marshal.ReadInt16(buffer, d + 6);
             bool relative = (flags & 1) == 0;
             int dx = relative ? Marshal.ReadInt32(buffer, d + 12) : 0, dy = relative ? Marshal.ReadInt32(buffer, d + 16) : 0;
-            MouseEvent(Find(handle, true), buttons, data, dx, dy);
+            Interlocked.Increment(ref _miceSeen);
+            Device dev = handle == IntPtr.Zero ? Tagged(Marshal.ReadInt32(buffer, d + 20), true) : null;
+            MouseEvent(dev ?? Find(handle, true), buttons, data, dx, dy);
         }
+
+        private static int _miceSeen;
+
+        /// <summary>Raw mouse messages the engine has had since the start (for the log: none means the mice are not read).</summary>
+        internal static int MiceSeen { get { return _miceSeen; } }
+
+        /// <summary>
+        /// The live self-test's made-up devices (<c>-kextestdevices</c> only): input it sends through
+        /// Windows with <see cref="TestTag"/> and a player number in its extra information is that
+        /// player's "(test keyboard N)" or "(test mouse N)". Any other input with no device behind it
+        /// (sent by a program) stays the PC's own, as without the switch.
+        /// </summary>
+        internal static readonly bool TestDevices = Array.IndexOf(Environment.GetCommandLineArgs(), "-kextestdevices") >= 0;
+
+        internal const int TestTag = 0x4B580000;
+
+        private static Device Tagged(int extra, bool mouse)
+        {
+            if (!TestDevices || (extra & unchecked((int)0xFFFFFF00)) != TestTag) return null;
+            int player = extra & 0xFF;
+            if (player < 1 || player > 4) return null;
+            return TestDevice(TestPath(player, mouse), mouse);
+        }
+
+        /// <summary>The made-up device of player <paramref name="player"/> in a live self-test.</summary>
+        internal static string TestPath(int player, bool mouse) { return mouse ? "(test mouse " + player + ")" : "(test keyboard " + player + ")"; }
 
         private static void MouseEvent(Device dev, int buttons, int data, int dx, int dy)
         {
@@ -448,7 +477,10 @@ namespace CW.Kex.Couch
                 y = CursorY;
             }
             if (!Synthesize) return;
-            if (dx != 0 || dy != 0) CouchMessages.Post(Win32.WmMouseMove, new IntPtr(MouseKeys()), Win32.Lparam(x, y), null);
+            // One move waits in the game's queue at a time and carries the cursor as it is when the
+            // game takes it: a fast mouse sends a thousand steps a second, the game needs one a frame.
+            // While the cursor is held (playing) it does not move, and the game is told nothing.
+            if (!Locked && (dx != 0 || dy != 0)) CouchMessages.PostMove();
             for (int b = 0; b < 5; b++)
             {
                 if ((buttons & (1 << (b * 2))) != 0) PostButton(b, true, x, y);
@@ -509,8 +541,37 @@ namespace CW.Kex.Couch
         internal static string NameOf(string path, bool mouse)
         {
             if (string.IsNullOrEmpty(path)) return string.Empty;
+            string id = Id(path), name;
+            lock (Names)
+            {
+                if (Names.TryGetValue(id, out name)) return name;
+            }
+            name = LookUpName(id, mouse);
+            lock (Names) Names[id] = name;
+            return name;
+        }
+
+        private static readonly Dictionary<string, string> Names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// A device path without its "\\?\" start: the part that names the device. Settings keep this
+        /// form (BepInEx drops one backslash of a saved "\\" each time it reads the file, so a full
+        /// path came back as "\?\..." and named no device); every path is compared in this form.
+        /// </summary>
+        internal static string Id(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return string.Empty;
+            int i = 0;
+            while (i < path.Length && (path[i] == '\\' || path[i] == '?')) i++;
+            return i == 0 ? path : path.Substring(i);
+        }
+
+        private static string LookUpName(string id, bool mouse)
+        {
             string kind = mouse ? Text.CouchMouse : Text.CouchKeyboard;
-            if (path.StartsWith("(", StringComparison.Ordinal)) return kind;
+            if (id.StartsWith("(", StringComparison.Ordinal))
+                return id.StartsWith("(test", StringComparison.Ordinal) ? id.Trim('(', ')') : kind;
+            string path = "\\\\?\\" + id;
             try
             {
                 IntPtr h = Win32.CreateFileW(path, 0, 3, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
@@ -531,8 +592,8 @@ namespace CW.Kex.Couch
                 }
             }
             catch (Exception) { /* hid.dll missing or the device gone: the numbers below */ }
-            int vid = path.IndexOf("VID_", StringComparison.OrdinalIgnoreCase);
-            if (vid >= 0 && path.Length >= vid + 17) return kind + " " + path.Substring(vid + 4, 4) + ":" + path.Substring(vid + 13, 4);
+            int vid = id.IndexOf("VID_", StringComparison.OrdinalIgnoreCase);
+            if (vid >= 0 && id.Length >= vid + 17) return kind + " " + id.Substring(vid + 4, 4) + ":" + id.Substring(vid + 13, 4);
             return kind;
         }
     }

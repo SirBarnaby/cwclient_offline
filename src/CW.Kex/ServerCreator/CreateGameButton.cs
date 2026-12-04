@@ -72,6 +72,7 @@ namespace CW.Kex.ServerCreator
                     Couch.SeatSide.JoinNow("JOIN PLAYER 1 pressed");
                 return;
             }
+            if (gui.mainMenuButtons[1] != null) SelfTest.LiveTargets.Note("creategame", new Rect(pos.x, pos.y, gui.mainMenuButtons[1].width, 24f));
             if (gui.IncrementedHeightButton(ref pos, gui.mainMenuButtons[0], gui.mainMenuButtons[1], null, Text.CreateGame, 15, "#FFFFFF").Clicked)
             {
                 gui._alreadyQuit = false;

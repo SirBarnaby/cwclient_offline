@@ -118,7 +118,7 @@ namespace CW.Kex.Couch
             {
                 // Several keyboards and mice: player one's copy listens to player one's alone.
                 CouchRaw.Start(true);
-                CouchRaw.SetMine(KexConfig.CouchKeyboard[0].Value, KexConfig.CouchMouse[0].Value, CouchPlan.OthersDevices(Players));
+                CouchRaw.SetMine(CouchPlan.Keyboard(1), CouchPlan.Mouse(1), CouchPlan.OthersDevices(Players));
                 CouchRaw.CursorX = _tile.Width / 2;
                 CouchRaw.CursorY = _tile.Height / 2;
                 CouchRaw.Synthesize = true;
@@ -224,6 +224,8 @@ namespace CW.Kex.Couch
                 args.Add("-kexseat=" + player);
                 args.Add("-kexcouch=" + Process.GetCurrentProcess().Id);
                 if (SelfTest.SelfTest.CouchTest) args.Add("-kexseattest");
+                if (SelfTest.SelfTest.LiveTest) args.Add("-kexseatlive");
+                if (CouchRaw.TestDevices) args.Add("-kextestdevices");
                 var psi = new ProcessStartInfo(exe, string.Join(" ", args.ToArray()))
                 {
                     UseShellExecute = false,
@@ -330,6 +332,20 @@ namespace CW.Kex.Couch
             if (Time.frameCount % 4 == 0) Watch();
         }
 
+        /// <summary>The window is another player's copy of this split screen.</summary>
+        internal static bool IsCopyWindow(IntPtr w)
+        {
+            if (w == IntPtr.Zero) return false;
+            for (int i = 0; i < CopyWindows.Length; i++)
+                if (CopyWindows[i] == w) return true;
+            return false;
+        }
+
+        /// <summary>Player N's copy's window (zero until it has said which).</summary>
+        internal static IntPtr WindowOf(int player) { return player >= 2 && player <= 4 ? CopyWindows[player - 2] : IntPtr.Zero; }
+
+        internal static Win32.Rect ScreenArea { get { return _screen; } }
+
         private static bool InFront()
         {
             IntPtr f = Win32.GetForegroundWindow();
@@ -435,8 +451,8 @@ namespace CW.Kex.Couch
             link.Set("time", DateTime.Now.Ticks);
             for (int p = 2; p <= 4; p++)
             {
-                link["keyboard" + p] = KexConfig.CouchKeyboard[p - 1].Value;
-                link["mouse" + p] = KexConfig.CouchMouse[p - 1].Value;
+                link["keyboard" + p] = CouchPlan.Keyboard(p);
+                link["mouse" + p] = CouchPlan.Mouse(p);
                 link.Set("pad" + p, KexConfig.CouchPad[p - 1].Value);
             }
             link.Write(CouchLink.HostFile);

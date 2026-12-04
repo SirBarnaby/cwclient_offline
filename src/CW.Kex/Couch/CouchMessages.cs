@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace CW.Kex.Couch
 {
@@ -22,9 +23,14 @@ namespace CW.Kex.Couch
             internal uint Message;
             internal IntPtr WParam, LParam;
             internal byte[] Keys;
+            internal bool Move;
+            internal int At;
         }
 
-        private static readonly Queue<Posted> Ours = new Queue<Posted>();
+        /// <summary>Ours on their way, oldest first.</summary>
+        private static readonly List<Posted> Ours = new List<Posted>();
+        /// <summary>A coalesced cursor move is waiting in the game's queue (since <see cref="_moveAt"/>).</summary>
+        private static int _movePending, _moveAt;
         private static readonly object Gate = new object();
         private static IntPtr _hook, _window;
         private static Win32.HookProc _proc;
@@ -65,6 +71,7 @@ namespace CW.Kex.Couch
             if (_hook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_hook);
             _hook = IntPtr.Zero;
             lock (Gate) Ours.Clear();
+            _movePending = 0;
         }
 
         /// <summary>Tells the engine its window is the active one with the keyboard (it never hears otherwise).</summary>
@@ -79,22 +86,42 @@ namespace CW.Kex.Couch
         /// <summary>Hands the game a key or mouse message of its own player (any thread).</summary>
         internal static void Post(uint message, IntPtr wParam, IntPtr lParam, byte[] keys)
         {
-            IntPtr w = _window;
-            if (w == IntPtr.Zero || _hook == IntPtr.Zero) return;
-            lock (Gate)
-            {
-                Ours.Enqueue(new Posted { Message = message, WParam = wParam, LParam = lParam, Keys = keys });
-                if (Ours.Count > 512) Ours.Dequeue();
-            }
-            if (!Win32.PostMessageW(w, message, wParam, lParam))
-                lock (Gate) { /* the queue is full: forget it again */ if (Ours.Count > 0) RemoveLast(); }
+            Post(message, wParam, lParam, keys, false);
         }
 
-        private static void RemoveLast()
+        private static bool Post(uint message, IntPtr wParam, IntPtr lParam, byte[] keys, bool move)
         {
-            var keep = Ours.ToArray();
-            Ours.Clear();
-            for (int i = 0; i < keep.Length - 1; i++) Ours.Enqueue(keep[i]);
+            IntPtr w = _window;
+            if (w == IntPtr.Zero || _hook == IntPtr.Zero) return false;
+            var posted = new Posted { Message = message, WParam = wParam, LParam = lParam, Keys = keys, Move = move, At = Environment.TickCount };
+            lock (Gate)
+            {
+                Ours.Add(posted);
+                if (Ours.Count > 512) Ours.RemoveAt(0);
+            }
+            if (Win32.PostMessageW(w, message, wParam, lParam)) return true;
+            // The queue is full: forget it again.
+            lock (Gate)
+            {
+                int last = Ours.Count - 1;
+                if (last >= 0 && Ours[last].At == posted.At && Ours[last].Message == message && Ours[last].LParam == lParam) Ours.RemoveAt(last);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The player's cursor moved: one move message waits in the game's queue at a time, and it
+        /// carries where the cursor is when the game takes it (a mouse that reports a thousand times a
+        /// second would otherwise fill the game's queue with moves it can only take one frame at a time).
+        /// </summary>
+        internal static void PostMove()
+        {
+            int now = Environment.TickCount;
+            // A move that has waited a quarter of a second went missing: never let that freeze the cursor.
+            if (Interlocked.CompareExchange(ref _movePending, 1, 0) != 0 && unchecked(now - _moveAt) < 250) return;
+            _movePending = 1;
+            _moveAt = now;
+            if (!Post(Win32.WmMouseMove, new IntPtr(CouchRaw.MouseKeys()), Win32.Lparam(CouchRaw.CursorX, CouchRaw.CursorY), null, true)) _movePending = 0;
         }
 
         /// <summary>The wheel's message carries the cursor in screen coordinates, not the window's.</summary>
@@ -146,25 +173,41 @@ namespace CW.Kex.Couch
             // reach that step as nothing, so every character left is one of our own keys'.
             if (m == Win32.WmChar || m == Win32.WmDeadChar || m == Win32.WmUniChar) return;
             IntPtr w = Marshal.ReadIntPtr(msg, WParamAt), l = Marshal.ReadIntPtr(msg, LParamAt);
-            Posted head = default(Posted);
+            Posted found = default(Posted);
             bool ours = false;
             lock (Gate)
             {
-                if (Ours.Count > 0)
+                // Ours come in the order posted, but the engine may take one kind of message before
+                // another, so any of the waiting ones can be next. One that never came is let go.
+                int now = Environment.TickCount;
+                for (int i = 0; i < Ours.Count; i++)
                 {
-                    head = Ours.Peek();
-                    ours = head.Message == m && head.WParam == w && head.LParam == l;
-                    if (ours && remove) Ours.Dequeue();
+                    Posted p = Ours[i];
+                    if (p.Message == m && p.WParam == w && p.LParam == l)
+                    {
+                        found = p;
+                        ours = true;
+                        if (remove) Ours.RemoveAt(i);
+                        break;
+                    }
                 }
+                while (Ours.Count > 0 && unchecked(now - Ours[0].At) > 2000) Ours.RemoveAt(0);
             }
             if (ours)
             {
                 if (remove)
                 {
                     _passed++;
+                    if (found.Move)
+                    {
+                        // The cursor as it is now, not as it was when the move was posted.
+                        Marshal.WriteIntPtr(msg, WParamAt, new IntPtr(CouchRaw.MouseKeys()));
+                        Marshal.WriteIntPtr(msg, LParamAt, Win32.Lparam(CouchRaw.CursorX, CouchRaw.CursorY));
+                        _movePending = 0;
+                    }
                     // Shift, Ctrl, Alt and Caps Lock as they are on this player's keyboard, for the
                     // engine's own key-to-character step and its reading of the modifier keys.
-                    if (head.Keys != null) Win32.SetKeyboardState(head.Keys);
+                    if (found.Keys != null) Win32.SetKeyboardState(found.Keys);
                 }
                 return;
             }

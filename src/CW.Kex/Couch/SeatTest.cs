@@ -22,6 +22,59 @@ namespace CW.Kex.Couch
 
         internal static readonly bool Requested = Couch.IsSeat && Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseattest") >= 0;
 
+        /// <summary>
+        /// Player one's live self-test started this copy (<c>-kexseatlive</c>): it plays with the made-up
+        /// devices that test drives through Windows, and four times a second writes what this player
+        /// sees and does to <c>kex-selftest\seat&lt;N&gt;-live.txt</c> (and takes a picture when asked).
+        /// </summary>
+        internal static readonly bool Live = Couch.IsSeat && Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseatlive") >= 0;
+
+        private static float _nextLive;
+
+        internal static void LiveTick()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (Me != null && !Alive() && now >= _nextSpawn) { _nextSpawn = now + 2f; Spawn(); }
+            if (now < _nextLive) return;
+            _nextLive = now + 0.25f;
+            CultureInfo c = CultureInfo.InvariantCulture;
+            Vector3 feet = Feet();
+            var r = new StringBuilder();
+            r.Append("cursor=").Append(CouchRaw.CursorX).Append(',').Append(CouchRaw.CursorY).Append('\n');
+            r.Append("draws=").Append(CouchInput.CursorDraws).Append('\n');
+            r.Append("locked=").Append(CouchInput.CursorLocked ? 1 : 0).Append('\n');
+            r.Append("alive=").Append(Alive() ? 1 : 0).Append('\n');
+            r.Append("feet=").Append(feet.x.ToString("F2", c)).Append(',').Append(feet.z.ToString("F2", c)).Append('\n');
+            r.Append("yaw=").Append(Yaw().ToString("F1", c)).Append('\n');
+            r.Append("fps=").Append(CouchPace.Fps.ToString("F1", c)).Append('\n');
+            r.Append("low=").Append(CouchPace.Low.ToString("F1", c)).Append('\n');
+            r.Append("worst=").Append(CouchPace.WorstMs.ToString("F0", c)).Append('\n');
+            r.Append("mice=").Append(CouchRaw.MiceSeen).Append('\n');
+            r.Append("messages=").Append(CouchMessages.Counts).Append('\n');
+            r.Append("screen=").Append(Screen.width).Append('x').Append(Screen.height).Append('\n');
+            r.Append("nick=").Append(Nick()).Append('\n');
+            r.Append("time=").Append(DateTime.Now.Ticks).Append('\n');
+            r.Append("end=1\n");
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                string file = Path.Combine(Dir, "seat" + Couch.Seat + "-live.txt"), side = file + ".new";
+                File.WriteAllText(side, r.ToString());
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(side, file);
+                string ask = Path.Combine(Dir, "seat" + Couch.Seat + "-shot.txt");
+                if (File.Exists(ask))
+                {
+                    string name = File.ReadAllText(ask).Trim();
+                    File.Delete(ask);
+                    if (name.Length > 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
+                        Application.CaptureScreenshot(Path.Combine(Dir, name + ".png"));
+                }
+            }
+            catch (IOException) { /* the next quarter second writes it again */ }
+            catch (UnauthorizedAccessException) { /* read by player one's test right now */ }
+        }
+
         private const int VkW = 0x57, ScanW = 0x11;
         private static int _phase;           // 0 waiting, 1 settling, 2 moving, 3 done
         private static float _at, _nextSpawn;

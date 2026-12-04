@@ -55,20 +55,40 @@ namespace CW.Kex.Couch
                 Release();
                 return;
             }
-            if (_out != null && (!_out.Running || _opened != wanted)) CloseOut();
+            if (_out != null && _opened != wanted) { CloseOut(); _failures = 0; }
+            if (_out != null && !_out.Running)
+            {
+                // The speaker took the sound and then refused it (switched off, unplugged, asleep).
+                CloseOut();
+                Failed(now, wanted);
+            }
+            if (_out != null && _failures > 0 && now - _openedAt > 30f) _failures = 0;
             if (_out == null && now >= _nextOpen)
             {
                 int rate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
                 _out = SpeakerOut.Open(wanted, rate);
                 _opened = wanted;
-                if (_out == null)
-                {
-                    _nextOpen = now + 3f;
-                    Plugin.Log.LogWarning("split screen: player " + _seat + "'s speaker \"" + wanted + "\" will not open; playing on the default output");
-                }
-                else Plugin.Log.LogInfo("split screen: player " + _seat + " hears the match on \"" + wanted + "\"");
+                _openedAt = now;
+                if (_out == null) Failed(now, wanted);
+                else if (_failures == 0) Plugin.Log.LogInfo("split screen: player " + _seat + " hears the match on \"" + wanted + "\"");
             }
             Attach();
+        }
+
+        private static int _failures;
+        private static float _openedAt;
+
+        /// <summary>
+        /// The player's speaker cannot play: the default output plays meanwhile, and the speaker is
+        /// tried again after 3 s, then less and less often (up to once a minute), said once in the log.
+        /// </summary>
+        private static void Failed(float now, string wanted)
+        {
+            _out = null;
+            _failures++;
+            _nextOpen = now + Mathf.Min(60f, 3f * Mathf.Pow(2f, Mathf.Min(5, _failures - 1)));
+            if (_failures == 1)
+                Plugin.Log.LogWarning("split screen: player " + _seat + "'s speaker \"" + wanted + "\" cannot play now; the match plays on the default output until it can");
         }
 
         /// <summary>Keeps the tap on the listener the game uses now, and last in its chain of filters.</summary>

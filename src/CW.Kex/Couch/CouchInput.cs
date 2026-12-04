@@ -330,11 +330,15 @@ namespace CW.Kex.Couch
 
         private static Texture2D _arrow;
 
+        /// <summary>Times this player's own cursor has been drawn (for the live self-test).</summary>
+        internal static int CursorDraws;
+
         /// <summary>This player's own cursor, when the engine's is not theirs (drawn last, over the game's menus).</summary>
         internal static void DrawCursor()
         {
             if (!Active || _wantLock || (!_rawMouse && _pad < 0)) return;
             if (_pad >= 0 && !_rawMouse && !_padNow.Connected) return;
+            CursorDraws++;
             if (_arrow == null) _arrow = MakeArrow();
             float s = Mathf.Max(1f, Mathf.Round(Screen.height / 900f * 2f) / 2f);
             GUI.color = Color.white;

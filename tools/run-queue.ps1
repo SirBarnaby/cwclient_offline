@@ -19,6 +19,13 @@
 #                                     window is kept off the left edge of the screen. Only together
 #                                     with -force-d3d9. The owner allowed these whenever a test
 #                                     needs one (27 November 2026).
+#   live=yes                          the live split-screen test: the game plays on the normal desktop, in
+#                                     sight, and its self-test works it with keys and clicks sent through
+#                                     Windows. Only with -kexonly=couchlive and -kextestdevices, and only
+#                                     after nobody has used the PC for two minutes (it waits until then).
+#                                     The game itself stops and gives the PC back the moment a person
+#                                     touches a key or the mouse. The owner asked for split screen to be
+#                                     tested on this PC's own screen (4 December 2026).
 #   cooldown=5                        wait this many minutes (0 to 30) with the game closed before the
 #                                     run, so that a warm PC does not make a later run look slower
 # Nothing else can be asked of it: no other program, no other folder.
@@ -72,6 +79,20 @@ if (-not $NoAutoStart) {
     catch { Say ('could not set the start with Windows: ' + $_.Exception.Message) }
 }
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CwQueueIdle {
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+    public static int Seconds() {
+        var i = new LastInput { Size = 8 };
+        if (!GetLastInputInfo(ref i)) return 0;
+        return (int)(unchecked((uint)Environment.TickCount - i.Time) / 1000);
+    }
+}
+'@
+$idleSaid = $null
 $visibleLeft = $VisibleRuns
 $self = $MyInvocation.MyCommand.Path
 $selfStamp = (Get-Item $self).LastWriteTimeUtc
@@ -110,8 +131,10 @@ while ($true) {
     $private = $true
     $gameArgs = ''
     $cooldown = 0
+    $live = $false
     foreach ($l in @(Get-Content $req.FullName)) {
         if ($l -match '^\s*visible\s*=\s*yes\s*$') { $private = $false }
+        if ($l -match '^\s*live\s*=\s*yes\s*$') { $private = $false; $live = $true }
         if ($l -match '^\s*cooldown\s*=\s*(\d{1,2})\s*$') { $cooldown = [Math]::Min(30, [int]$Matches[1]) }
         if ($l -match '^\s*args\s*=\s*(.*)$') { $gameArgs = $Matches[1].Trim() }
     }
@@ -119,7 +142,10 @@ while ($true) {
     foreach ($t in @($gameArgs -split '\s+' | Where-Object { $_ })) {
         if ($t -cnotmatch '^-(force-d3d(9|11)|kex[a-z]+(=[a-z0-9]+)?)$') { $ok = $false }
     }
-    if (-not $private -and ($visibleLeft -lt 1 -or $gameArgs -notmatch '(^|\s)-force-d3d9(\s|$)')) { $ok = $false }
+    if ($live) {
+        if ($visibleLeft -lt 1 -or $gameArgs -notmatch '(^|\s)-kexonly=couchlive(\s|$)' -or $gameArgs -notmatch '(^|\s)-kextestdevices(\s|$)') { $ok = $false }
+    }
+    elseif (-not $private -and ($visibleLeft -lt 1 -or $gameArgs -notmatch '(^|\s)-force-d3d9(\s|$)')) { $ok = $false }
     if (-not $ok) {
         Say ('request ' + $req.Name + ' refused (not one of the allowed kinds)')
         Move-Item $req.FullName (Join-Path $done ($req.Name + '.refused')) -Force
@@ -133,6 +159,16 @@ while ($true) {
         continue
     }
     $waitSaid = $null
+    # A live run takes the screen, the keyboard and the mouse: only when nobody is using the PC.
+    if ($live) {
+        $idle = [CwQueueIdle]::Seconds()
+        if ($idle -lt 120) {
+            if ($idleSaid -ne $name) { $idleSaid = $name; Say ('request ' + $name + ' waits until nobody has used the PC for two minutes') }
+            Start-Sleep 15
+            continue
+        }
+        $idleSaid = $null
+    }
     if ($cooldown -gt 0 -and $cooled -ne $name) {
         $cooled = $name
         Say ('request ' + $name + ' waits ' + $cooldown + ' min for the PC to cool down')
@@ -149,8 +185,9 @@ while ($true) {
     $command = "& '" + $Runner + "' -OutDir '" + $out + "' -CfgBefore '" + $cfg + "'"
     if ($private) { $command += ' -Desktop kex' + ($name -replace '[^a-z0-9]', '') }
     else { $visibleLeft-- }
+    if ($live) { $command += ' -Live -MaxMinutes 22' }
     if ($gameArgs) { $command += " -GameArgs '" + $gameArgs + "'" }
-    Say ('running ' + $name + ': ' + $gameArgs + $(if ($private) { ' (private desktop)' } else { ' (normal desktop, window kept off screen)' }))
+    Say ('running ' + $name + ': ' + $gameArgs + $(if ($live) { ' (live, on the screen)' } elseif ($private) { ' (private desktop)' } else { ' (normal desktop, window kept off screen)' }))
     try {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $command *> (Join-Path $queue ($name + '.out.txt'))
         $code = $LASTEXITCODE

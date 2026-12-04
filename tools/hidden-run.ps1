@@ -41,7 +41,8 @@ param(
     [switch]$StartMinimised,     # start the game with "start /min" through hidden-launch.cmd (see 3)
     [switch]$NoWindowedPreset,   # leave the game's saved screen mode alone before the launch
     [string]$Desktop,            # name of a private desktop to run the game on (see above); empty = the usual desktop
-    [string]$GameArgs            # extra arguments for the game, e.g. "-force-d3d11"
+    [string]$GameArgs,           # extra arguments for the game, e.g. "-force-d3d11"
+    [switch]$Live                # the live split-screen test: the game stays on the screen, in front (see run-queue.ps1)
 )
 
 $game = 'C:\Users\barna\ReverseEngineering\cwclient'
@@ -282,7 +283,8 @@ try {
         Note ("private desktop WinSta0\{0} made; the game starts on it" -f $Desktop)
     }
     $extra = if ($GameArgs) { ' ' + $GameArgs } else { '' }
-    $cmdLine = 'cmd.exe /c ""' + $launcher + '" -kexhidden' + $extra + ' < NUL"'
+    $hiddenArg = if ($Live) { '' } else { ' -kexhidden' }
+    $cmdLine = 'cmd.exe /c ""' + $launcher + '"' + $hiddenArg + $extra + ' < NUL"'
     Note ('command line: ' + $cmdLine)
     if ($Desktop) {
         # Not through WMI: it does not apply WinstationDesktop here, the game would open on the normal desktop.
@@ -356,7 +358,7 @@ try {
                 if ($last[$h] -ne $state) { $last[$h] = $state; Note $state }
 
                 # A minimised game window: set where it will land when CW Kex restores it.
-                if ($isGame -and $iconic -and $cls -eq 'UnityWndClass' -and -not $placed[$h]) {
+                if ($isGame -and $iconic -and $cls -eq 'UnityWndClass' -and -not $placed[$h] -and -not $Live) {
                     $placed[$h] = $true
                     [WinWatch]::PlaceRestoreOffScreen($h, $vx)
                     Note 'WATCHER asked the minimised game window to keep its restore position off screen'
@@ -365,7 +367,7 @@ try {
                 # Any window of the game (the Unity window, BepInEx's log console) that is on a monitor is
                 # sent off the left edge at once. The request is posted, so a busy game cannot stall the watch;
                 # it is 100 px short of where CW Kex parks its windows, so CW Kex's own move still shows in its log.
-                if ($isGame -and $onScreen -and ($null -eq $asked[$h] -or ($now - $asked[$h]) -gt 0.5)) {
+                if ($isGame -and $onScreen -and -not $Live -and ($null -eq $asked[$h] -or ($now - $asked[$h]) -gt 0.5)) {
                     if ($null -eq $firstSeenAt) { $firstSeenAt = $now }
                     $asked[$h] = $now
                     $x = $vx - $w - 100
@@ -396,7 +398,7 @@ try {
         }
         # A game window has the keyboard: ask it to minimise, once a second until it lets go. Windows then
         # gives the keyboard to the window behind it, and CW Kex restores the game window without focus.
-        if ($fgIsGame -and ($now - $lastHandBack) -gt 1.0) {
+        if ($fgIsGame -and -not $Live -and ($now - $lastHandBack) -gt 1.0) {
             $lastHandBack = $now
             $ok = [WinWatch]::ShowWindowAsync($fg, 6)
             Note ("WATCHER asked the game window that has the keyboard to minimise (posted={0})" -f $ok)

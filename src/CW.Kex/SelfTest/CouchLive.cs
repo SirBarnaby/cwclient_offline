@@ -1,0 +1,487 @@
+using System;
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using CW.Kex.Couch;
+using CW.Kex.ServerCreator;
+using UnityEngine;
+
+namespace CW.Kex.SelfTest
+{
+    /// <summary>
+    /// The live split-screen test (<c>-kexonly=couchlive</c>, with <c>-kextestdevices</c>, on the PC's
+    /// real desktop): everything a group of players would do, done through Windows itself. The
+    /// Players page is worked with real clicks; each other player's keyboard and mouse are made-up
+    /// devices whose keys and moves Windows delivers to every copy of the game like a real
+    /// keyboard's and mouse's; the main menu's CREATE GAME and the create window's CREATE are
+    /// clicked with player one's own cursor; in the match every player walks, turns and opens their
+    /// menu while the others must not move. Pictures of the whole screen show the cursors as a
+    /// person sees them, and each copy's frame rate is measured. If a person uses the PC
+    /// meanwhile the test stops at once and gives it back.
+    /// </summary>
+    internal static partial class SelfTest
+    {
+        internal static bool LiveTest { get { return _dir != null && _only != null && _only.Contains("couchlive"); } }
+
+        private static readonly int LivePlayers = Mathf.Clamp(ArgInt("-kexplayers=", 2), 2, 4);
+        private static bool _liveStopped;
+        private static IntPtr _liveWindow;
+
+        private const int VkW = 0x57, VkEscape = 0x1B, VkK = 0x4B;
+
+        private static int ArgInt(string prefix, int fallback)
+        {
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                int v;
+                if (a.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && int.TryParse(a.Substring(prefix.Length), out v)) return v;
+            }
+            return fallback;
+        }
+
+        /// <summary>A person touched the PC (or the game lost the front): the test ends here.</summary>
+        private static bool LiveStop()
+        {
+            if (_liveStopped) return true;
+            if (!LiveInput.PersonActive && LiveInput.Refused.Length == 0) return false;
+            _liveStopped = true;
+            Check("live test ran without a person needing the PC (" + (LiveInput.PersonActive ? LiveInput.PersonSaw : LiveInput.Refused) + ")", false);
+            Line("the live test stops here and gives the PC back");
+            if (Couch.Host.Running) Couch.Host.End("live test stopped");
+            LiveInput.StopFilm();
+            LiveInput.StopWatching();
+            return true;
+        }
+
+        private static IEnumerator LiveStart()
+        {
+            Step("live: the PC");
+            LiveTargets.On = true;
+            _liveWindow = Couch.Win32.GameWindow();
+            Line("live split screen test: " + LivePlayers + " players, test devices " + (CouchRaw.TestDevices ? "on" : "OFF") + ", window " + Screen.width + "x" + Screen.height + ", " + LiveInput.Power());
+            if (!Check("the made-up players' devices are switched on (-kextestdevices)", CouchRaw.TestDevices)) { _liveStopped = true; yield break; }
+            float until = Time.realtimeSinceStartup + 600f;
+            while (LiveInput.IdleMs() < 45000 && Time.realtimeSinceStartup < until) yield return Wait(2f);
+            if (!Check("nobody used the PC for 45 s before the live test (idle " + LiveInput.IdleMs() / 1000 + " s)", LiveInput.IdleMs() >= 45000))
+            {
+                _liveStopped = true;
+                yield break;
+            }
+            LiveInput.WatchPerson();
+            for (int i = 0; i < 5 && !LiveInput.GameInFront(); i++)
+            {
+                LiveInput.BringToFront(_liveWindow);
+                yield return Wait(0.5f);
+            }
+            if (!Check("the game's window is in front", LiveInput.GameInFront())) { _liveStopped = true; LiveInput.StopWatching(); yield break; }
+            yield return LiveDesktop("live-00-start", 1280);
+
+            // ---- the Players page, with real clicks
+            Step("live: players page");
+            KexConfig.CouchPlayers.Value = LivePlayers;
+            for (int p = 2; p <= 4; p++) CouchPlan.Clear(p);
+            KexConfig.SplitSpeaker2.Value = KexConfig.SplitSpeaker3.Value = KexConfig.SplitSpeaker4.Value = string.Empty;
+            EventFactory.Call("ShowSettings", null);
+            yield return Wait(1.2f);
+            var settings = Forms.Get(typeof(SettingsGUI)) as SettingsGUI;
+            if (!Check("settings window opens", settings != null && settings.Visible)) { _liveStopped = true; yield break; }
+            settings.settingsState = SettingsState.GAME;
+            Settings.KexSettingsPage.ShowGroup(Settings.KexSettingsPage.PlayersGroupIndex);
+            yield return Wait(0.8f);
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                Settings.KexSettingsPage.ShowPlayer(p);
+                yield return Wait(0.6f);
+                if (p == 2)
+                {
+                    // CHANGE and then DONE right away, both with player one's mouse: that click is the button's.
+                    yield return LiveClick("change");
+                    yield return Wait(0.6f);
+                    Check("CHANGE (clicked) listens for player two's keyboard and mouse", Settings.KexSettingsPage.Listening);
+                    yield return LiveClick("change");
+                    yield return Wait(0.6f);
+                    Check("DONE (clicked with player one's mouse) stops listening and gives that mouse to nobody (player two has \"" + CouchPlan.Mouse(2) + "\")",
+                          !Settings.KexSettingsPage.Listening && CouchPlan.Mouse(2).Length == 0);
+                    if (LiveStop()) yield break;
+                }
+                yield return LiveClick("change");
+                yield return Wait(0.6f);
+                Check("CHANGE (clicked) listens for player " + p + "'s keyboard and mouse", Settings.KexSettingsPage.Listening);
+                // The player presses a key on their keyboard and clicks with their mouse, on the words beside the button.
+                Rect change;
+                if (LiveTargets.Find("change", out change)) yield return CursorOnWindow(change.xMin - 110f, change.center.y);
+                LiveInput.Key(p, VkK, false);
+                LiveInput.Key(p, VkK, true);
+                yield return Wait(0.3f);
+                LiveInput.Mouse(p, 0, 0, LiveInput.LeftDown);
+                LiveInput.Mouse(p, 0, 0, LiveInput.LeftUp);
+                yield return Wait(0.8f);
+                if (LiveStop()) yield break;
+                Check("player " + p + " got their own keyboard and mouse by pressing a key and clicking (" + CouchPlan.Describe(p) + ")",
+                      CouchPlan.Keyboard(p) == CouchRaw.TestPath(p, false) && CouchPlan.Mouse(p) == CouchRaw.TestPath(p, true) && !Settings.KexSettingsPage.Listening);
+            }
+            Settings.KexSettingsPage.ShowPlayer(1);
+            yield return Wait(0.5f);
+            yield return Shot("live-01-players-page");
+            yield return LiveClick("start");
+            yield return Wait(1f);
+            if (LiveStop()) yield break;
+            if (!Check("START SPLIT SCREEN (clicked) starts split screen for " + LivePlayers + " players", Couch.Host.Running)) { _liveStopped = true; yield break; }
+            Settings.KexSettingsPage.Open = false;
+            EventFactory.Call("HideSettings", null);
+
+            // ---- every copy in its menu
+            Step("live: split menu");
+            until = Time.realtimeSinceStartup + 240f;
+            while (!AllSeats("menu") && Couch.Host.Running && Time.realtimeSinceStartup < until && !LiveStop()) yield return Wait(1f);
+            if (LiveStop()) yield break;
+            if (!Check("every player's copy signed in and is in its main menu", AllSeats("menu"))) { _liveStopped = true; Couch.Host.End("live test"); yield break; }
+            yield return Wait(4f);
+            yield return LiveDesktop("live-02-split-menu", 2560);
+            yield return LiveCursors("menu");
+            if (LiveStop()) yield break;
+            yield return LivePace("menu", 10f);
+        }
+
+        /// <summary>The create window is opened with CREATE GAME, clicked with player one's own cursor.</summary>
+        private static IEnumerator LiveOpenCreate()
+        {
+            Step("live: create game");
+            yield return VirtualClick("creategame");
+            yield return Wait(1.5f);
+            var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
+            Check("CREATE GAME (clicked with player one's cursor) opens the create window", form != null && form.Visible);
+            yield return LiveDesktop("live-03-create-window", 2560);
+        }
+
+        private static IEnumerator LivePressCreate()
+        {
+            yield return VirtualClick("create");
+            yield return Wait(2f);
+            var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
+            Check("CREATE (clicked with player one's cursor) starts loading the match", form == null || !form.Visible || Main.IsGameLoading || Main.IsGameLoaded);
+        }
+
+        private static IEnumerator LiveMatch()
+        {
+            if (_liveStopped || !Couch.Host.Running) yield break;
+            Step("live: in the match");
+            float until = Time.realtimeSinceStartup + 180f;
+            while (!AllSeatsAlive() && Time.realtimeSinceStartup < until && !LiveStop()) yield return Wait(1f);
+            if (LiveStop()) yield break;
+            if (!Check("every player's copy joined the match and spawned", AllSeatsAlive())) { Couch.Host.End("live test"); yield break; }
+            BotsLink.Console("botstop");
+            yield return Wait(3f);
+            yield return LiveDesktop("live-04-match", 2560);
+            string film = Path.Combine(_dir, "film");
+            if (Directory.Exists(film)) foreach (string old in Directory.GetFiles(film, "film-*.bmp")) File.Delete(old);
+            LiveInput.Film(film, Couch.Host.ScreenArea, 960);
+
+            for (int p = 1; p <= LivePlayers; p++)
+            {
+                yield return LiveWalk(p);
+                if (LiveStop()) yield break;
+                yield return LiveTurn(p);
+                if (LiveStop()) yield break;
+            }
+
+            // A player's own menu, opened on their own keyboard, worked with their own cursor.
+            for (int p = LivePlayers; p >= 1; p--)
+            {
+                yield return LiveMenu(p);
+                if (LiveStop()) yield break;
+            }
+            LiveInput.StopFilm();
+            Line("film: " + Directory.GetFiles(Path.Combine(_dir, "film"), "film-*.bmp").Length + " pictures in kex-selftest\\film");
+
+            BotsLink.Console("botstart");
+            yield return Wait(4f);
+            yield return LivePace("match", 20f);
+            yield return Shot("live-07-player-one");
+            for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-07-player-" + p);
+            yield return Wait(1.5f);
+            yield return LiveDesktop("live-08-match-playing", 2560);
+            BotsLink.Console("botstop");
+
+            Step("live: end");
+            Couch.Host.End("live test");
+            until = Time.realtimeSinceStartup + 20f;
+            while (Couch.Host.Running && Time.realtimeSinceStartup < until) yield return Wait(0.5f);
+            Check("split screen ended and every other copy closed", !Couch.Host.Running);
+            LiveInput.StopWatching();
+            LiveTargets.On = false;
+        }
+
+        private static IEnumerator LiveWalk(int p)
+        {
+            Vector3[] before = AllFeet();
+            LiveInput.Key(p, VkW, false);
+            yield return Wait(2.5f);
+            LiveInput.Key(p, VkW, true);
+            yield return Wait(0.8f);
+            Vector3[] after = AllFeet();
+            string others = string.Empty;
+            bool stillOthers = true;
+            for (int q = 1; q <= LivePlayers; q++)
+            {
+                if (q == p) continue;
+                float d = Flat(after[q] - before[q]);
+                others += " player " + q + " " + d.ToString("F1") + " m";
+                if (d > 0.5f) stillOthers = false;
+            }
+            float mine = Flat(after[p] - before[p]);
+            Check("player " + p + " walks on their own W (" + mine.ToString("F1") + " m) and nobody else moves (" + others.Trim() + ")", mine > 2f && stillOthers);
+        }
+
+        private static IEnumerator LiveTurn(int p)
+        {
+            float[] before = AllYaw();
+            for (int i = 0; i < 15; i++)
+            {
+                LiveInput.Mouse(p, 20, 0, LiveInput.Move);
+                yield return null;
+            }
+            yield return Wait(0.8f);
+            float[] after = AllYaw();
+            string others = string.Empty;
+            bool stillOthers = true;
+            for (int q = 1; q <= LivePlayers; q++)
+            {
+                if (q == p) continue;
+                float d = Mathf.Abs(Mathf.DeltaAngle(before[q], after[q]));
+                others += " player " + q + " " + d.ToString("F0") + "°";
+                if (d > 1f) stillOthers = false;
+            }
+            float mine = Mathf.Abs(Mathf.DeltaAngle(before[p], after[p]));
+            Check("player " + p + " turns with their own mouse (" + mine.ToString("F0") + "°) and nobody else turns (" + others.Trim() + ")", mine > 5f && stillOthers);
+        }
+
+        private static IEnumerator LiveMenu(int p)
+        {
+            LiveInput.Key(p, VkEscape, false);
+            LiveInput.Key(p, VkEscape, true);
+            yield return Wait(1.2f);
+            int draws0 = Draws(p);
+            int[] c0 = CursorOf(p);
+            for (int i = 0; i < 8; i++)
+            {
+                LiveInput.Mouse(p, 12, 6, LiveInput.Move);
+                yield return Wait(0.03f);
+            }
+            yield return Wait(0.8f);
+            int[] c1 = CursorOf(p);
+            bool othersPlaying = true;
+            for (int q = 1; q <= LivePlayers; q++) if (q != p && !Locked(q)) othersPlaying = false;
+            Check("player " + p + "'s Esc opens their own menu with their own cursor drawn and moving (" + c0[0] + "," + c0[1] + " to " + c1[0] + "," + c1[1]
+                  + ", drawn " + (Draws(p) - draws0) + " times); everyone else keeps playing",
+                  !Locked(p) && Draws(p) > draws0 && (c1[0] != c0[0] || c1[1] != c0[1]) && othersPlaying);
+            yield return LiveDesktop("live-05-menu-player-" + p, 2560);
+            LiveInput.Key(p, VkEscape, false);
+            LiveInput.Key(p, VkEscape, true);
+            yield return Wait(1.2f);
+            Check("player " + p + "'s Esc closes their menu again", Locked(p));
+        }
+
+        /// <summary>Every player's cursor moves with their own mouse only, and each is drawn.</summary>
+        private static IEnumerator LiveCursors(string where)
+        {
+            for (int p = 1; p <= LivePlayers; p++)
+            {
+                int[][] before = AllCursors();
+                int[] draws = new int[5];
+                for (int q = 1; q <= LivePlayers; q++) draws[q] = Draws(q);
+                int sx = p == 1 ? -9 : 9, sy = p == 1 ? -6 : 6;
+                for (int i = 0; i < 10; i++)
+                {
+                    LiveInput.Mouse(p, sx, sy, LiveInput.Move);
+                    yield return Wait(0.02f);
+                }
+                yield return Wait(1f);
+                int[][] after = AllCursors();
+                string others = string.Empty;
+                bool still = true;
+                for (int q = 1; q <= LivePlayers; q++)
+                {
+                    if (q == p) continue;
+                    int d = Math.Abs(after[q][0] - before[q][0]) + Math.Abs(after[q][1] - before[q][1]);
+                    others += " player " + q + " " + d + " px";
+                    if (d > 2) still = false;
+                }
+                int mx = after[p][0] - before[p][0], my = after[p][1] - before[p][1];
+                Check("in the " + where + ", player " + p + "'s cursor follows their own mouse (" + mx + "," + my + " px) and no other cursor moves (" + others.Trim() + ")",
+                      Math.Sign(mx) == Math.Sign(sx) && Math.Sign(my) == Math.Sign(sy) && Math.Abs(mx) >= 30 && still);
+                bool drawn = true;
+                string counts = string.Empty;
+                for (int q = 1; q <= LivePlayers; q++)
+                {
+                    counts += " " + (Draws(q) - draws[q]);
+                    if (Draws(q) <= draws[q]) drawn = false;
+                }
+                Check("in the " + where + ", every player's own cursor is drawn (draws in a second:" + counts + ")", drawn);
+                if (LiveStop()) yield break;
+            }
+            yield return LiveDesktop("live-02b-cursors-" + where, 2560);
+        }
+
+        private static IEnumerator LivePace(string where, float seconds)
+        {
+            yield return Wait(seconds);
+            string line = "frame rate in the " + where + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0") + " ms)";
+            bool ok = CouchPace.Fps >= 30f;
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                CouchLink s = Seat(p);
+                float fps = s != null ? s.Float("fps", 0f) : 0f;
+                line += ", player " + p + " " + fps.ToString("F0") + " fps (1% low " + (s != null ? s["low"] : "?") + ", longest " + (s != null ? s["worst"] : "?") + " ms)";
+                if (fps < 30f) ok = false;
+            }
+            Line(line);
+            Check("every copy plays at 30 frames a second or more in the " + where, ok);
+        }
+
+        // ---------------------------------------------------------------- clicks
+
+        /// <summary>Before split screen: the real cursor onto a button and a click with player one's mouse.</summary>
+        private static IEnumerator LiveClick(string name)
+        {
+            Rect r;
+            if (!LiveTargets.Find(name, out r)) { Check("button \"" + name + "\" is on screen to click", false); yield break; }
+            yield return CursorOnWindow(r.center.x, r.center.y);
+            LiveInput.Mouse(1, 0, 0, LiveInput.LeftDown);
+            yield return Wait(0.08f);
+            LiveInput.Mouse(1, 0, 0, LiveInput.LeftUp);
+            yield return Wait(0.3f);
+        }
+
+        private static IEnumerator CursorOnWindow(float x, float y)
+        {
+            int dx, dy;
+            LiveInput.ClientToDesktop(_liveWindow, x, y, out dx, out dy);
+            LiveInput.CursorTo(dx, dy);
+            yield return null;
+            yield return null;
+            yield return Wait(0.15f);
+        }
+
+        /// <summary>While split: player one's own cursor is moved onto a button by their mouse, then clicks.</summary>
+        private static IEnumerator VirtualClick(string name)
+        {
+            Rect r = default(Rect);
+            float until = Time.realtimeSinceStartup + 5f;
+            while (!LiveTargets.Find(name, out r) && Time.realtimeSinceStartup < until) yield return null;
+            if (!Check("button \"" + name + "\" is on player one's screen to click", LiveTargets.Find(name, out r))) yield break;
+            for (int tries = 0; tries < 6; tries++)
+            {
+                int ex = (int)r.center.x - CouchRaw.CursorX, ey = (int)r.center.y - CouchRaw.CursorY;
+                if (Math.Abs(ex) <= 3 && Math.Abs(ey) <= 3) break;
+                int steps = Math.Max(1, Math.Max(Math.Abs(ex), Math.Abs(ey)) / 25);
+                for (int i = 0; i < steps; i++)
+                {
+                    LiveInput.Mouse(1, ex / steps + (i == steps - 1 ? ex % steps : 0), ey / steps + (i == steps - 1 ? ey % steps : 0), LiveInput.Move);
+                    yield return Wait(0.01f);
+                }
+                yield return Wait(0.3f);
+                if (LiveStop()) yield break;
+            }
+            Line("player one's cursor at " + CouchRaw.CursorX + "," + CouchRaw.CursorY + " for \"" + name + "\" at " + r.center.x.ToString("F0") + "," + r.center.y.ToString("F0"));
+            LiveInput.Mouse(1, 0, 0, LiveInput.LeftDown);
+            yield return Wait(0.08f);
+            LiveInput.Mouse(1, 0, 0, LiveInput.LeftUp);
+        }
+
+        private static IEnumerator LiveDesktop(string name, int width)
+        {
+            yield return Wait(0.2f);
+            Couch.Win32.Rect area = Couch.Host.Running ? Couch.Host.ScreenArea : Couch.Win32.MonitorOf(_liveWindow);
+            string problem = LiveInput.Desktop(Path.Combine(_dir, name + ".bmp"), area, width);
+            Line(problem == null ? "desktop picture " + name + ".bmp (" + area.Width + "x" + area.Height + " screen)" : "desktop picture " + name + " not saved: " + problem);
+        }
+
+        // ---------------------------------------------------------------- what each player's copy says
+
+        private static CouchLink Seat(int p) { return CouchLink.Read(Path.Combine(_dir, "seat" + p + "-live.txt")); }
+
+        private static bool AllSeats(string stage)
+        {
+            for (int p = 2; p <= LivePlayers; p++) if (Couch.Host.StageOf(p) != stage) return false;
+            return true;
+        }
+
+        private static bool AllSeatsAlive()
+        {
+            if (!LocalAlive())
+            {
+                if (MatchRunning()) TrySpawn();
+                return false;
+            }
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                CouchLink s = Seat(p);
+                if (s == null || s.Int("alive", 0) != 1) return false;
+            }
+            return true;
+        }
+
+        private static int[] CursorOf(int p)
+        {
+            if (p == 1) return new[] { CouchRaw.CursorX, CouchRaw.CursorY };
+            CouchLink s = Seat(p);
+            string[] xy = s != null ? s["cursor"].Split(',') : new string[0];
+            int x, y;
+            if (xy.Length == 2 && int.TryParse(xy[0], out x) && int.TryParse(xy[1], out y)) return new[] { x, y };
+            return new[] { -1, -1 };
+        }
+
+        private static int[][] AllCursors()
+        {
+            var all = new int[5][];
+            for (int p = 1; p <= 4; p++) all[p] = p <= LivePlayers ? CursorOf(p) : new[] { 0, 0 };
+            return all;
+        }
+
+        private static int Draws(int p)
+        {
+            if (p == 1) return CouchInput.CursorDraws;
+            CouchLink s = Seat(p);
+            return s != null ? s.Int("draws", 0) : 0;
+        }
+
+        private static bool Locked(int p)
+        {
+            if (p == 1) return CouchInput.CursorLocked;
+            CouchLink s = Seat(p);
+            return s != null && s.Int("locked", 0) == 1;
+        }
+
+        private static Vector3[] AllFeet()
+        {
+            var all = new Vector3[5];
+            all[1] = Feet();
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                CouchLink s = Seat(p);
+                string[] xz = s != null ? s["feet"].Split(',') : new string[0];
+                float x, z;
+                if (xz.Length == 2 && float.TryParse(xz[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x) && float.TryParse(xz[1], NumberStyles.Float, CultureInfo.InvariantCulture, out z))
+                    all[p] = new Vector3(x, 0f, z);
+            }
+            return all;
+        }
+
+        private static float[] AllYaw()
+        {
+            var all = new float[5];
+            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            var mover = me != null ? me.Controller as ClientMoveController : null;
+            all[1] = mover != null && mover.state != null ? mover.state.euler.y : 0f;
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                CouchLink s = Seat(p);
+                all[p] = s != null ? s.Float("yaw", 0f) : 0f;
+            }
+            return all;
+        }
+
+        private static float Flat(Vector3 v) { return new Vector2(v.x, v.z).magnitude; }
+    }
+}
