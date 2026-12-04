@@ -267,7 +267,6 @@ namespace CW.Kex
         internal static string CouchDone => T("DONE", "ГОТОВО");
         internal static string CouchStart => T("START SPLIT SCREEN", "РАЗДЕЛИТЬ ЭКРАН");
         internal static string CouchEnd => T("END SPLIT SCREEN", "ЗАКОНЧИТЬ");
-        internal static string CouchMenuButton => T("SPLIT SCREEN", "РАЗДЕЛЁННЫЙ ЭКРАН");
         internal static string CouchJoinButton => T("JOIN PLAYER 1", "К ИГРОКУ 1");
         internal static string CouchKeyboard => T("Keyboard", "Клавиатура");
         internal static string CouchMouse => T("Mouse", "Мышь");

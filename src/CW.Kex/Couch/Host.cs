@@ -341,20 +341,26 @@ namespace CW.Kex.Couch
 
         private static void PlaceSelf(float now)
         {
-            if (Screen.fullScreen || Screen.width != _tile.Width || Screen.height != _tile.Height)
+            if (Screen.fullScreen)
             {
-                // The engine changes size on its own time; ask again if it has not.
-                if (now - _resizeAt > 2f && _resizeAsks < 4)
-                {
-                    _resizeAsks++;
-                    _resizeAt = now;
-                    Screen.SetResolution(_tile.Width, _tile.Height, false);
-                }
+                AskSize(now);
                 return;
             }
+            // The frame comes off first: a framed window as tall as the screen does not fit, and the
+            // engine then makes it smaller than asked.
             if (Couch.Place(_window, _tile, IntPtr.Zero, false) && !_placed)
                 Plugin.Log.LogInfo("split screen: player one's part is " + _tile.Left + "," + _tile.Top + " " + _tile.Width + "x" + _tile.Height);
             _placed = true;
+            if (Screen.width != _tile.Width || Screen.height != _tile.Height) AskSize(now);
+        }
+
+        /// <summary>The engine changes size on its own time; ask again, a few times, if it has not.</summary>
+        private static void AskSize(float now)
+        {
+            if (now - _resizeAt <= 2f || _resizeAsks >= 6) return;
+            _resizeAsks++;
+            _resizeAt = now;
+            Screen.SetResolution(_tile.Width, _tile.Height, false);
         }
 
         /// <summary>

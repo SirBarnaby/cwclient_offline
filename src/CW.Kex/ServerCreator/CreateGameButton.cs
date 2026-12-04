@@ -57,8 +57,10 @@ namespace CW.Kex.ServerCreator
 
         /// <summary>
         /// Called with the menu's running button position (local 0 of MainGUIMainButtons). Player one
-        /// gets CREATE GAME and SPLIT SCREEN; another player's copy of the game gets JOIN PLAYER 1
-        /// instead, for when they have left player one's match and want back in.
+        /// gets CREATE GAME; another player's copy of the game gets JOIN PLAYER 1 in its place, for
+        /// when they have left player one's match and want back in. (The column has room for one
+        /// button: a second one pushed QUIT onto the profile card. Split screen is started from
+        /// SETTINGS, CW KEX, PLAYERS.)
         /// </summary>
         public static void Draw(MainGUI gui, ref Vector2 pos)
         {
@@ -74,16 +76,6 @@ namespace CW.Kex.ServerCreator
             {
                 gui._alreadyQuit = false;
                 CreateGameWindow.Open();
-            }
-            if (gui.IncrementedHeightButton(ref pos, gui.mainMenuButtons[0], gui.mainMenuButtons[1], null, Couch.Host.Running ? Text.CouchEnd : Text.CouchMenuButton, 15, "#FFFFFF").Clicked)
-            {
-                if (Couch.Host.Running)
-                {
-                    Couch.Host.End("ended from the main menu");
-                    return;
-                }
-                EventFactory.Call("ShowSettings", null);
-                Settings.KexSettingsPage.ShowGroup(Settings.KexSettingsPage.PlayersTab);
             }
         }
     }

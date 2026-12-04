@@ -15,7 +15,6 @@ namespace CW.Kex.Settings
     internal static partial class KexSettingsPage
     {
         private const int PlayersGroup = 6;
-        internal const int PlayersTab = PlayersGroup;
         private const float ListenSeconds = 20f;
 
         private static int _shownPlayer = 1;
