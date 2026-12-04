@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -9,9 +8,9 @@ namespace CW.Kex.SelfTest
     /// <summary>
     /// The live self-test's hands and eyes on the PC's real desktop: keys and mouse sent through
     /// Windows exactly as a keyboard or mouse would send them (each made-up player's marked so
-    /// split screen can tell them apart, <see cref="Couch.CouchRaw.TestDevices"/>), pictures of the
-    /// whole screen as a person sees it, and a watch for a person using the PC meanwhile (the test
-    /// then stops at once and gives the PC back).
+    /// split screen can tell them apart, <see cref="Couch.CouchRaw.TestDevices"/>), and a watch for
+    /// a person using the PC meanwhile (the test then stops at once and gives the PC back). Pictures
+    /// come from each copy's own finished frame: a picture of the desktop shows the game's windows black.
     /// </summary>
     internal static class LiveInput
     {
@@ -203,95 +202,6 @@ namespace CW.Kex.SelfTest
             if (_real++ == 0) PersonSaw = what + " " + (unchecked(_realAt - _since) / 1000) + " s into the test";
         }
 
-        // ------------------------------------------------------------------ pictures of the desktop
-
-        /// <summary>
-        /// Saves the screen area <paramref name="area"/> as a .bmp of width <paramref name="width"/>
-        /// (what a person sees: every window, the game's own cursors; not the Windows cursor).
-        /// </summary>
-        internal static string Desktop(string file, Couch.Win32.Rect area, int width, Action<string> say = null)
-        {
-            if (say == null) say = delegate { };
-            IntPtr screen = GetDC(IntPtr.Zero), dc = IntPtr.Zero, bmp = IntPtr.Zero, old = IntPtr.Zero;
-            try
-            {
-                int w = Math.Max(16, Math.Min(width, area.Width)), h = Math.Max(16, (int)((long)area.Height * w / Math.Max(1, area.Width)));
-                say("desktop picture: screen dc " + screen + ", " + w + "x" + h + " from " + area.Left + "," + area.Top + " " + area.Width + "x" + area.Height);
-                dc = CreateCompatibleDC(screen);
-                bmp = CreateCompatibleBitmap(screen, w, h);
-                old = SelectObject(dc, bmp);
-                SetStretchBltMode(dc, 4 /* HALFTONE */);
-                SetBrushOrgEx(dc, 0, 0, IntPtr.Zero);
-                say("desktop picture: dc " + dc + ", bitmap " + bmp + "; copying");
-                if (!StretchBlt(dc, 0, 0, w, h, screen, area.Left, area.Top, area.Width, area.Height, 0x00CC0020 | 0x40000000 /* SRCCOPY | CAPTUREBLT */))
-                    return "copy failed (error " + Marshal.GetLastWin32Error() + ")";
-                int stride = (w * 3 + 3) & ~3;
-                var pixels = new byte[stride * h];
-                var header = new byte[40];
-                BitConverter.GetBytes(40).CopyTo(header, 0);
-                BitConverter.GetBytes(w).CopyTo(header, 4);
-                BitConverter.GetBytes(h).CopyTo(header, 8);
-                BitConverter.GetBytes((short)1).CopyTo(header, 12);
-                BitConverter.GetBytes((short)24).CopyTo(header, 14);
-                SelectObject(dc, old);
-                old = IntPtr.Zero;
-                say("desktop picture: copied; reading " + pixels.Length + " bytes");
-                if (GetDIBits(dc, bmp, 0, (uint)h, pixels, header, 0) == 0) return "read failed";
-                say("desktop picture: read; writing");
-                using (var f = new FileStream(file, FileMode.Create, FileAccess.Write))
-                {
-                    var bw = new BinaryWriter(f);
-                    bw.Write((byte)'B'); bw.Write((byte)'M');
-                    bw.Write(14 + 40 + pixels.Length);
-                    bw.Write(0);
-                    bw.Write(14 + 40);
-                    bw.Write(header);
-                    bw.Write(pixels);
-                    bw.Flush();
-                }
-                return null;
-            }
-            catch (Exception e) { return e.GetType().Name + ": " + e.Message; }
-            finally
-            {
-                if (old != IntPtr.Zero) SelectObject(dc, old);
-                if (bmp != IntPtr.Zero) DeleteObject(bmp);
-                if (dc != IntPtr.Zero) DeleteDC(dc);
-                ReleaseDC(IntPtr.Zero, screen);
-            }
-        }
-
-        private static Thread _film;
-        private static volatile bool _filming;
-
-        /// <summary>Films the area at about three pictures a second into <paramref name="folder"/> (film-NNNN.bmp) until <see cref="StopFilm"/>.</summary>
-        internal static void Film(string folder, Couch.Win32.Rect area, int width)
-        {
-            if (_film != null) return;
-            Directory.CreateDirectory(folder);
-            _filming = true;
-            int n = Directory.GetFiles(folder, "film-*.bmp").Length;
-            _film = new Thread(() =>
-            {
-                var clock = Stopwatch.StartNew();
-                long next = 0;
-                while (_filming)
-                {
-                    if (clock.ElapsedMilliseconds < next) { Thread.Sleep(10); continue; }
-                    next = clock.ElapsedMilliseconds + 330;
-                    Desktop(Path.Combine(folder, "film-" + (n++).ToString("D4") + ".bmp"), area, width);
-                }
-            }) { IsBackground = true, Name = "CW Kex live test: film", Priority = ThreadPriority.BelowNormal };
-            _film.Start();
-        }
-
-        internal static void StopFilm()
-        {
-            _filming = false;
-            if (_film != null) _film.Join(2000);
-            _film = null;
-        }
-
         /// <summary>"on mains power" or "on battery, N%" (a laptop on battery runs slower: frame rates then say little).</summary>
         internal static string Power()
         {
@@ -335,16 +245,5 @@ namespace CW.Kex.SelfTest
         [DllImport("user32.dll")] private static extern int GetMessageW(out Msg msg, IntPtr w, uint min, uint max);
         [DllImport("user32.dll")] private static extern bool PostThreadMessageW(uint thread, uint msg, IntPtr w, IntPtr l);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string name);
-        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr w);
-        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr w, IntPtr dc);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
-        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
-        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr o);
-        [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
-        [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr dc, int mode);
-        [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr old);
-        [DllImport("gdi32.dll", SetLastError = true)] private static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
-        [DllImport("gdi32.dll")] private static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, [Out] byte[] bits, byte[] info, uint usage);
     }
 }

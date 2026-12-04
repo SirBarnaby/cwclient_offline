@@ -43,7 +43,7 @@ namespace CW.Kex.Couch
                 try
                 {
                     return "profile " + LoadProfile.profileLoaded + ", splash " + LoadProfile.splashScreenOn + ", menu " + MenuUp()
-                           + ", connections " + Network.connections.Length + ", peer " + Peer.PeerType;
+                           + ", connections " + Network.connections.Length + ", peer " + Peer.PeerType + ", flags " + SeatJoinWatch.Flags;
                 }
                 catch (Exception e) { return e.GetType().Name; }
             }
@@ -319,7 +319,8 @@ namespace CW.Kex.Couch
         {
             int port = HostPort;
             if (port <= 0) return;
-            Plugin.Log.LogInfo("split screen: joining 127.0.0.1:" + port + " (" + why + ")");
+            int flags = SeatJoinWatch.Flags;
+            Plugin.Log.LogInfo("split screen: joining 127.0.0.1:" + port + " (" + why + ")" + (flags == 1 ? string.Empty : "; the game's cheat flags are " + flags + ", so it will not try"));
             _stage = "joining";
             eNetwork.password = _host["password"];
             Peer.Info = null;

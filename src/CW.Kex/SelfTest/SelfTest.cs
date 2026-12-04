@@ -1814,7 +1814,6 @@ namespace CW.Kex.SelfTest
         {
             if (LiveTest)
             {
-                LiveInput.StopFilm();
                 LiveInput.StopWatching();
                 LiveTargets.On = false;
             }

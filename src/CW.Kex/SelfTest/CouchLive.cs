@@ -24,7 +24,7 @@ namespace CW.Kex.SelfTest
         internal static bool LiveTest { get { return _dir != null && _only != null && _only.Contains("couchlive"); } }
 
         private static readonly int LivePlayers = Mathf.Clamp(ArgInt("-kexplayers=", 2), 2, 4);
-        private static bool _liveStopped, _liveVerbose = true;
+        private static bool _liveStopped;
         private static IntPtr _liveWindow;
 
         private const int VkW = 0x57, VkEscape = 0x1B, VkK = 0x4B;
@@ -48,7 +48,6 @@ namespace CW.Kex.SelfTest
             Check("live test ran without a person needing the PC (" + (LiveInput.PersonActive ? LiveInput.PersonSaw : LiveInput.Refused) + ")", false);
             Line("the live test stops here and gives the PC back");
             if (Couch.Host.Running) Couch.Host.End("live test stopped");
-            LiveInput.StopFilm();
             LiveInput.StopWatching();
             return true;
         }
@@ -67,7 +66,6 @@ namespace CW.Kex.SelfTest
                 _liveStopped = true;
                 yield break;
             }
-            yield return LiveDesktop("live-00-before", 1280);
             Line("watching for a person at the PC");
             LiveInput.WatchPerson();
             yield return Wait(1f);
@@ -78,8 +76,6 @@ namespace CW.Kex.SelfTest
                 yield return Wait(0.5f);
             }
             if (!Check("the game's window is in front", LiveInput.GameInFront())) { _liveStopped = true; LiveInput.StopWatching(); yield break; }
-            _liveVerbose = true;
-            yield return LiveDesktop("live-00-start", 1280);
 
             // ---- the Players page, with real clicks
             Step("live: players page");
@@ -144,7 +140,6 @@ namespace CW.Kex.SelfTest
                 Line("player " + p + ": player one sees stage \"" + Couch.Host.StageOf(p) + "\"; the copy says \"" + SeatText(p, "stage") + "\" (" + SeatText(p, "free") + ")");
             if (!Check("every player's copy signed in and is in its main menu", AllSeats("menu"))) { _liveStopped = true; Couch.Host.End("live test"); yield break; }
             yield return Wait(4f);
-            yield return LiveDesktop("live-02-split-menu", 2560);
             yield return LiveCursors("menu");
             if (LiveStop()) yield break;
             yield return LiveSeatClicks();
@@ -160,7 +155,6 @@ namespace CW.Kex.SelfTest
             yield return Wait(1.5f);
             var form = Forms.Get(typeof(ServerGUI)) as ServerGUI;
             Check("CREATE GAME (clicked with player one's cursor) opens the create window", form != null && form.Visible);
-            yield return LiveDesktop("live-03-create-window", 2560);
         }
 
         private static IEnumerator LivePressCreate()
@@ -183,10 +177,6 @@ namespace CW.Kex.SelfTest
             yield return Wait(3f);
             yield return Shot("live-04-player-one");
             for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-04-player-" + p);
-            yield return LiveDesktop("live-04-match", 2560);
-            string film = Path.Combine(_dir, "film");
-            if (Directory.Exists(film)) foreach (string old in Directory.GetFiles(film, "film-*.bmp")) File.Delete(old);
-            LiveInput.Film(film, Couch.Host.ScreenArea, 960);
 
             for (int p = 1; p <= LivePlayers; p++)
             {
@@ -202,8 +192,6 @@ namespace CW.Kex.SelfTest
                 yield return LiveMenu(p);
                 if (LiveStop()) yield break;
             }
-            LiveInput.StopFilm();
-            Line("film: " + Directory.GetFiles(Path.Combine(_dir, "film"), "film-*.bmp").Length + " pictures in kex-selftest\\film");
 
             BotsLink.Console("botstart");
             yield return Wait(4f);
@@ -213,7 +201,6 @@ namespace CW.Kex.SelfTest
             yield return Shot("live-07-player-one");
             for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-07-player-" + p);
             yield return Wait(1.5f);
-            yield return LiveDesktop("live-08-match-playing", 2560);
             BotsLink.Console("botstop");
 
             Step("live: end");
@@ -288,7 +275,6 @@ namespace CW.Kex.SelfTest
             Check("player " + p + "'s Esc opens their own menu with their own cursor drawn and moving (" + c0[0] + "," + c0[1] + " to " + c1[0] + "," + c1[1]
                   + ", drawn " + (Draws(p) - draws0) + " times); everyone else keeps playing",
                   !Locked(p) && Draws(p) > draws0 && (c1[0] != c0[0] || c1[1] != c0[1]) && othersPlaying);
-            yield return LiveDesktop("live-05-menu-player-" + p, 2560);
             LiveInput.Key(p, VkEscape, false);
             LiveInput.Key(p, VkEscape, true);
             yield return Wait(1.2f);
@@ -338,7 +324,6 @@ namespace CW.Kex.SelfTest
                 yield return LiveArrow(p, where);
                 if (LiveStop()) yield break;
             }
-            yield return LiveDesktop("live-02b-cursors-" + where, 2560);
         }
 
         /// <summary>The player's arrow is in their finished picture where their cursor is, and the engine's menus have the mouse there too.</summary>
@@ -563,14 +548,6 @@ namespace CW.Kex.SelfTest
             Line("the game's menus saw the click at " + CouchInput.LastClickAt.x.ToString("F0") + "," + CouchInput.LastClickAt.y.ToString("F0"));
         }
 
-        private static IEnumerator LiveDesktop(string name, int width)
-        {
-            yield return Wait(0.2f);
-            Couch.Win32.Rect area = Couch.Host.Running ? Couch.Host.ScreenArea : Couch.Win32.MonitorOf(_liveWindow);
-            string problem = LiveInput.Desktop(Path.Combine(_dir, name + ".bmp"), area, width, _liveVerbose ? (Action<string>)Line : null);
-            _liveVerbose = false;
-            Line(problem == null ? "desktop picture " + name + ".bmp (" + area.Width + "x" + area.Height + " screen)" : "desktop picture " + name + " not saved: " + problem);
-        }
 
         // ---------------------------------------------------------------- what each player's copy says
 
