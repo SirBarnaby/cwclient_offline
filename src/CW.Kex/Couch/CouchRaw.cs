@@ -7,10 +7,13 @@ using CW.Bots.Core;
 namespace CW.Kex.Couch
 {
     /// <summary>
-    /// Every keyboard and mouse on the PC told apart, by Windows' raw input, on a thread of our own
-    /// with a window nobody sees. Raw input reaches that window whether or not this copy of the
-    /// game has the keyboard, so each copy reads its own player's keyboard and mouse even while
-    /// another copy is in front. Devices are known by their Windows device path, which stays the
+    /// Every keyboard and mouse on the PC told apart, by Windows' raw input. Keyboards are read on a
+    /// thread of our own with a window nobody sees; mice are read from the engine's own raw mouse
+    /// messages, which it already asks for in the background, by a hook on the game's thread that
+    /// only looks. The engine's own raw input set-up is never changed: moving the mice to our
+    /// window made the engine corrupt its memory and crash (2026-12-04, owner pressing CHANGE).
+    /// Raw input reaches both whether or not this copy of the game has the keyboard, so each copy
+    /// reads its own player's keyboard and mouse even while another copy is in front. Devices are known by their Windows device path, which stays the
     /// same from one start to the next, so every copy agrees on whose they are.
     ///
     /// For this copy's own devices it also keeps the keys and buttons held and the mouse travel,
@@ -61,21 +64,19 @@ namespace CW.Kex.Couch
         private static volatile uint _threadId;
         private static volatile bool _up;
         private static volatile string _failure;
-        private static bool _running, _tookMice;
-        private static Win32.RawInputDevice _unityMice;
-        private static bool _haveUnityMice;
+        private static bool _running, _readMice;
+        private static IntPtr _hook, _hookBuffer;
+        private static Win32.HookProc _hookProc;
         private static readonly List<string> Said = new List<string>();
 
         internal static bool Running { get { return _running; } }
-        internal static bool MiceTaken { get { return _tookMice; } }
 
-        /// <summary>Starts reading; <paramref name="takeMice"/>: the mice are read here too (the engine's own mouse travel stops meanwhile).</summary>
-        internal static void Start(bool takeMice)
+        /// <summary>Starts reading, on the game's thread; <paramref name="readMice"/>: the mice are told apart too.</summary>
+        internal static void Start(bool readMice)
         {
             if (_running) return;
             _failure = null;
-            _tookMice = takeMice;
-            if (takeMice) SaveUnityMice();
+            _readMice = readMice && WatchMice();
             int speed = 10;
             try { if (Win32.SystemParametersInfoW(0x70 /* SPI_GETMOUSESPEED */, 0, ref speed, 0)) _pointerSpeed = Math.Max(1, Math.Min(20, speed)) / 10f; }
             catch (Exception) { _pointerSpeed = 1f; }
@@ -83,7 +84,7 @@ namespace CW.Kex.Couch
             _thread = new Thread(Loop) { IsBackground = true, Name = "CW Kex split screen input" };
             _thread.Start();
             _running = true;
-            Plugin.Log.LogInfo("split screen: reading every keyboard" + (takeMice ? " and mouse" : string.Empty) + " on its own");
+            Plugin.Log.LogInfo("split screen: reading every keyboard" + (_readMice ? " and mouse" : string.Empty) + " on its own");
         }
 
         internal static void Stop()
@@ -98,8 +99,8 @@ namespace CW.Kex.Couch
             }
             catch (Exception e) { Plugin.Log.LogWarning("split screen input: stopping: " + e.Message); }
             _thread = null;
-            if (_tookMice) RestoreUnityMice();
-            _tookMice = false;
+            UnwatchMice();
+            _readMice = false;
             lock (Gate)
             {
                 Array.Clear(KeyHeld, 0, Keys);
@@ -199,42 +200,45 @@ namespace CW.Kex.Couch
             lock (Gate) return new List<Device>(Devices.Values);
         }
 
-        // ------------------------------------------------------------------ the engine's own mouse reading
+        // ------------------------------------------------------------------ mice: the engine's own raw messages
 
-        private static void SaveUnityMice()
+        /// <summary>On the game's thread: a hook that sees the engine's raw mouse messages as it takes them.</summary>
+        private static bool WatchMice()
         {
-            _haveUnityMice = false;
+            if (_hook != IntPtr.Zero) return true;
             try
             {
-                uint count = 0, size = (uint)Marshal.SizeOf(typeof(Win32.RawInputDevice));
-                Win32.GetRegisteredRawInputDevices(null, ref count, size);
-                if (count == 0 || count > 16) return;
-                var all = new Win32.RawInputDevice[count];
-                if (Win32.GetRegisteredRawInputDevices(all, ref count, size) == uint.MaxValue) return;
-                foreach (var d in all)
-                {
-                    if (d.usUsagePage != 1 || d.usUsage != 2) continue;
-                    _unityMice = d;
-                    _haveUnityMice = true;
-                    Plugin.Log.LogInfo("split screen: the engine reads mice raw (flags 0x" + d.dwFlags.ToString("x") + "); split screen reads them while it runs");
-                }
+                if (_hookBuffer == IntPtr.Zero) _hookBuffer = Marshal.AllocHGlobal(BufferSize);
+                _hookProc = OnGameMessage;
+                _hook = Win32.SetWindowsHookExW(Win32.WhGetMessage, _hookProc, IntPtr.Zero, Win32.GetCurrentThreadId());
+                if (_hook != IntPtr.Zero) return true;
+                Plugin.Log.LogWarning("split screen: mice cannot be told apart (error " + Marshal.GetLastWin32Error() + ")");
             }
-            catch (Exception e) { Plugin.Log.LogWarning("split screen: engine's mouse reading not found: " + e.Message); }
+            catch (Exception e) { Plugin.Log.LogWarning("split screen: mice cannot be told apart: " + e.Message); }
+            return false;
         }
 
-        /// <summary>On the game's thread: the engine gets its mouse reading back.</summary>
-        private static void RestoreUnityMice()
+        private static void UnwatchMice()
+        {
+            if (_hook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_hook);
+            _hook = IntPtr.Zero;
+            // The buffer stays: a message the hook is still in would otherwise read freed memory.
+        }
+
+        /// <summary>Runs on the game's thread for every message it fetches; only looks, never changes one.</summary>
+        private static IntPtr OnGameMessage(int code, IntPtr wParam, IntPtr lParam)
         {
             try
             {
-                var back = _haveUnityMice
-                    ? _unityMice
-                    : new Win32.RawInputDevice { usUsagePage = 1, usUsage = 2, dwFlags = 0, hwndTarget = Win32.GameWindow() };
-                if (back.hwndTarget == IntPtr.Zero || !Win32.IsWindow(back.hwndTarget)) back.hwndTarget = Win32.GameWindow();
-                bool ok = Win32.RegisterRawInputDevices(new[] { back }, 1, (uint)Marshal.SizeOf(typeof(Win32.RawInputDevice)));
-                Plugin.Log.LogInfo("split screen: the engine reads the mouse again" + (ok ? string.Empty : " (failed, error " + Marshal.GetLastWin32Error() + ")"));
+                if (code >= 0 && (wParam.ToInt32() & Win32.PmRemove) != 0 && lParam != IntPtr.Zero && _hookBuffer != IntPtr.Zero
+                    && Marshal.ReadInt32(lParam, IntPtr.Size) == (int)Win32.WmInput)
+                    Input(Marshal.ReadIntPtr(lParam, IntPtr.Size * 3), _hookBuffer, true);
             }
-            catch (Exception e) { Plugin.Log.LogWarning("split screen: giving the mouse back: " + e.Message); }
+            catch (Exception)
+            {
+                // Never let anything out into the game's message loop.
+            }
+            return Win32.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
         }
 
         // ------------------------------------------------------------------ the thread
@@ -247,18 +251,18 @@ namespace CW.Kex.Couch
                 _threadId = Win32.GetCurrentThreadId();
                 window = Win32.CreateWindowExW(0, "STATIC", string.Empty, 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, Win32.GetModuleHandleW(null), IntPtr.Zero);
                 if (window == IntPtr.Zero) throw new InvalidOperationException("window (error " + Marshal.GetLastWin32Error() + ")");
-                var want = new List<Win32.RawInputDevice> { new Win32.RawInputDevice { usUsagePage = 1, usUsage = 6, dwFlags = Win32.RidevInputSink, hwndTarget = window } };
-                if (_tookMice) want.Add(new Win32.RawInputDevice { usUsagePage = 1, usUsage = 2, dwFlags = Win32.RidevInputSink, hwndTarget = window });
-                if (!Win32.RegisterRawInputDevices(want.ToArray(), (uint)want.Count, (uint)Marshal.SizeOf(typeof(Win32.RawInputDevice))))
+                // Keyboards only: the engine reads mice raw itself, and a device class can go to one window per program.
+                var want = new[] { new Win32.RawInputDevice { usUsagePage = 1, usUsage = 6, dwFlags = Win32.RidevInputSink, hwndTarget = window } };
+                if (!Win32.RegisterRawInputDevices(want, 1, (uint)Marshal.SizeOf(typeof(Win32.RawInputDevice))))
                     throw new InvalidOperationException("raw input (error " + Marshal.GetLastWin32Error() + ")");
-                buffer = Marshal.AllocHGlobal(256);
+                buffer = Marshal.AllocHGlobal(BufferSize);
                 _up = true;
                 Win32.Msg msg;
                 while (Win32.GetMessageW(out msg, IntPtr.Zero, 0, 0) > 0)
                 {
                     if (msg.message == Win32.WmInput)
                     {
-                        try { Input(msg.lParam, buffer); }
+                        try { Input(msg.lParam, buffer, false); }
                         catch (Exception e) { _failure = "split screen input: " + e.Message; }
                     }
                     Win32.DispatchMessageW(ref msg);
@@ -273,7 +277,7 @@ namespace CW.Kex.Couch
                 _up = false;
                 try
                 {
-                    // The keyboards go back to nobody (the engine never read them raw); the mice go back on the game's thread.
+                    // The keyboards go back to nobody (the engine never reads them raw).
                     var drop = new[] { new Win32.RawInputDevice { usUsagePage = 1, usUsage = 6, dwFlags = Win32.RidevRemove, hwndTarget = IntPtr.Zero } };
                     Win32.RegisterRawInputDevices(drop, 1, (uint)Marshal.SizeOf(typeof(Win32.RawInputDevice)));
                     if (window != IntPtr.Zero) Win32.DestroyWindow(window);
@@ -283,17 +287,21 @@ namespace CW.Kex.Couch
             }
         }
 
+        private const int BufferSize = 256;
         private static readonly int HeaderSize = 8 + IntPtr.Size * 2;
 
-        private static void Input(IntPtr raw, IntPtr buffer)
+        /// <summary>One raw input message: keyboards from our thread, mice from the game's.</summary>
+        private static void Input(IntPtr raw, IntPtr buffer, bool mice)
         {
-            uint size = 256;
+            // Ask the size first: Windows never writes more than it says, and never more than the buffer.
+            uint size = 0;
+            if (Win32.GetRawInputData(raw, Win32.RidInput, IntPtr.Zero, ref size, (uint)HeaderSize) != 0 || size == 0 || size > BufferSize) return;
             uint got = Win32.GetRawInputData(raw, Win32.RidInput, buffer, ref size, (uint)HeaderSize);
             if (got == uint.MaxValue || got < HeaderSize + 12) return;
             int type = Marshal.ReadInt32(buffer, 0);
             IntPtr handle = Marshal.ReadIntPtr(buffer, 8);
-            if (type == Win32.RimTypeKeyboard) Keyboard(handle, buffer);
-            else if (type == Win32.RimTypeMouse && got >= HeaderSize + 20) Mouse(handle, buffer);
+            if (!mice && type == Win32.RimTypeKeyboard) Keyboard(handle, buffer);
+            else if (mice && type == Win32.RimTypeMouse && got >= HeaderSize + 24) Mouse(handle, buffer);
         }
 
         private static Device Find(IntPtr handle, bool mouse)

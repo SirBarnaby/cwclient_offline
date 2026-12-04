@@ -1007,8 +1007,54 @@ namespace CW.Kex.SelfTest
         private static int _couchScreenW, _couchScreenH;
 
         /// <summary>From the main menu: split screen for two, player two's copy started and in its menu.</summary>
+        /// <summary>
+        /// Settings, CW KEX, PLAYERS: CHANGE is pressed as a player would, the page listens for a
+        /// keyboard and mouse for a while (the game must keep running), and DONE ends it. A hidden run
+        /// has no hands at the keyboard, so no key or click reaches the page: it is the start and the
+        /// listening that are checked here.
+        /// </summary>
+        private static IEnumerator PlayersPage()
+        {
+            Step("players page");
+            KexConfig.CouchPlayers.Value = 2;
+            EventFactory.Call("ShowSettings", null);
+            yield return Wait(1.2f);
+            var settings = Forms.Get(typeof(SettingsGUI)) as SettingsGUI;
+            if (!Check("settings window opens", settings != null && settings.Visible)) yield break;
+            settings.settingsState = SettingsState.GAME;
+            Settings.KexSettingsPage.ShowGroup(Settings.KexSettingsPage.PlayersGroupIndex);
+            yield return Wait(0.8f);
+            yield return Shot("03x-players-page");
+            Settings.KexSettingsPage.TestPressChange = true;
+            yield return Wait(1f);
+            Check("CHANGE on the Players page listens for player two's keyboard and mouse",
+                  Settings.KexSettingsPage.Listening && Couch.CouchRaw.Running);
+            int frames = Time.frameCount;
+            yield return Wait(8f);
+            yield return Shot("03y-players-listening");
+            Check("the game keeps running while the page listens (" + (Time.frameCount - frames) + " frames in 8 s)",
+                  Time.frameCount - frames > 40 && Settings.KexSettingsPage.Listening && !Settings.KexSettingsPage.Broken);
+            Settings.KexSettingsPage.TestPressChange = true;
+            yield return Wait(1f);
+            Check("DONE stops listening and reading the keyboards and mice", !Settings.KexSettingsPage.Listening && !Couch.CouchRaw.Running);
+            // Twice more in a row, as an impatient player would.
+            for (int i = 0; i < 2; i++)
+            {
+                Settings.KexSettingsPage.TestPressChange = true;
+                yield return Wait(1.5f);
+                Settings.KexSettingsPage.TestPressChange = true;
+                yield return Wait(1f);
+            }
+            Check("CHANGE and DONE again, twice: still running, nothing left listening",
+                  !Settings.KexSettingsPage.Listening && !Couch.CouchRaw.Running && !Settings.KexSettingsPage.Broken);
+            Settings.KexSettingsPage.Open = false;
+            EventFactory.Call("HideSettings", null);
+            yield return Wait(0.8f);
+        }
+
         private static IEnumerator CouchStart()
         {
+            yield return PlayersPage();
             Step("split screen start");
             _couchScreenW = Screen.width;
             _couchScreenH = Screen.height;

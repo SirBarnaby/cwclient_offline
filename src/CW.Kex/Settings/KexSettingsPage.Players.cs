@@ -24,6 +24,15 @@ namespace CW.Kex.Settings
         private static readonly CouchPad.State[] PadsBefore = new CouchPad.State[4];
         private static string _startProblem = string.Empty;
 
+        /// <summary>The self-test presses CHANGE (or DONE) on the next drawing of the page, as a click would.</summary>
+        internal static bool TestPressChange;
+
+        /// <summary>A player is picking their keyboard and mouse right now.</summary>
+        internal static bool Listening { get { return _listen != 0; } }
+
+        /// <summary>The Players group, for the self-test to open.</summary>
+        internal static int PlayersGroupIndex { get { return PlayersGroup; } }
+
         private static void Players(MainGUI gui)
         {
             bool running = Couch.Host.Running;
@@ -64,8 +73,10 @@ namespace CW.Kex.Settings
             gui.TextField(new Rect(X, _y, 120f, 30f), Text.CouchPlaysWith, 16, Label);
             gui.TextLabel(new Rect(X + 110f, _y, 230f, 30f), with, 15, "#FFFFFF", TextAnchor.UpperLeft);
             bool listening = _listen == p;
-            if (gui.Button(new Vector2(X + 345f, _y - 4f), gui.server_window[14], gui.server_window[15], gui.server_window[16],
-                           listening ? Text.CouchDone : Text.CouchChange, 15, "#FFFFFF").Clicked && !running)
+            bool change = gui.Button(new Vector2(X + 345f, _y - 4f), gui.server_window[14], gui.server_window[15], gui.server_window[16],
+                                     listening ? Text.CouchDone : Text.CouchChange, 15, "#FFFFFF").Clicked;
+            if (TestPressChange && Event.current.type == EventType.Repaint) { TestPressChange = false; change = true; }
+            if (change && !running)
             {
                 if (listening) StopListening();
                 else StartListening(p);
