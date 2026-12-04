@@ -26,6 +26,7 @@ namespace CW.Kex.SelfTest
         private static readonly int LivePlayers = Mathf.Clamp(ArgInt("-kexplayers=", 2), 2, 4);
         private static bool _liveStopped;
         private static IntPtr _liveWindow;
+        private static string _ownerLogin;
 
         private const int VkW = 0x57, VkEscape = 0x1B, VkK = 0x4B;
 
@@ -56,6 +57,7 @@ namespace CW.Kex.SelfTest
         {
             Step("live: the PC");
             LiveTargets.On = true;
+            _ownerLogin = PlayerPrefs.GetString("Login");
             _liveWindow = Couch.Win32.GameWindow();
             Line("live split screen test: " + LivePlayers + " players, test devices " + (CouchRaw.TestDevices ? "on" : "OFF") + ", window " + Screen.width + "x" + Screen.height + ", " + LiveInput.Power());
             if (!Check("the made-up players' devices are switched on (-kextestdevices)", CouchRaw.TestDevices)) { _liveStopped = true; yield break; }
@@ -208,6 +210,8 @@ namespace CW.Kex.SelfTest
             until = Time.realtimeSinceStartup + 20f;
             while (Couch.Host.Running && Time.realtimeSinceStartup < until) yield return Wait(0.5f);
             Check("split screen ended and every other copy closed", !Couch.Host.Running);
+            string remembered = PlayerPrefs.GetString("Login");
+            Check("the PC still remembers player one's sign-in, not another player's (" + remembered + ")", remembered == _ownerLogin);
             LiveInput.StopWatching();
             LiveTargets.On = false;
         }
@@ -551,7 +555,18 @@ namespace CW.Kex.SelfTest
 
         // ---------------------------------------------------------------- what each player's copy says
 
-        private static CouchLink Seat(int p) { return CouchLink.Read(Path.Combine(_dir, "seat" + p + "-live.txt")); }
+        /// <summary>What player <paramref name="p"/>'s copy last wrote; a file caught half written is read again.</summary>
+        private static CouchLink Seat(int p)
+        {
+            string path = Path.Combine(_dir, "seat" + p + "-live.txt");
+            for (int i = 0; i < 10; i++)
+            {
+                CouchLink link = CouchLink.Read(path);
+                if (link != null || !File.Exists(path)) return link;
+                System.Threading.Thread.Sleep(5);
+            }
+            return null;
+        }
 
         private static bool AllSeats(string stage)
         {

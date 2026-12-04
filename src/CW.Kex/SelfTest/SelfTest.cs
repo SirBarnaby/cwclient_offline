@@ -158,6 +158,7 @@ namespace CW.Kex.SelfTest
                         Finish();
                         yield break;
                     }
+                    OwnerSignIn();
                     SignIn();
                 }
                 until = Time.realtimeSinceStartup + 120f;
@@ -1477,6 +1478,24 @@ namespace CW.Kex.SelfTest
             var b = new StringBuilder();
             foreach (char c in name.ToLowerInvariant()) if (char.IsLetterOrDigit(c)) b.Append(c);
             return b.ToString();
+        }
+
+        /// <summary>
+        /// -kexowner=&lt;e-mail&gt;: the PC's own account, when the PC's remembered sign-in is not it (an
+        /// older build let a split-screen player's copy leave its own account there). The sign-in then
+        /// keeps the password, as the owner's own sign-in had it.
+        /// </summary>
+        private static void OwnerSignIn()
+        {
+            string owner = null;
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a.StartsWith("-kexowner=", StringComparison.OrdinalIgnoreCase)) owner = a.Substring(10);
+            if (string.IsNullOrEmpty(owner) || string.Equals(Main.StandaloneMail, owner, StringComparison.OrdinalIgnoreCase)) return;
+            Line("the PC remembered the sign-in \"" + Main.StandaloneMail + "\"; signing in as the PC's own account \"" + owner + "\" and keeping it");
+            Main.StandaloneMail = owner;
+            Main.StandalonePass = string.Empty;
+            Main.SavePass = true;
+            Main.PassHashed = false;
         }
 
         /// <summary>-kexmode=&lt;0..3&gt; on the command line: host that game mode (a team mode for watching the bots) instead of the gun game; -1 without it.</summary>

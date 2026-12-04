@@ -27,9 +27,7 @@ namespace CW.Kex.Couch
         private static float _nextRead, _nextWrite, _lostSince = -1f, _joinAt;
         private static IntPtr _window, _hostWindow;
         private static Win32.Rect _screen;
-        private static bool _stacked, _inputOn, _signing, _prefsBack, _quitting, _consoleHidden;
-        private static string _prefLogin, _prefPassword;
-        private static int _prefSave = -1;
+        private static bool _stacked, _inputOn, _signing, _ownAccount, _quitting, _consoleHidden;
         private static int _joined = -1, _joinTries;
         private static float _readySince = -1f;
         private static string _stage = "starting";
@@ -72,12 +70,7 @@ namespace CW.Kex.Couch
         /// <summary>Main.Awake: the sign-in this copy uses is its player's own, never the one this PC remembers.</summary>
         internal static void UseOwnAccount()
         {
-            if (_prefSave < 0)
-            {
-                _prefLogin = PlayerPrefs.GetString("Login");
-                _prefPassword = PlayerPrefs.GetString("Password");
-                _prefSave = PlayerPrefs.GetInt("SavePass");
-            }
+            _ownAccount = true;
             Main.StandaloneMail = "Player" + Couch.Seat + "@splitscreen.local";
             Main.StandalonePass = Password;
             Main.SavePass = false;
@@ -94,7 +87,7 @@ namespace CW.Kex.Couch
                     if (info.Instance != null) info.Instance.Config.SaveOnConfigSet = false;
             }
             catch (Exception e) { Plugin.Log.LogWarning("split screen: settings files: " + e.Message); }
-            if (_prefSave < 0) UseOwnAccount();
+            if (!_ownAccount) UseOwnAccount();
             HideConsole();
         }
 
@@ -249,12 +242,6 @@ namespace CW.Kex.Couch
                 }, Main.StandaloneMail, Main.StandalonePass);
                 return;
             }
-            if (!_prefsBack)
-            {
-                // The game remembered this copy's sign-in for the PC; player one's comes back.
-                _prefsBack = true;
-                PutPrefsBack();
-            }
             if (LoadProfile.splashScreenOn)
             {
                 LoadProfile.splashScreenOn = false;
@@ -265,15 +252,6 @@ namespace CW.Kex.Couch
                 }
                 _stage = "menu";
             }
-        }
-
-        private static void PutPrefsBack()
-        {
-            if (_prefSave < 0) return;
-            PlayerPrefs.SetString("Login", _prefLogin ?? string.Empty);
-            PlayerPrefs.SetString("Password", _prefPassword ?? string.Empty);
-            PlayerPrefs.SetInt("SavePass", _prefSave);
-            PlayerPrefs.Save();
         }
 
         // ------------------------------------------------------------------ joining player one
@@ -378,7 +356,6 @@ namespace CW.Kex.Couch
 
         internal static void Quitting()
         {
-            if (!_prefsBack) PutPrefsBack();
             CouchInput.End();
             CouchMessages.Stop();
             CouchRaw.Stop();
