@@ -30,6 +30,7 @@ namespace CW.Kex.Couch
         internal static readonly bool Live = Couch.IsSeat && Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseatlive") >= 0;
 
         private static float _nextLive;
+        private static int _perfDone;
 
         internal static void LiveTick()
         {
@@ -50,6 +51,10 @@ namespace CW.Kex.Couch
             r.Append("fps=").Append(CouchPace.Fps.ToString("F1", c)).Append('\n');
             r.Append("low=").Append(CouchPace.Low.ToString("F1", c)).Append('\n');
             r.Append("worst=").Append(CouchPace.WorstMs.ToString("F0", c)).Append('\n');
+            r.Append("hitches=").Append(CouchPace.Hitches).Append('\n');
+            r.Append("gcs=").Append(CouchPace.Collections).Append('\n');
+            r.Append("perf=").Append(CouchPerfProbe.State).Append('\n');
+            r.Append("perfdone=").Append(_perfDone).Append('\n');
             r.Append("mice=").Append(CouchRaw.MiceSeen).Append('\n');
             r.Append("messages=").Append(CouchMessages.Counts).Append('\n');
             r.Append("screen=").Append(Screen.width).Append('x').Append(Screen.height).Append('\n');
@@ -63,8 +68,7 @@ namespace CW.Kex.Couch
             Rect button;
             if (SelfTest.LiveTargets.Find("menu:" + Language.Settings, out button))
                 r.Append("settingsbutton=").Append((int)button.x).Append(',').Append((int)button.y).Append(',').Append((int)button.width).Append(',').Append((int)button.height).Append('\n');
-            var settings = Forms.Get(typeof(SettingsGUI)) as SettingsGUI;
-            r.Append("settings=").Append(settings != null && settings.Visible ? 1 : 0).Append('\n');
+            r.Append("settings=").Append(SettingsOpen() ? 1 : 0).Append('\n');
             r.Append("time=").Append(DateTime.Now.Ticks).Append('\n');
             r.Append("end=1\n");
             try
@@ -85,6 +89,14 @@ namespace CW.Kex.Couch
                 {
                     File.Delete(close);
                     EventFactory.Call("HideSettings", null);
+                }
+                string perf = Path.Combine(Dir, "seat" + Couch.Seat + "-perf.txt");
+                if (File.Exists(perf))
+                {
+                    string[] commands = File.ReadAllLines(perf);
+                    File.Delete(perf);
+                    foreach (string command in commands) CouchPerfProbe.Apply(command.Trim());
+                    _perfDone++;
                 }
                 string ask = Path.Combine(Dir, "seat" + Couch.Seat + "-shot.txt");
                 if (File.Exists(ask))
@@ -175,6 +187,12 @@ namespace CW.Kex.Couch
             }
             catch (IOException e) { Plugin.Log.LogWarning("split screen test: report not saved: " + e.Message); }
             Plugin.Log.LogInfo("split screen test: player " + Couch.Seat + " ran " + ran.ToString("F1") + " m, turned " + _turned.ToString("F0") + " degrees");
+        }
+
+        private static bool SettingsOpen()
+        {
+            try { var settings = Forms.Get(typeof(SettingsGUI)) as SettingsGUI; return settings != null && settings.Visible; }
+            catch (Exception) { return false; }   // the game's windows are not made yet
         }
 
         private static void Note(string what)

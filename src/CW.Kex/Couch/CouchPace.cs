@@ -22,6 +22,21 @@ namespace CW.Kex.Couch
         /// <summary>The longest frame kept, in milliseconds.</summary>
         internal static float WorstMs { get; private set; }
 
+        /// <summary>Frames over 100 ms, and the script heap's collections, since the last <see cref="Reset"/>.</summary>
+        internal static int Hitches { get; private set; }
+        internal static int Collections { get { return System.GC.CollectionCount(0) - _gcAtReset; } }
+        private static int _gcAtReset;
+
+        /// <summary>Starts counting afresh (tests measure one stretch at a time).</summary>
+        internal static void Reset()
+        {
+            _count = 0;
+            _next = 0;
+            Hitches = 0;
+            _gcAtReset = System.GC.CollectionCount(0);
+            Fps = Low = WorstMs = 0f;
+        }
+
         internal static void Tick()
         {
             float now = Time.realtimeSinceStartup;
@@ -29,6 +44,7 @@ namespace CW.Kex.Couch
             if (_last >= 0f)
             {
                 Frames[_next] = now - _last;
+                if (now - _last > 0.1f) Hitches++;
                 _next = (_next + 1) % Size;
                 if (_count < Size) _count++;
             }

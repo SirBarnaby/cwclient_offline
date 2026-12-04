@@ -348,6 +348,16 @@ namespace CW.Kex.Couch
             Plugin.Log.LogInfo("split screen: player " + Couch.Seat + "'s copy closes (" + why + ")");
             Quitting();
             Application.Quit();
+            // The engine can stall on its way out of a match (seen in live run 113: still there after 8 s).
+            // Nothing of this copy is left to save by then, so it is not left on the player's screen.
+            var watchdog = new System.Threading.Thread(() =>
+            {
+                System.Threading.Thread.Sleep(3000);
+                Plugin.Log.LogWarning("split screen: player " + Couch.Seat + "'s copy was still closing after 3 s; it ends itself");
+                System.Threading.Thread.Sleep(200);
+                Process.GetCurrentProcess().Kill();
+            }) { IsBackground = true, Name = "CW Kex split screen close" };
+            watchdog.Start();
         }
 
         internal static void Quitting()

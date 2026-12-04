@@ -204,6 +204,7 @@ namespace CW.Kex.SelfTest
             BotsLink.Console("botstart");
             yield return Wait(4f);
             yield return LivePace("match", 20f);
+            yield return LivePerf();
             yield return Shot("live-07-player-one");
             for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-07-player-" + p);
             yield return Wait(1.5f);
@@ -417,6 +418,41 @@ namespace CW.Kex.SelfTest
             x = y = -1;
             string[] xy = SeatText(p, key).Split(',');
             if (xy.Length == 2) { int.TryParse(xy[0], out x); int.TryParse(xy[1], out y); }
+        }
+
+        /// <summary>Where a split-screen frame's time goes: the same match measured with parts of the drawing switched off.</summary>
+        private static IEnumerator LivePerf()
+        {
+            string[][] steps =
+            {
+                new[] { "all copies: picture effects off", "effects=0", "effects=0" },
+                new[] { "effects back on, only player one draws", "effects=1", "effects=1\ncameras=0" },
+                new[] { "only the other players draw", "cameras=0", "cameras=1" },
+                new[] { "back as it was", "cameras=1", "reset" },
+            };
+            foreach (string[] step in steps)
+            {
+                int[] done = new int[5];
+                for (int p = 2; p <= LivePlayers; p++)
+                {
+                    done[p] = SeatInt(p, "perfdone");
+                    File.WriteAllText(Path.Combine(_dir, "seat" + p + "-perf.txt"), step[2]);
+                }
+                CouchPerfProbe.Apply(step[1]);
+                float until = Time.realtimeSinceStartup + 3f;
+                for (int p = 2; p <= LivePlayers; p++)
+                    while (SeatInt(p, "perfdone") <= done[p] && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
+                yield return Wait(8f);
+                string line = "frame rate, " + step[0] + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0")
+                              + " ms, " + CouchPace.Hitches + " frames over 100 ms, " + CouchPace.Collections + " heap collections)";
+                for (int p = 2; p <= LivePlayers; p++)
+                {
+                    CouchLink s = Seat(p);
+                    line += ", player " + p + " " + (s != null ? s["fps"] + " fps (1% low " + s["low"] + ", longest " + s["worst"] + " ms, " + s["hitches"] + " over 100 ms, " + s["gcs"] + " collections)" : "?");
+                }
+                Line(line);
+                if (LiveStop()) yield break;
+            }
         }
 
         private static IEnumerator LivePace(string where, float seconds)
