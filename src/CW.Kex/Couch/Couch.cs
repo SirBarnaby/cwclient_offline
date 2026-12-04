@@ -232,6 +232,12 @@ namespace CW.Kex.Couch
             catch (Exception e) { Failed(e); }
         }
 
+        private void LateUpdate()
+        {
+            try { CouchView.LateTick(); }
+            catch (Exception e) { Failed(e); }
+        }
+
         private void OnGUI()
         {
             // Drawn after (over) the game's own windows.

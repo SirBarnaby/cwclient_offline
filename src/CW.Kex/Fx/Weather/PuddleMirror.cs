@@ -75,7 +75,7 @@ namespace CW.Kex.Fx.Weather
             Matrix4x4 toCamera = view.worldToCameraMatrix * mirror;
             _cam.worldToCameraMatrix = toCamera;
             // The view's own lens, but seeing no farther than the mirror needs.
-            Matrix4x4 projection = Matrix4x4.Perspective(view.fieldOfView, view.aspect, view.nearClipPlane, _cam.farClipPlane);
+            Matrix4x4 projection = Matrix4x4.Perspective(Couch.CouchView.HeightOf(view), view.aspect, view.nearClipPlane, _cam.farClipPlane);
             Oblique(ref projection, CameraPlane(toCamera, new Vector3(0f, height - ClipBelow, 0f), Vector3.up));
             _cam.projectionMatrix = projection;
             Vector3 eye = view.transform.position;

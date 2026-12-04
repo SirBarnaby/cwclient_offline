@@ -157,7 +157,7 @@ namespace CW.Kex.Fx.Weather
             float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.6f + 0.6f, 0.75f, 1f);
             float baseLight = Mathf.Lerp(235f * sky, 255f, flash) / 255f;
             // Pixels a unit away span, for the smallest a bead may be drawn.
-            float pixelsPerUnit = cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
+            float pixelsPerUnit = cam.pixelHeight / (2f * Mathf.Tan(Couch.CouchView.HeightOf(cam) * 0.5f * Mathf.Deg2Rad));
             bool any = false;
             _haveFirst = false;
             ProbeMaterial();
