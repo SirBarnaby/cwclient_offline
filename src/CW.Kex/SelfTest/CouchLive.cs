@@ -179,6 +179,8 @@ namespace CW.Kex.SelfTest
             if (!Check("every player's copy joined the match and spawned", AllSeatsAlive())) { Couch.Host.End("live test"); yield break; }
             BotsLink.Console("botstop");
             yield return Wait(3f);
+            yield return Shot("live-04-player-one");
+            for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-04-player-" + p);
             yield return LiveDesktop("live-04-match", 2560);
             string film = Path.Combine(_dir, "film");
             if (Directory.Exists(film)) foreach (string old in Directory.GetFiles(film, "film-*.bmp")) File.Delete(old);
@@ -205,6 +207,7 @@ namespace CW.Kex.SelfTest
             yield return Wait(4f);
             yield return LivePace("match", 20f);
             yield return LivePerf();
+            Line("player one was killed " + _deaths + " time(s) while the bots played and was put back in each time; now " + (LocalAlive() ? "alive" : "dead"));
             yield return Shot("live-07-player-one");
             for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-07-player-" + p);
             yield return Wait(1.5f);
@@ -442,7 +445,7 @@ namespace CW.Kex.SelfTest
                 float until = Time.realtimeSinceStartup + 3f;
                 for (int p = 2; p <= LivePlayers; p++)
                     while (SeatInt(p, "perfdone") <= done[p] && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
-                yield return Wait(8f);
+                yield return PlayFor(8f);
                 string line = "frame rate, " + step[0] + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0")
                               + " ms, " + CouchPace.Hitches + " frames over 100 ms, " + CouchPace.Collections + " heap collections)";
                 for (int p = 2; p <= LivePlayers; p++)
@@ -455,9 +458,29 @@ namespace CW.Kex.SelfTest
             }
         }
 
+        /// <summary>Waits while the match plays, putting player one back in when a bot has killed them (the other players' copies do that themselves).</summary>
+        private static IEnumerator PlayFor(float seconds)
+        {
+            float until = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < until)
+            {
+                if (MatchRunning() && !LocalAlive())
+                {
+                    if (!_wasDead) _deaths++;
+                    _wasDead = true;
+                    TrySpawn();
+                }
+                else _wasDead = false;
+                yield return Wait(0.5f);
+            }
+        }
+
+        private static int _deaths;
+        private static bool _wasDead;
+
         private static IEnumerator LivePace(string where, float seconds)
         {
-            yield return Wait(seconds);
+            yield return PlayFor(seconds);
             string line = "frame rate in the " + where + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0") + " ms)";
             bool ok = CouchPace.Fps >= 30f;
             for (int p = 2; p <= LivePlayers; p++)
