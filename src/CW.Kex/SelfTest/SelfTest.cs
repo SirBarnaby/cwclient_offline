@@ -1812,8 +1812,25 @@ namespace CW.Kex.SelfTest
 
         private static IEnumerator Quit()
         {
-            float end = Time.realtimeSinceStartup + 3f;
-            while (Time.realtimeSinceStartup < end) yield return null;
+            if (LiveTest)
+            {
+                LiveInput.StopFilm();
+                LiveInput.StopWatching();
+                LiveTargets.On = false;
+            }
+            if (Couch.Host.Running) Couch.Host.End("self-test done");
+            float end = Time.realtimeSinceStartup + 3f, split = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < end || (Couch.Host.Running && Time.realtimeSinceStartup < split)) yield return null;
+            Plugin.Log.LogInfo("selftest: quitting the game");
+            // A quit that never finishes is written down for the next look, then the test's copy ends itself.
+            var watchdog = new System.Threading.Thread(() =>
+            {
+                System.Threading.Thread.Sleep(20000);
+                Plugin.Log.LogWarning("selftest: the game was still quitting after 20 s; it is ended");
+                System.Threading.Thread.Sleep(300);
+                System.Diagnostics.Process.GetCurrentProcess().Kill();
+            }) { IsBackground = true, Name = "CW Kex self-test quit" };
+            watchdog.Start();
             Application.Quit();
         }
     }

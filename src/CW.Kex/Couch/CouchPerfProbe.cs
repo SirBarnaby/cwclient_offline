@@ -90,10 +90,10 @@ namespace CW.Kex.Couch
                 _special = "shadow distance " + QualitySettings.shadowDistance;
                 return true;
             }
-            if (key == "cap" && int.TryParse(value, out n))
+            if (key == "uncapped")
             {
-                Application.targetFrameRate = n;
-                _special = n > 0 ? "capped at " + n : string.Empty;
+                Couch.Uncapped = value == "1";
+                _special = Couch.Uncapped ? "uncapped" : string.Empty;
                 return true;
             }
             return false;

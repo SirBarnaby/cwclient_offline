@@ -56,8 +56,34 @@ namespace CW.Kex.Couch
         {
             CouchRaw.Tell();
             CouchPace.Tick();
+            Pace();
             if (IsSeat) SeatSide.Tick();
             else Host.Tick();
+        }
+
+        /// <summary>Tests: the frame rate is left free while split screen runs.</summary>
+        internal static bool Uncapped;
+        private static int _rateBefore = int.MinValue;
+
+        /// <summary>
+        /// While the screen is split, every copy draws at most as often as the screen shows a new picture.
+        /// The copies share one graphics chip: a copy drawing frames nobody sees (a menu at 160 a second)
+        /// takes them from the others.
+        /// </summary>
+        private static void Pace()
+        {
+            if (Running && !Uncapped)
+            {
+                if (_rateBefore == int.MinValue) _rateBefore = Application.targetFrameRate;
+                int hz = Screen.currentResolution.refreshRate;
+                if (hz < 30 || hz > 360) hz = 60;
+                if (Application.targetFrameRate != hz) Application.targetFrameRate = hz;
+            }
+            else if (_rateBefore != int.MinValue)
+            {
+                Application.targetFrameRate = _rateBefore;
+                _rateBefore = int.MinValue;
+            }
         }
 
         internal static void Quitting()

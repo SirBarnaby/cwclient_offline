@@ -442,8 +442,8 @@ namespace CW.Kex.SelfTest
                 new[] { "2 pixel lights", "fx:SunOnGlass=1\nlights=2" },
                 new[] { "no shadows", "lights=-1\nshadows=0" },
                 new[] { "back as it was", "shadows=1" },
-                new[] { "capped at 60 a second", "cap=60" },
-                new[] { "only player one draws", "cap=-1|cap=-1\ncameras=0" },
+                new[] { "frame rate not capped", "uncapped=1" },
+                new[] { "only player one draws", "uncapped=0|uncapped=0\ncameras=0" },
                 new[] { "only the other players draw", "cameras=0|cameras=1" },
                 new[] { "back as it was", "cameras=1|reset" },
             };
