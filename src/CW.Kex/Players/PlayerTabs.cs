@@ -71,6 +71,8 @@ namespace CW.Kex.Players
         {
             get
             {
+                // Not while the screen is split: every player then has a copy of the game, and a menu, of their own.
+                if (Couch.Couch.Running) return false;
                 try { return CVars.IsStandaloneRealm && LoadProfile.profileLoaded && !LoadProfile.splashScreenOn && !Main.IsGameLoaded && !Peer.Dedicated; }
                 catch (Exception) { return false; }
             }

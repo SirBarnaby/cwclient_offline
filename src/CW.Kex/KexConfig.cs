@@ -108,6 +108,15 @@ namespace CW.Kex
         internal static ConfigEntry<string> SplitSpeaker3;
         internal static ConfigEntry<string> SplitSpeaker4;
 
+        // Split screen (Settings > CW Kex > Players): one copy of the game for each player.
+        internal static ConfigEntry<int> CouchPlayers;
+        internal static ConfigEntry<bool> CouchStacked;
+        internal static readonly ConfigEntry<string>[] CouchKeyboard = new ConfigEntry<string>[4];
+        internal static readonly ConfigEntry<string>[] CouchMouse = new ConfigEntry<string>[4];
+        internal static readonly ConfigEntry<int>[] CouchPad = new ConfigEntry<int>[4];
+        internal static ConfigEntry<string> CouchRestoreScreen;
+        internal static ConfigEntry<bool> CouchKeepFocus;
+
         // Unattended test runs.
         internal static ConfigEntry<bool> SelfTestHideWindow;
 
@@ -231,6 +240,17 @@ namespace CW.Kex
             SplitSpeaker2 = cfg.Bind(ss, "Player2Speaker", string.Empty, "Output device player two hears the match on; empty shares player one's.");
             SplitSpeaker3 = cfg.Bind(ss, "Player3Speaker", string.Empty, "Output device player three hears the match on; empty shares player one's.");
             SplitSpeaker4 = cfg.Bind(ss, "Player4Speaker", string.Empty, "Output device player four hears the match on; empty shares player one's.");
+            CouchPlayers = cfg.Bind(ss, "Players", 1, new ConfigDescription("Players on this PC (1 to 4). Each other player gets a copy of the game in their part of the screen.", new AcceptableValueRange<int>(1, 4)));
+            CouchStacked = cfg.Bind(ss, "Stacked", false, "Two players: one above the other instead of side by side.");
+            for (int i = 0; i < 4; i++)
+            {
+                int n = i + 1;
+                CouchKeyboard[i] = cfg.Bind(ss, "Player" + n + "Keyboard", string.Empty, "Windows device path of player " + n + "'s own keyboard (set on the Players page); empty: none of their own.");
+                CouchMouse[i] = cfg.Bind(ss, "Player" + n + "Mouse", string.Empty, "Windows device path of player " + n + "'s own mouse (set on the Players page); empty: none of their own.");
+                CouchPad[i] = cfg.Bind(ss, "Player" + n + "Gamepad", -1, "Player " + n + "'s gamepad (0 to 3 for gamepads 1 to 4); -1: none.");
+            }
+            CouchRestoreScreen = cfg.Bind(ss, "RestoreScreen", string.Empty, "Kept by split screen: the screen mode to go back to if the game was closed while split. Leave empty.");
+            CouchKeepFocus = cfg.Bind(ss, "KeepFocus", true, "The other players' copies are told they have the keyboard (they only ever get their own player's keys).");
 
             for (int i = 0; i < 4; i++)
             {

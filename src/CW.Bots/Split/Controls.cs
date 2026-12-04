@@ -61,11 +61,21 @@ namespace CW.Bots.Split
         /// <summary>Which keyboard and mouse a setting means once players have their own: 1 for "the keyboard and mouse", else 2 to 4.</summary>
         internal static int NumberOf(int device) { return IsNumbered(device) ? device - 5 : 1; }
 
+        /// <summary>
+        /// What a player plays with. Player one in a CW Kex split screen copy has what split screen
+        /// gave them; alone, player one is on the keyboard and mouse or a gamepad (the old shared-keyboard
+        /// and numbered-keyboard choices belonged to the bot-body split screen, now retired).
+        /// </summary>
         internal static int Device(int player)
         {
             if (player < 1 || player > 4) return -1;
-            return Mathf.Clamp(Plugin.PlayerDevice[player - 1].Value, 0, LastDevice);
+            if (player == 1 && CouchSeat.Running) return CouchSeat.Device;
+            int d = Mathf.Clamp(Plugin.PlayerDevice[player - 1].Value, 0, LastDevice);
+            return player == 1 && !IsPad(d) ? KeyboardMouse : d;
         }
+
+        /// <summary>Which player's settings (look speed, invert, layout) a player uses: a split screen copy's player uses their own.</summary>
+        private static int SettingsIndex(int player) { return (player == 1 ? CouchSeat.Player : player) - 1; }
 
         /// <summary>People playing right now: 1, or more while split-screen runs.</summary>
         internal static int Players { get { return 1 + Mathf.Clamp(SplitScreen.SeatsWanted, 0, 3); } }
@@ -137,7 +147,7 @@ namespace CW.Bots.Split
         /// </summary>
         internal static bool KeyTaken(KeyCode key)
         {
-            if (key == KeyCode.None || key == KeyCode.Return || key == KeyCode.Escape || !Screen.lockCursor) return false;
+            if (key == KeyCode.None || key == KeyCode.Return || key == KeyCode.Escape || !CouchSeat.Locked) return false;
             int n = Players;
             for (int p = 1; p <= n; p++)
             {
@@ -176,7 +186,7 @@ namespace CW.Bots.Split
         internal static PlayerInput Read(int player, float dt, bool aiming, bool sidearmOut, float assist)
         {
             var r = new PlayerInput();
-            int i = player - 1;
+            int i = SettingsIndex(player);
             int device = Device(player);
             if (device < 0) return r;
             if (IsMouse(device))
@@ -250,7 +260,7 @@ namespace CW.Bots.Split
         {
             r.Connected = from.Connected;
             // Menus, chat and the scoreboard free the cursor: the soldier stands still meanwhile.
-            if (!r.Connected || !Screen.lockCursor) return;
+            if (!r.Connected || !CouchSeat.Locked) return;
             GameKeys k = GameKeys.For(i + 1);
             bool one = i == 0;
 
@@ -320,7 +330,7 @@ namespace CW.Bots.Split
         private static void ReadMouseAlone(int i, KeySource from, bool aiming, bool sidearmOut, ref PlayerInput r)
         {
             r.Connected = from.Connected;
-            if (!r.Connected || !Screen.lockCursor) return;
+            if (!r.Connected || !CouchSeat.Locked) return;
             GameKeys k = GameKeys.For(i + 1);
             bool one = i == 0;
 
@@ -358,7 +368,7 @@ namespace CW.Bots.Split
         private static void ReadKeyLook(int i, KeyLayout k, float dt, bool sidearmOut, float assist, ref PlayerInput r)
         {
             r.Connected = true;
-            if (!Screen.lockCursor) return;
+            if (!CouchSeat.Locked) return;
 
             int b = 0;
             if (Input.GetKey(k.Up)) b |= Btn.Up;

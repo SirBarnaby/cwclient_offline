@@ -107,6 +107,23 @@ namespace CW.Bots
             set { Plugin.SplitPlayers.Value = UnityEngine.Mathf.Clamp(value, 1, 4); }
         }
 
+        /// <summary>
+        /// CW Kex split screen (a copy of the game per player): what this copy's player plays with,
+        /// 0 keyboard and mouse, 1 to 4 that gamepad; -1 when split screen is not running.
+        /// </summary>
+        public static int CouchDevice
+        {
+            get { return Split.CouchSeat.Device; }
+            set { Split.CouchSeat.Device = UnityEngine.Mathf.Clamp(value, -1, 4); }
+        }
+
+        /// <summary>CW Kex split screen: the game holds the cursor for play in this copy.</summary>
+        public static bool CouchLocked
+        {
+            get { return Split.CouchSeat.LockedFlag; }
+            set { Split.CouchSeat.LockedFlag = value; }
+        }
+
         /// <summary>Two players: one above the other instead of side by side.</summary>
         public static bool SplitStacked
         {

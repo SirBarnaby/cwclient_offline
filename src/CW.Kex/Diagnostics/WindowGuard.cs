@@ -34,6 +34,8 @@ namespace CW.Kex.Diagnostics
             if (now < _next) return;
             _next = now + 3f;
             if (HiddenWindow.Active || HiddenWindow.RequestedByArgument) return;
+            // Split screen sizes and places the window itself; its parts can be smaller than this guard's floor.
+            if (Couch.Couch.WindowOwned) return;
             if (Screen.width >= TooSmallWidth && Screen.height >= TooSmallHeight)
             {
                 if (_asks > 0) Plugin.Log.LogInfo("window: now " + Screen.width + "x" + Screen.height + (Screen.fullScreen ? " full screen" : " window"));

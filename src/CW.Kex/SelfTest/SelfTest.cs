@@ -55,8 +55,13 @@ namespace CW.Kex.SelfTest
 
         private static bool Do(string stage) { return _only == null || _only.Contains(stage); }
 
+        /// <summary>The run was asked for the split-screen stage (<c>-kexonly=couch</c>): it starts a second player's copy.</summary>
+        internal static bool CouchTest { get { return _dir != null && _only != null && _only.Contains("couch"); } }
+
         internal static void StartIfRequested(MonoBehaviour host)
         {
+            // A split-screen player's copy of the game never takes the test player one's copy was asked for.
+            if (Couch.Couch.IsSeat) return;
             string flag = Path.Combine(Paths.ConfigPath, "kex-selftest.flag");
             bool requested = Array.IndexOf(Environment.GetCommandLineArgs(), "-kexselftest") >= 0 || File.Exists(flag);
             if (!requested) return;
@@ -228,6 +233,9 @@ namespace CW.Kex.SelfTest
             Line("second speaker: " + (SecondSpeaker.Active ? "on \"" + SecondSpeaker.OpenedName + "\"" : "off"));
             }
 
+            // 2b. Split screen: player two's own copy of the game, started from player one's.
+            if (CouchTest) yield return CouchStart();
+
             // 3. Create game window, set up a gun game.
             Step("create game window");
             int map = DeathmatchMap();
@@ -374,6 +382,9 @@ namespace CW.Kex.SelfTest
 
             // The effects, one after another, each with a picture.
             if (Do("views") || Do("display") || Do("storm") || Do("sound") || Do("split")) yield return EffectsTour();
+
+            // 7c. Player two's copy joins the match and plays through its own keyboard and mouse.
+            if (CouchTest) yield return CouchTour();
 
             // 8. Extra steps other plugins' tests add, still in the match.
             if (Do("extra")) yield return ExtraSteps();
@@ -991,6 +1002,65 @@ namespace CW.Kex.SelfTest
             Check("the soldier ran forward turning " + turnRate + " deg a second: " + ran.ToString("F0") + " m, died " + deaths + " times, came back " + spawns + " times",
                   ran > 10f);
             AudioListener.pause = wasPaused;
+        }
+
+        private static int _couchScreenW, _couchScreenH;
+
+        /// <summary>From the main menu: split screen for two, player two's copy started and in its menu.</summary>
+        private static IEnumerator CouchStart()
+        {
+            Step("split screen start");
+            _couchScreenW = Screen.width;
+            _couchScreenH = Screen.height;
+            KexConfig.CouchPlayers.Value = 2;
+            string problem = Couch.Host.Start();
+            if (!Check("split screen starts" + (problem == null ? string.Empty : " (" + problem + ")"), problem == null)) yield break;
+            float until = Time.realtimeSinceStartup + 240f;
+            while (Couch.Host.StageOf(2) != "menu" && Couch.Host.Running && Time.realtimeSinceStartup < until) yield return Wait(1f);
+            Line("player two's copy: " + Couch.Host.StageOf(2) + " as " + Couch.Host.NickOf(2) + "; player one's part " + Screen.width + "x" + Screen.height);
+            Check("player two's copy signed in and is in its main menu", Couch.Host.StageOf(2) == "menu");
+            yield return Shot("03z-split-menu");
+        }
+
+        /// <summary>In the match: player two's copy joins it, then runs and turns on its own made-up keyboard and mouse.</summary>
+        private static IEnumerator CouchTour()
+        {
+            Step("split screen match");
+            if (!Couch.Host.Running) { Check("split screen still running in the match", false); yield break; }
+            float until = Time.realtimeSinceStartup + 150f;
+            while (Couch.Host.StageOf(2) != "match" && Time.realtimeSinceStartup < until) yield return Wait(1f);
+            if (!Check("player two's copy joined the match (" + Couch.Host.StageOf(2) + ")", Couch.Host.StageOf(2) == "match")) yield break;
+            string nick = Couch.Host.NickOf(2);
+            bool listed = false;
+            until = Time.realtimeSinceStartup + 30f;
+            while (!listed && Time.realtimeSinceStartup < until)
+            {
+                foreach (var p in Peer.ClientGame.AllPlayers)
+                    if (p != null && p.playerInfo != null && p.playerInfo.Nick == nick) listed = true;
+                if (!listed) yield return Wait(1f);
+            }
+            Check("player two (" + nick + ") is in player one's list of players", listed);
+
+            string report = Path.Combine(_dir, "seat2.txt");
+            until = Time.realtimeSinceStartup + 90f;
+            while (!File.Exists(report) && Time.realtimeSinceStartup < until) yield return Wait(1f);
+            yield return Shot("09-split-in-match");
+            Couch.CouchLink seat = Couch.CouchLink.Read(report);
+            if (Check("player two's copy reported its run", seat != null))
+            {
+                foreach (string line in File.ReadAllLines(report)) if (line != "end=1") Line("  seat 2: " + line);
+                Check("player two's soldier ran on its own keyboard: " + seat["moved"] + " m", seat.Float("moved", 0f) > 3f);
+                Check("player two's view turned with its own mouse: " + seat["turned"] + " degrees", Mathf.Abs(seat.Float("turned", 0f)) > 20f);
+            }
+
+            Step("split screen end");
+            Couch.Host.End("self-test");
+            until = Time.realtimeSinceStartup + 20f;
+            while (Couch.Host.Running && Time.realtimeSinceStartup < until) yield return Wait(0.5f);
+            Check("split screen ended and player two's copy closed", !Couch.Host.Running);
+            yield return Wait(2f);
+            Check("player one's window back to " + _couchScreenW + "x" + _couchScreenH + " (now " + Screen.width + "x" + Screen.height + ")",
+                  Screen.width == _couchScreenW && Screen.height == _couchScreenH);
         }
 
         /// <summary>Where the local soldier's body is (zero without one).</summary>

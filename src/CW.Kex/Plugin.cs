@@ -14,7 +14,7 @@ namespace CW.Kex
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.cw.kex";
-        public const string Version = "1.10.3";
+        public const string Version = "1.11.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -56,6 +56,7 @@ namespace CW.Kex
                 Fx.Weather.GunRain.Explain = true;
             }
             gameObject.AddComponent<KexRunner>();
+            gameObject.AddComponent<Couch.CouchRunner>();
         }
 
         private void OnDestroy()

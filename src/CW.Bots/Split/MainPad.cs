@@ -49,7 +49,7 @@ namespace CW.Bots.Split
             // On a gamepad with the keyboard and the mouse free, the game's own keys (and mouse buttons) work for player one as well.
             bool keysAreMine = pad && !Controls.OwnKeyboards && Controls.MousePlayer == 0 && !Controls.KeysWithOthers(1);
             int bits = 0;
-            if (Screen.lockCursor)
+            if (CouchSeat.Locked)
             {
                 PlayerInput i = Now();
                 // Movement and actions are the same bits the keys set. Crouch, aim and walk go through as the
@@ -88,7 +88,7 @@ namespace CW.Bots.Split
             bool mouse = Controls.IsMouse(device);
             // The game reads the mouse itself while it is player one's (or nobody's, with player one on a gamepad).
             bool gameReads = !Controls.OwnKeyboards && (owner == 1 || (owner == 0 && Controls.IsPad(device)));
-            if (!(gameReads && mouse) && Screen.lockCursor)
+            if (!(gameReads && mouse) && CouchSeat.Locked)
             {
                 PlayerInput i = Now();
                 // A mouse's travel goes in as travel: the game's own sensitivity and aiming slowdown then apply to it.

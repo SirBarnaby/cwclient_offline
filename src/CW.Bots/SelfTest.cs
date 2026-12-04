@@ -45,6 +45,8 @@ namespace CW.Bots
 
         internal static void StartIfRequested(MonoBehaviour host)
         {
+            // A split-screen player's copy of the game never takes the test player one's copy was asked for.
+            if (Split.CouchSeat.Player > 1) return;
             string flag = Path.Combine(Paths.ConfigPath, FlagName);
             if (!File.Exists(flag)) return;
             RunSpec spec;

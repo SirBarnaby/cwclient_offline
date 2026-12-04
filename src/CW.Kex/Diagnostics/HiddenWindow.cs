@@ -76,6 +76,8 @@ namespace CW.Kex.Diagnostics
             float now = Time.realtimeSinceStartup;
             if (!_active || now < _next) return;
             _next = now < _watchClosely ? 0f : now + CheckEvery;
+            // Split screen places the window in its part of the screen (a hidden run's split screen runs on a desktop of its own).
+            if (Couch.Couch.WindowOwned) return;
             try
             {
                 if (_window == IntPtr.Zero) _window = FindGameWindow();

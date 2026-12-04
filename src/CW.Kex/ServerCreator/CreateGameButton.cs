@@ -55,14 +55,35 @@ namespace CW.Kex.ServerCreator
             return new CodeInstruction(OpCodes.Ldloca_S, (byte)0);
         }
 
-        /// <summary>Called with the menu's running button position (local 0 of MainGUIMainButtons).</summary>
+        /// <summary>
+        /// Called with the menu's running button position (local 0 of MainGUIMainButtons). Player one
+        /// gets CREATE GAME and SPLIT SCREEN; another player's copy of the game gets JOIN PLAYER 1
+        /// instead, for when they have left player one's match and want back in.
+        /// </summary>
         public static void Draw(MainGUI gui, ref Vector2 pos)
         {
             if (Main.IsGameLoaded) return;
+            if (Couch.Couch.IsSeat)
+            {
+                if (!Couch.SeatSide.CanJoin) return;
+                if (gui.IncrementedHeightButton(ref pos, gui.mainMenuButtons[0], gui.mainMenuButtons[1], null, Text.CouchJoinButton, 15, "#FFFFFF").Clicked)
+                    Couch.SeatSide.JoinNow("JOIN PLAYER 1 pressed");
+                return;
+            }
             if (gui.IncrementedHeightButton(ref pos, gui.mainMenuButtons[0], gui.mainMenuButtons[1], null, Text.CreateGame, 15, "#FFFFFF").Clicked)
             {
                 gui._alreadyQuit = false;
                 CreateGameWindow.Open();
+            }
+            if (gui.IncrementedHeightButton(ref pos, gui.mainMenuButtons[0], gui.mainMenuButtons[1], null, Couch.Host.Running ? Text.CouchEnd : Text.CouchMenuButton, 15, "#FFFFFF").Clicked)
+            {
+                if (Couch.Host.Running)
+                {
+                    Couch.Host.End("ended from the main menu");
+                    return;
+                }
+                EventFactory.Call("ShowSettings", null);
+                Settings.KexSettingsPage.ShowGroup(Settings.KexSettingsPage.PlayersTab);
             }
         }
     }

@@ -55,11 +55,20 @@ namespace CW.Bots.Split
 
         // ------------------------------------------------------------------ every frame
 
+        private static bool _retiredSaid;
+
         internal static void Tick()
         {
             var dir = BotDirector.Instance;
             bool hosting = dir != null && dir.CachedGame != null;
-            int want = hosting && !_broken ? Mathf.Clamp(Plugin.SplitPlayers.Value, 1, 4) - 1 : 0;
+            // The bot-body seats are retired: CW Kex 1.11 splits the screen with a whole copy of the
+            // game per player. A setting left from before never brings them back.
+            int want = 0;
+            if (hosting && !_broken && Plugin.SplitPlayers.Value > 1 && !_retiredSaid)
+            {
+                _retiredSaid = true;
+                Plugin.Log.LogInfo("split screen: the old bot-body seats are retired; CW Kex's PLAYERS page starts split screen");
+            }
             SeatsWanted = want;
 
             bool bindNow = Time.time >= _nextBind;
@@ -440,7 +449,7 @@ namespace CW.Bots.Split
 
         private void Update()
         {
-            try { RawDevices.Tick(Controls.NumberedInSettings); }
+            try { RawDevices.Tick(false); }
             catch (Exception e) { RawDevices.Failed(e); }
             try { SplitScreen.Tick(); }
             catch (Exception e) { SplitScreen.Failed("seats", e); }

@@ -271,8 +271,10 @@ namespace CW.Kex.ServerCreator
             gui.Picture(new Vector2(22f, 330f), gui.server_window[11]);
             gui.TextField(new Rect(30f, 330f, 600f, 50f), Text.Bots, 16, Blue);
             gui.TextField(new Rect(30f, 365f, 120f, 30f), Text.BotCount, 16, Label);
-            _bots = Mathf.Clamp(_bots, 0, _players - 1);
-            _bots = Mathf.RoundToInt(gui.FloatSlider(new Vector2(150f, 373f), _bots, 0f, _players - 1, showText: true));
+            // Every player on this PC needs a place of their own in the match.
+            int botRoom = Mathf.Max(0, _players - Couch.Couch.Players);
+            _bots = Mathf.Clamp(_bots, 0, botRoom);
+            _bots = Mathf.RoundToInt(gui.FloatSlider(new Vector2(150f, 373f), _bots, 0f, botRoom, showText: true));
             gui.TextField(new Rect(370f, 365f, 100f, 30f), Text.Difficulty, 16, _bots > 0 ? Label : Grey);
             gui.TextField(new Rect(30f, 405f, 120f, 30f), Text.Accounts, 16, _bots > 0 ? Label : Grey);
             _mixed = gui.CheckBox(new Vector2(370f, 405f), _mixed, box, Text.Mixed, 16, Label);
@@ -405,6 +407,7 @@ namespace CW.Kex.ServerCreator
             info.ForceNAT = false;
 
             GunGameServer.Arm(gunGame, GunPaths.All[_pathIndex]);
+            _bots = Mathf.Clamp(_bots, 0, Mathf.Max(0, _players - Couch.Couch.Players));
             BotsLink.Queue(_bots, _difficulty, _mixed, _chat, _antics, KexConfig.BotGameLevel.Value);
             Plugin.Log.LogInfo("create game: " + map.Name + ", " + Text.ModeName(mode)
                                + (gunGame ? " (" + GunPaths.All[_pathIndex].Id + (_twoKills ? ", two kills" : string.Empty) + ")" : string.Empty)

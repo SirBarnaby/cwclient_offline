@@ -49,10 +49,16 @@ namespace CW.Kex.Audio
 
         internal static bool RoutesUi => KexConfig.SecondSpeakerPlays.Value >= 1;
 
+        /// <summary>
+        /// Set in a split-screen player's own copy of the game: player one's second speaker belongs
+        /// to player one, so the other copies leave it alone.
+        /// </summary>
+        internal static bool Muted;
+
         /// <summary>Called every frame: follows the chosen device and the game's volume.</summary>
         internal static void Tick()
         {
-            string wanted = KexConfig.SecondSpeakerDevice.Value;
+            string wanted = Muted ? string.Empty : KexConfig.SecondSpeakerDevice.Value;
             if (wanted != _lastWanted)
             {
                 _lastWanted = wanted;

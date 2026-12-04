@@ -88,9 +88,14 @@ namespace CW.Kex.ServerCreator
             Plugin.Log.LogInfo("bots: " + _count + " x skill " + _difficulty + " via console");
         }
 
+        // Split screen sets a couple of these every frame: the lookups are kept.
+        private static readonly System.Collections.Generic.Dictionary<string, System.Reflection.PropertyInfo> Props =
+            new System.Collections.Generic.Dictionary<string, System.Reflection.PropertyInfo>();
+
         private static void Set(Type api, string name, object value)
         {
-            var prop = AccessTools.Property(api, name);
+            System.Reflection.PropertyInfo prop;
+            if (!Props.TryGetValue(name, out prop)) Props[name] = prop = AccessTools.Property(api, name);
             if (prop != null && prop.CanWrite)
             {
                 prop.SetValue(null, value, null);

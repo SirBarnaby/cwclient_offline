@@ -1,0 +1,399 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using CW.Kex.ServerCreator;
+using UnityEngine;
+
+namespace CW.Kex.Couch
+{
+    /// <summary>
+    /// Player one's side of split screen: starts a copy of the game for every other player, keeps
+    /// the copies in their parts of the screen, tells them which match to join, and closes them
+    /// again. Player one's own copy moves into its part of the screen too and, when other players
+    /// have keyboards and mice of their own, listens to player one's keyboard and mouse alone.
+    /// </summary>
+    internal static class Host
+    {
+        internal static bool Running { get; private set; }
+        internal static int Players { get; private set; }
+        /// <summary>Split screen is closing: the other copies have been told and are being waited for.</summary>
+        internal static bool Ending { get { return _endAt > 0f; } }
+
+        private static bool _stacked;
+        private static long _session;
+        private static readonly Process[] Copies = new Process[3];
+        private static readonly int[] Restarts = new int[3];
+        private static readonly IntPtr[] CopyWindows = new IntPtr[3];
+        private static readonly string[] Stage = new string[3];
+        private static readonly string[] Nick = new string[3];
+        private static IntPtr _window;
+        private static Win32.Rect _screen, _tile;
+        private static string _savedScreen = string.Empty;
+        private static int _wasW, _wasH;
+        private static bool _wasFull;
+        private static bool _placed, _top, _virtual;
+        private static float _resizeAt, _nextLook, _nextWrite, _endAt;
+        private static int _resizeAsks;
+        private static int _match, _port;
+        private static bool _hosting;
+        private static string _password = string.Empty;
+        private static CouchLink _link;
+        private static string _why = string.Empty;
+
+        /// <summary>How far player N's copy has got ("signing in", "in the menu", "in the match"...), for the Players page.</summary>
+        internal static string StageOf(int player)
+        {
+            if (player < 2 || player > 4) return string.Empty;
+            return Stage[player - 2] ?? string.Empty;
+        }
+
+        /// <summary>The name player N's copy plays under, once it is signed in.</summary>
+        internal static string NickOf(int player)
+        {
+            if (player < 2 || player > 4) return string.Empty;
+            return Nick[player - 2] ?? string.Empty;
+        }
+
+        // ------------------------------------------------------------------ start and end
+
+        /// <summary>Starts split screen with the players and controls on the Players page; null, or why it cannot.</summary>
+        internal static string Start()
+        {
+            if (Running) return null;
+            int players = Mathf.Clamp(KexConfig.CouchPlayers.Value, 1, 4);
+            if (players < 2) return Text.CouchNeedTwo;
+            for (int p = 2; p <= players; p++)
+                if (!CouchPlan.HasControls(p) && !SelfTest.SelfTest.CouchTest) return Text.CouchNoControls(p);
+            if (Main.IsGameLoaded) return Text.CouchNotInMatch;
+
+            _window = Win32.GameWindow();
+            if (_window == IntPtr.Zero) return Text.CouchNoWindow;
+            Players = players;
+            _stacked = KexConfig.CouchStacked.Value;
+            _screen = Win32.MonitorOf(_window);
+            _tile = Couch.Tile(players, _stacked, 1, _screen);
+            _session = DateTime.Now.Ticks;
+            _savedScreen = Couch.SavedScreen();
+            _wasW = Screen.width;
+            _wasH = Screen.height;
+            _wasFull = Screen.fullScreen;
+            // If the game is closed while split, the engine saves the split part's size: the next start puts this back.
+            KexConfig.CouchRestoreScreen.Value = _wasW + "," + _wasH + "," + (_wasFull ? 1 : 0);
+            _match = 0;
+            _port = 0;
+            _hosting = false;
+            _placed = false;
+            _resizeAsks = 0;
+            _endAt = 0f;
+            _top = false;
+            for (int i = 0; i < 3; i++) { Copies[i] = null; Restarts[i] = 0; CopyWindows[i] = IntPtr.Zero; Stage[i] = string.Empty; Nick[i] = string.Empty; }
+            Running = true;
+            CouchLink.Delete(CouchLink.HostFile);
+            for (int p = 2; p <= 4; p++) CouchLink.Delete(CouchLink.SeatFile(p));
+            Write();
+
+            Plugin.Log.LogInfo("split screen: " + players + " players, " + (players == 2 ? (_stacked ? "one above the other" : "side by side") : "in quarters")
+                               + " on the " + _screen.Width + "x" + _screen.Height + " screen; player one is " + CouchPlan.Describe(1));
+            for (int p = 2; p <= players; p++) Launch(p);
+
+            // Player one's own copy goes into its part of the screen.
+            Screen.SetResolution(_tile.Width, _tile.Height, false);
+            _resizeAt = Time.realtimeSinceStartup;
+            StartInput();
+            BotsLink.SetNow("CouchDevice", CouchPlan.BotsDevice(1));
+            return null;
+        }
+
+        private static void StartInput()
+        {
+            int pad = KexConfig.CouchPad[0].Value;
+            _virtual = CouchPlan.OthersOnKeyboards(Players);
+            if (_virtual)
+            {
+                // Several keyboards and mice: player one's copy listens to player one's alone.
+                CouchRaw.Start(true);
+                CouchRaw.SetMine(KexConfig.CouchKeyboard[0].Value, KexConfig.CouchMouse[0].Value, CouchPlan.OthersDevices(Players));
+                CouchRaw.CursorX = _tile.Width / 2;
+                CouchRaw.CursorY = _tile.Height / 2;
+                CouchRaw.Synthesize = true;
+                CouchMessages.Start(_window, true, false);
+                CouchInput.Begin(true, true, pad);
+            }
+            else if (pad >= 0)
+            {
+                // Player one on a gamepad, everyone else on gamepads: the PC's keyboard and mouse still work in player one's menus.
+                CouchMessages.Start(_window, false, false);
+                CouchInput.Begin(false, false, pad);
+            }
+        }
+
+        /// <summary>Ends split screen: the other copies are told to close, then player one's copy goes back to how it was.</summary>
+        internal static void End(string why)
+        {
+            if (!Running || Ending) return;
+            _why = why ?? string.Empty;
+            Plugin.Log.LogInfo("split screen: ending (" + _why + ")");
+            _endAt = Time.realtimeSinceStartup + 8f;
+            Write();
+        }
+
+        private static void Finish()
+        {
+            for (int i = 0; i < Copies.Length; i++)
+            {
+                Process c = Copies[i];
+                if (c == null) continue;
+                try
+                {
+                    if (!c.HasExited)
+                    {
+                        Plugin.Log.LogWarning("split screen: player " + (i + 2) + "'s copy did not close; it is ended");
+                        c.Kill();
+                    }
+                }
+                catch (Exception e) { Plugin.Log.LogWarning("split screen: closing player " + (i + 2) + "'s copy: " + e.Message); }
+                Copies[i] = null;
+            }
+            CouchInput.End();
+            CouchMessages.Stop();
+            CouchRaw.Stop();
+            BotsLink.SetNow("CouchDevice", -1);
+            Win32.UnclipCursor(IntPtr.Zero);
+            Couch.Unplace(_window);
+            Running = false;
+            _endAt = 0f;
+            Screen.SetResolution(_wasW, _wasH, _wasFull);
+            Couch.RestoreSavedScreen(_savedScreen);
+            KexConfig.CouchRestoreScreen.Value = string.Empty;
+            CouchLink.Delete(CouchLink.HostFile);
+            for (int p = 2; p <= 4; p++) CouchLink.Delete(CouchLink.SeatFile(p));
+            Plugin.Log.LogInfo("split screen: ended; back to " + _wasW + "x" + _wasH + (_wasFull ? " full screen" : " window"));
+        }
+
+        internal static void Quitting()
+        {
+            if (!Running) return;
+            // The other copies close when they see this, or when this copy is gone.
+            _endAt = Time.realtimeSinceStartup;
+            Write();
+            Couch.RestoreSavedScreen(_savedScreen);
+        }
+
+        // ------------------------------------------------------------------ the other copies
+
+        private static void Launch(int player)
+        {
+            int i = player - 2;
+            try
+            {
+                Win32.Rect r = Couch.Tile(Players, _stacked, player, _screen);
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                var args = new List<string>();
+                foreach (string a in Environment.GetCommandLineArgs())
+                {
+                    string l = a.ToLowerInvariant();
+                    if (l == "-force-d3d11" || l == "-force-d3d9" || l == "-force-opengl" || l == "-kexmute" || l == "-kexhidden") args.Add(a);
+                }
+                args.Add("-popupwindow");
+                args.Add("-screen-width");
+                args.Add(r.Width.ToString());
+                args.Add("-screen-height");
+                args.Add(r.Height.ToString());
+                args.Add("-kexseat=" + player);
+                args.Add("-kexcouch=" + Process.GetCurrentProcess().Id);
+                if (SelfTest.SelfTest.CouchTest) args.Add("-kexseattest");
+                var psi = new ProcessStartInfo(exe, string.Join(" ", args.ToArray()))
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Directory.GetCurrentDirectory(),
+                };
+                // The game asks Windows for admin rights; a copy started from here runs with this copy's rights instead.
+                psi.EnvironmentVariables["__COMPAT_LAYER"] = "RunAsInvoker";
+                Copies[i] = Process.Start(psi);
+                Stage[i] = "starting";
+                Plugin.Log.LogInfo("split screen: started player " + player + "'s copy (" + CouchPlan.Describe(player) + ") at " + r.Left + "," + r.Top + " " + r.Width + "x" + r.Height
+                                   + (Copies[i] != null ? ", process " + Copies[i].Id : string.Empty));
+            }
+            catch (Exception e)
+            {
+                Stage[i] = "failed";
+                Plugin.Log.LogError("split screen: player " + player + "'s copy could not be started: " + e.Message);
+            }
+        }
+
+        private static void Watch()
+        {
+            for (int p = 2; p <= Players; p++)
+            {
+                int i = p - 2;
+                CouchLink seat = CouchLink.Read(CouchLink.SeatFile(p));
+                if (seat != null && seat.Long("session", 0) == _session)
+                {
+                    CopyWindows[i] = new IntPtr(seat.Int("window", 0));
+                    Stage[i] = seat["stage"];
+                    Nick[i] = seat["nick"];
+                }
+                Process c = Copies[i];
+                bool gone;
+                try { gone = c == null || c.HasExited; }
+                catch (Exception) { gone = true; }
+                if (!gone || Ending) continue;
+                // The copy closed: the engine saved its small window as the screen mode, put back.
+                Couch.RestoreSavedScreen(_savedScreen);
+                CopyWindows[i] = IntPtr.Zero;
+                if (c != null) Plugin.Log.LogWarning("split screen: player " + p + "'s copy closed by itself");
+                if (Restarts[i] < 2)
+                {
+                    Restarts[i]++;
+                    Launch(p);
+                }
+                else
+                {
+                    Copies[i] = null;
+                    Stage[i] = "failed";
+                }
+            }
+        }
+
+        private static bool AllClosed()
+        {
+            foreach (Process c in Copies)
+            {
+                try { if (c != null && !c.HasExited) return false; }
+                catch (Exception) { /* gone */ }
+            }
+            return true;
+        }
+
+        // ------------------------------------------------------------------ every frame
+
+        internal static void Tick()
+        {
+            if (!Running) return;
+            float now = Time.realtimeSinceStartup;
+            bool inFront = InFront();
+            CouchInput.Tick(inFront, _window);
+            BotsLink.SetNow("CouchLocked", CouchInput.CursorLocked);
+
+            if (Ending)
+            {
+                if (AllClosed() || now >= _endAt) Finish();
+                return;
+            }
+
+            Hosting();
+            if (now >= _nextWrite) Write();
+            if (now < _nextLook) return;
+            _nextLook = now + 0.25f;
+
+            if (_window == IntPtr.Zero || !Win32.IsWindow(_window)) _window = Win32.GameWindow();
+            PlaceSelf(now);
+            KeepOnTop(inFront);
+            if (!_virtual && inFront && !CouchInput.CursorLocked && !Screen.lockCursor) KeepCursorHome();
+            if (Time.frameCount % 4 == 0) Watch();
+        }
+
+        private static bool InFront()
+        {
+            IntPtr f = Win32.GetForegroundWindow();
+            if (f == IntPtr.Zero) return false;
+            if (f == _window) return true;
+            for (int i = 0; i < CopyWindows.Length; i++)
+                if (CopyWindows[i] != IntPtr.Zero && f == CopyWindows[i]) return true;
+            return false;
+        }
+
+        private static void PlaceSelf(float now)
+        {
+            if (Screen.fullScreen || Screen.width != _tile.Width || Screen.height != _tile.Height)
+            {
+                // The engine changes size on its own time; ask again if it has not.
+                if (now - _resizeAt > 2f && _resizeAsks < 4)
+                {
+                    _resizeAsks++;
+                    _resizeAt = now;
+                    Screen.SetResolution(_tile.Width, _tile.Height, false);
+                }
+                return;
+            }
+            if (Couch.Place(_window, _tile, IntPtr.Zero, false) && !_placed)
+                Plugin.Log.LogInfo("split screen: player one's part is " + _tile.Left + "," + _tile.Top + " " + _tile.Width + "x" + _tile.Height);
+            _placed = true;
+        }
+
+        /// <summary>
+        /// While a copy of the game is in front, all of them are kept over the taskbar like a full
+        /// screen game; when the player goes to another program they step back.
+        /// </summary>
+        private static void KeepOnTop(bool inFront)
+        {
+            if (inFront == _top) return;
+            _top = inFront;
+            IntPtr where = inFront ? Win32.HwndTopMost : Win32.HwndNoTopMost;
+            const uint flags = Win32.SwpNoMove | Win32.SwpNoSize | Win32.SwpNoActivate;
+            Win32.SetWindowPos(_window, where, 0, 0, 0, 0, flags);
+            for (int i = 0; i < CopyWindows.Length; i++)
+                if (CopyWindows[i] != IntPtr.Zero) Win32.SetWindowPos(CopyWindows[i], where, 0, 0, 0, 0, flags);
+        }
+
+        /// <summary>Player one's cursor stays in player one's part of the screen (the other parts are other players' games).</summary>
+        private static void KeepCursorHome()
+        {
+            Win32.Rect r;
+            if (_window == IntPtr.Zero || !Win32.GetWindowRect(_window, out r)) return;
+            Win32.ClipCursor(ref r);
+        }
+
+        /// <summary>Notes when player one hosts a match, so the other copies join it.</summary>
+        private static void Hosting()
+        {
+            bool hosting;
+            int port = 0;
+            try
+            {
+                hosting = Network.isServer && Peer.ServerGame != null;
+                if (hosting) port = Network.player.port;
+            }
+            catch (Exception) { hosting = false; }
+            if (hosting == _hosting && port == _port) return;
+            if (hosting && !_hosting)
+            {
+                _match++;
+                _password = eNetwork.password ?? string.Empty;
+                Plugin.Log.LogInfo("split screen: hosting match " + _match + " on port " + port + "; the other players join it");
+            }
+            _hosting = hosting;
+            _port = hosting ? port : 0;
+            Write();
+        }
+
+        private static void Write()
+        {
+            _nextWrite = Time.realtimeSinceStartup + 1f;
+            var link = _link ?? (_link = new CouchLink());
+            link.Set("session", _session);
+            link.Set("hostpid", Process.GetCurrentProcess().Id);
+            link.Set("hostwindow", _window.ToInt32());
+            link.Set("players", Players);
+            link.Set("stacked", _stacked ? 1 : 0);
+            link.Set("screen.left", _screen.Left);
+            link.Set("screen.top", _screen.Top);
+            link.Set("screen.right", _screen.Right);
+            link.Set("screen.bottom", _screen.Bottom);
+            link.Set("match", _hosting ? _match : 0);
+            link.Set("port", _port);
+            link["password"] = _password;
+            link.Set("quit", Ending ? 1 : 0);
+            link.Set("mousescale", CouchInput.MouseScale);
+            link.Set("time", DateTime.Now.Ticks);
+            for (int p = 2; p <= 4; p++)
+            {
+                link["keyboard" + p] = KexConfig.CouchKeyboard[p - 1].Value;
+                link["mouse" + p] = KexConfig.CouchMouse[p - 1].Value;
+                link.Set("pad" + p, KexConfig.CouchPad[p - 1].Value);
+            }
+            link.Write(CouchLink.HostFile);
+        }
+    }
+}

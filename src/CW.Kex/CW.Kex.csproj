@@ -17,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/FrameClip.cs" Link="Shared/FrameClip.cs" />
+    <Compile Include="../CW.Bots/Core/RawKeyMap.cs" Link="Shared/RawKeyMap.cs" />
   </ItemGroup>
 </Project>

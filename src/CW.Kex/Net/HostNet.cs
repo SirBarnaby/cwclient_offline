@@ -45,8 +45,14 @@ namespace CW.Kex.Net
 
         private static void Apply()
         {
+            if (Couch.Couch.IsSeat)
+            {
+                SeatApply();
+                return;
+            }
             BaseServerGame game = Main.IsGameLoaded && Peer.IsHost ? Peer.ServerGame : null;
-            bool on = KexConfig.SmoothHosting.Value && game != null && Network.connections.Length == 0;
+            // Split-screen players' copies connect from this PC: they are as local as the host's own player.
+            bool on = KexConfig.SmoothHosting.Value && game != null && !OutsidePlayers();
             if (!on)
             {
                 if (_applied) Restore(game);
@@ -59,12 +65,47 @@ namespace CW.Kex.Net
             int local = LocalId();
             foreach (ServerNetPlayer p in game.serverNetPlayers)
             {
-                if (p == null || p.myView == null || p.networkPlayer == null || !p.networkPlayer.IsVirtual) continue;
+                if (p == null || p.myView == null || p.networkPlayer == null) continue;
+                if (!p.networkPlayer.IsVirtual)
+                {
+                    // A split-screen player's own copy of the match, as often as the host's own player gets theirs.
+                    p.myView.sendRate = rate;
+                    continue;
+                }
                 int id = p.ID;
                 p.myView.sendRate = id == local ? rate : BotRate;
             }
             if (!_applied) Plugin.Log.LogInfo("smooth hosting: own view " + rate + " updates a second, hit rewind " + CVars.p_interpolateTime.ToString("0.000") + " s, bots " + BotRate + " a second");
             _applied = true;
+        }
+
+        /// <summary>Someone plays from another PC: the match is sent as the game always sends it.</summary>
+        private static bool OutsidePlayers()
+        {
+            foreach (NetworkPlayer c in Network.connections)
+                if (c.ipAddress != "127.0.0.1" && c.ipAddress != "::1") return true;
+            return false;
+        }
+
+        /// <summary>
+        /// A split-screen player's copy in player one's match: player one's copy sends it the match as
+        /// often as its own view, so the other players are drawn as little behind as there.
+        /// </summary>
+        private static void SeatApply()
+        {
+            bool on = KexConfig.SmoothHosting.Value && Main.IsGameLoaded && Peer.ClientGame != null && !Peer.IsHost;
+            if (on)
+            {
+                int rate = Mathf.Clamp(KexConfig.HostUpdateRate.Value, StockRate, CVars.g_tickrate);
+                CVars.p_interpolateTime = Mathf.Min(StockRewind, 2f / rate);
+                if (!_applied) Plugin.Log.LogInfo("smooth hosting: in player one's match, others drawn " + CVars.p_interpolateTime.ToString("0.000") + " s back");
+                _applied = true;
+            }
+            else if (_applied)
+            {
+                _applied = false;
+                CVars.p_interpolateTime = StockRewind;
+            }
         }
 
         private static void Restore(BaseServerGame game)

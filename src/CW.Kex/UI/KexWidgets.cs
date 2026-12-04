@@ -91,7 +91,7 @@ namespace CW.Kex.UI
             else gui.EndGroup();
             gui.EndGroup();
 
-            if (open && Input.GetMouseButtonDown(0) && !gui.inRect(listRect, gui.upper, gui.cursorPosition)
+            if (open && Couch.CouchInput.GetMouseButtonDown(0) && !gui.inRect(listRect, gui.upper, gui.cursorPosition)
                 && !gui.inRect(new Rect(pos.x, pos.y, button.width, button.height), gui.upper, gui.cursorPosition))
                 open = false;
         }

@@ -405,5 +405,67 @@ namespace CW.Kex
             return T("Each player picks their loadout on their own tab of the main menu, and what they play with under PLAYER CONTROLS. Gamepads connected: " + count + ".",
                      "Каждый игрок выбирает снаряжение на своей вкладке главного меню, а устройство - в разделе УПРАВЛЕНИЕ ИГРОКОВ. Подключено геймпадов: " + count + ".");
         }
+
+        // ---------------------------------------------------------------- split screen (1.11)
+
+        internal static string[] CouchCounts => Ru
+            ? new[] { "Только я", "Двое", "Трое", "Четверо" }
+            : new[] { "Just me", "Two", "Three", "Four" };
+        internal static string CouchPlaysWith => T("Plays with", "Играет на");
+        internal static string CouchChange => T("CHANGE", "ВЫБРАТЬ");
+        internal static string CouchDone => T("DONE", "ГОТОВО");
+        internal static string CouchStart => T("START SPLIT SCREEN", "РАЗДЕЛИТЬ ЭКРАН");
+        internal static string CouchEnd => T("END SPLIT SCREEN", "ЗАКОНЧИТЬ");
+        internal static string CouchMenuButton => T("SPLIT SCREEN", "РАЗДЕЛЁННЫЙ ЭКРАН");
+        internal static string CouchJoinButton => T("JOIN PLAYER 1", "К ИГРОКУ 1");
+        internal static string CouchKeyboard => T("Keyboard", "Клавиатура");
+        internal static string CouchMouse => T("Mouse", "Мышь");
+        internal static string CouchGamepad(int n) { return T("Gamepad " + n, "Геймпад " + n); }
+        internal static string CouchPcKeys => T("This PC's keyboard and mouse", "Клавиатура и мышь этого ПК");
+        internal static string CouchPcRest => T("The keyboards and mice no one else has", "Клавиатуры и мыши, не занятые другими");
+        internal static string CouchNothing => T("Nothing yet: press CHANGE", "Пока ничего: нажмите ВЫБРАТЬ");
+        internal static string CouchListen(int player)
+        {
+            return T("Player " + player + ": press a key on your keyboard and click your mouse, or press A on your gamepad.",
+                     "Игрок " + player + ": нажмите клавишу на своей клавиатуре и щёлкните своей мышью, или нажмите A на своём геймпаде.");
+        }
+        internal static string CouchNeedTwo => T("Choose two or more players first.", "Сначала выберите двух игроков или больше.");
+        internal static string CouchNoControls(int player)
+        {
+            return T("Player " + player + " has nothing to play with yet: choose them and press CHANGE.",
+                     "Игроку " + player + " пока не на чем играть: выберите его и нажмите ВЫБРАТЬ.");
+        }
+        internal static string CouchNotInMatch => T("Split screen starts from the main menu. Leave the match first.", "Разделённый экран включается из главного меню. Сначала выйдите из матча.");
+        internal static string CouchNoWindow => T("The game's window was not found.", "Окно игры не найдено.");
+        internal static string CouchPadsNeedBots => T("Gamepads need the CW.Bots plugin; keyboards and mice work without it.", "Для геймпадов нужен плагин CW.Bots; клавиатуры и мыши работают без него.");
+
+        /// <summary>How far another player's copy of the game has got, from the word it reports.</summary>
+        internal static string CouchStage(string stage)
+        {
+            switch (stage)
+            {
+                case "starting": return T("starting the game", "запуск игры");
+                case "signing": return T("signing in", "вход");
+                case "menu": return T("in the main menu", "в главном меню");
+                case "joining": return T("joining player one", "подключается к игроку 1");
+                case "match": return T("in the match", "в матче");
+                case "failed": return T("did not start", "не запустилась");
+                default: return string.Empty;
+            }
+        }
+
+        internal static string CouchNow(string stage, string nick)
+        {
+            string where = CouchStage(stage);
+            if (where.Length == 0) return string.Empty;
+            return T("Now: ", "Сейчас: ") + where + (string.IsNullOrEmpty(nick) ? string.Empty : " (" + nick + ")");
+        }
+
+        internal static string CouchHelp => T(
+            "Every other player gets a copy of the game of their own in their part of the screen, signed in as their own player: their own view, HUD, menus, keys and mouse speed. Host a match with CREATE GAME and they join it by themselves.",
+            "Каждый другой игрок получает свою копию игры в своей части экрана под своим профилем: свой вид, HUD, меню, клавиши и чувствительность мыши. Создайте матч кнопкой СОЗДАТЬ ИГРУ, и они подключатся сами.");
+        internal static string CouchRunningHelp => T(
+            "Split screen is on. Each player's keys and mouse speed are on the game's CONTROLS tab in their own copy. END SPLIT SCREEN closes the other copies.",
+            "Разделённый экран включён. Клавиши и чувствительность мыши каждого игрока - на вкладке УПРАВЛЕНИЕ в его копии игры. ЗАКОНЧИТЬ закрывает остальные копии.");
     }
 }
