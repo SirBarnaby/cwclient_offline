@@ -13,7 +13,7 @@ namespace CW.Kex.Couch
         private static readonly float[] Frames = new float[Size];
         private static int _count, _next;
         private static float _last = -1f, _nextLog, _windowStart;
-        private static int _miceAtLog;
+        private static int _miceAtLog, _logged;
 
         /// <summary>Average frames a second over the frames kept (up to the last 512).</summary>
         internal static float Fps { get; private set; }
@@ -45,6 +45,12 @@ namespace CW.Kex.Couch
             {
                 Frames[_next] = now - _last;
                 if (now - _last > 0.1f) Hitches++;
+                if (now - _last > 0.3f && _logged < 12)
+                {
+                    _logged++;
+                    Plugin.Log.LogInfo("split screen: " + (Couch.IsSeat ? "player " + Couch.Seat : "player one") + " had a frame of " + ((now - _last) * 1000f).ToString("F0")
+                                       + " ms (frame " + Time.frameCount + ", " + System.GC.CollectionCount(0) + " heap collections so far)");
+                }
                 _next = (_next + 1) % Size;
                 if (_count < Size) _count++;
             }

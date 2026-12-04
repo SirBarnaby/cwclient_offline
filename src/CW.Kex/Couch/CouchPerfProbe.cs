@@ -39,10 +39,64 @@ namespace CW.Kex.Couch
                 case "reset":
                     break;
                 default:
-                    return;
+                    if (!Special(command)) return;
+                    break;
             }
-            State = (EffectsOff.Count > 0 ? EffectsOff.Count + " effects off" : "effects on") + ", " + (CamerasOff.Count > 0 ? CamerasOff.Count + " cameras off" : "cameras on");
+            State = (_special.Length > 0 ? _special + ", " : string.Empty) + (EffectsOff.Count > 0 ? EffectsOff.Count + " effects off" : "effects on") + ", " + (CamerasOff.Count > 0 ? CamerasOff.Count + " cameras off" : "cameras on");
             CouchPace.Reset();
+        }
+
+        private static readonly List<Behaviour> OneOff = new List<Behaviour>();
+        private static int _lights = -1;
+        private static float _shadows = -1f;
+        private static string _special = string.Empty;
+
+        /// <summary>"fx:Name=0|1" one kind of picture effect; "lights=N|-1" pixel lights; "shadows=0|1"; "cap=N" frame cap (-1 none).</summary>
+        private static bool Special(string command)
+        {
+            int eq = command.IndexOf('=');
+            if (eq < 0) return false;
+            string key = command.Substring(0, eq), value = command.Substring(eq + 1);
+            int n;
+            if (key.StartsWith("fx:"))
+            {
+                string type = key.Substring(3);
+                if (value == "0")
+                {
+                    foreach (Camera c in Camera.allCameras)
+                        foreach (MonoBehaviour m in c.GetComponents<MonoBehaviour>())
+                            if (m != null && m.enabled && m.GetType().Name == type) { m.enabled = false; OneOff.Add(m); }
+                    _special = type + " off (" + OneOff.Count + ")";
+                }
+                else
+                {
+                    foreach (Behaviour b in OneOff) if (b != null) b.enabled = true;
+                    OneOff.Clear();
+                    _special = string.Empty;
+                }
+                return true;
+            }
+            if (key == "lights" && int.TryParse(value, out n))
+            {
+                if (_lights < 0) _lights = QualitySettings.pixelLightCount;
+                QualitySettings.pixelLightCount = n < 0 ? _lights : n;
+                _special = "pixel lights " + QualitySettings.pixelLightCount;
+                return true;
+            }
+            if (key == "shadows")
+            {
+                if (_shadows < 0f) _shadows = QualitySettings.shadowDistance;
+                QualitySettings.shadowDistance = value == "0" ? 0f : _shadows;
+                _special = "shadow distance " + QualitySettings.shadowDistance;
+                return true;
+            }
+            if (key == "cap" && int.TryParse(value, out n))
+            {
+                Application.targetFrameRate = n;
+                _special = n > 0 ? "capped at " + n : string.Empty;
+                return true;
+            }
+            return false;
         }
 
         private static bool HasImageStep(MonoBehaviour m)

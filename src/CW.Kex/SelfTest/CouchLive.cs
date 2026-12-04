@@ -404,6 +404,10 @@ namespace CW.Kex.SelfTest
             }
         }
 
+        private static string HostPart(string both) { int bar = both.IndexOf('|'); return bar < 0 ? both : both.Substring(0, bar); }
+
+        private static string SeatPart(string both) { int bar = both.IndexOf('|'); return bar < 0 ? both : both.Substring(bar + 1); }
+
         private static int SeatInt(int p, string key)
         {
             CouchLink s = Seat(p);
@@ -426,12 +430,22 @@ namespace CW.Kex.SelfTest
         /// <summary>Where a split-screen frame's time goes: the same match measured with parts of the drawing switched off.</summary>
         private static IEnumerator LivePerf()
         {
+            // Every copy changes the same way at once, so each line says what that part costs the whole split screen.
             string[][] steps =
             {
-                new[] { "all copies: picture effects off", "effects=0", "effects=0" },
-                new[] { "effects back on, only player one draws", "effects=1", "effects=1\ncameras=0" },
-                new[] { "only the other players draw", "cameras=0", "cameras=1" },
-                new[] { "back as it was", "cameras=1", "reset" },
+                new[] { "all copies: picture effects off", "effects=0" },
+                new[] { "effects on, SunShafts off", "effects=1\nfx:SunShafts=0" },
+                new[] { "BloomAndLensFlares off", "fx:SunShafts=1\nfx:BloomAndLensFlares=0" },
+                new[] { "AntialiasingAsPostEffect off", "fx:BloomAndLensFlares=1\nfx:AntialiasingAsPostEffect=0" },
+                new[] { "ColorCorrectionCurves off", "fx:AntialiasingAsPostEffect=1\nfx:ColorCorrectionCurves=0" },
+                new[] { "SunOnGlass off", "fx:ColorCorrectionCurves=1\nfx:SunOnGlass=0" },
+                new[] { "2 pixel lights", "fx:SunOnGlass=1\nlights=2" },
+                new[] { "no shadows", "lights=-1\nshadows=0" },
+                new[] { "back as it was", "shadows=1" },
+                new[] { "capped at 60 a second", "cap=60" },
+                new[] { "only player one draws", "cap=-1|cap=-1\ncameras=0" },
+                new[] { "only the other players draw", "cameras=0|cameras=1" },
+                new[] { "back as it was", "cameras=1|reset" },
             };
             foreach (string[] step in steps)
             {
@@ -439,13 +453,13 @@ namespace CW.Kex.SelfTest
                 for (int p = 2; p <= LivePlayers; p++)
                 {
                     done[p] = SeatInt(p, "perfdone");
-                    File.WriteAllText(Path.Combine(_dir, "seat" + p + "-perf.txt"), step[2]);
+                    File.WriteAllText(Path.Combine(_dir, "seat" + p + "-perf.txt"), SeatPart(step[1]));
                 }
-                CouchPerfProbe.Apply(step[1]);
+                foreach (string command in HostPart(step[1]).Split('\n')) CouchPerfProbe.Apply(command);
                 float until = Time.realtimeSinceStartup + 3f;
                 for (int p = 2; p <= LivePlayers; p++)
                     while (SeatInt(p, "perfdone") <= done[p] && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
-                yield return PlayFor(8f);
+                yield return PlayFor(6f);
                 string line = "frame rate, " + step[0] + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0")
                               + " ms, " + CouchPace.Hitches + " frames over 100 ms, " + CouchPace.Collections + " heap collections)";
                 for (int p = 2; p <= LivePlayers; p++)
