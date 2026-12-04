@@ -1498,7 +1498,8 @@ namespace CW.Kex.SelfTest
         }
 
         /// <summary>Does what a click on the loading card's READY does (LoadingGUI.GameGUI).</summary>
-        private static void ContinueFromLoading()
+        /// <summary>What READY on the loading card does.</summary>
+        internal static void ContinueFromLoading()
         {
             var loading = Forms.Get(typeof(LoadingGUI)) as LoadingGUI;
             if (loading != null)

@@ -129,6 +129,8 @@ namespace CW.Kex.Couch
                 ClientNetPlayer me = Me;
                 if (me == null || me.playerInfo == null || (!me.playerInfo.dead && !me.IsSpectactor)) return;
                 if (me.loadingState != LoadingState.clientFinishedLoading) return;
+                // The player presses READY on the loading card first, as a person would.
+                if (!SingletoneForm<Loader>.Instance.IsGameLoadedAndClicked) SelfTest.SelfTest.ContinueFromLoading();
                 if (!me.IsTeamChoosed) me.ChooseTeam(PlayerType.bear);
                 me.Spawn();
             }
