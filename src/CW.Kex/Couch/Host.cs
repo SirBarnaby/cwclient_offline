@@ -380,7 +380,7 @@ namespace CW.Kex.Couch
             }
             // The frame comes off first: a framed window as tall as the screen does not fit, and the
             // engine then makes it smaller than asked.
-            if (Couch.Place(_window, _tile, IntPtr.Zero, false) && !_placed)
+            if (Couch.Place(_window, _tile, false) && !_placed)
                 Plugin.Log.LogInfo("split screen: player one's part is " + _tile.Left + "," + _tile.Top + " " + _tile.Width + "x" + _tile.Height);
             _placed = true;
             if (Screen.width != _tile.Width || Screen.height != _tile.Height) AskSize(now);
@@ -406,8 +406,9 @@ namespace CW.Kex.Couch
             IntPtr where = inFront ? Win32.HwndTopMost : Win32.HwndNoTopMost;
             const uint flags = Win32.SwpNoMove | Win32.SwpNoSize | Win32.SwpNoActivate;
             Win32.SetWindowPos(_window, where, 0, 0, 0, 0, flags);
+            // Another program's window is only asked (a busy copy must never hold this one up).
             for (int i = 0; i < CopyWindows.Length; i++)
-                if (CopyWindows[i] != IntPtr.Zero) Win32.SetWindowPos(CopyWindows[i], where, 0, 0, 0, 0, flags);
+                if (CopyWindows[i] != IntPtr.Zero) Win32.SetWindowPos(CopyWindows[i], where, 0, 0, 0, 0, flags | Win32.SwpAsyncWindowPos);
         }
 
         /// <summary>Player one's cursor stays in player one's part of the screen (the other parts are other players' games).</summary>

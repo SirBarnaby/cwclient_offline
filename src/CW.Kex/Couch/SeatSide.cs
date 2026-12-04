@@ -167,7 +167,7 @@ namespace CW.Kex.Couch
         {
             if (_window == IntPtr.Zero) return;
             Win32.Rect tile = Couch.Tile(Players, _stacked, Couch.Seat, _screen);
-            if (Couch.Place(_window, tile, _hostWindow, true))
+            if (Couch.Place(_window, tile, true))
                 Plugin.Log.LogInfo("split screen: player " + Couch.Seat + "'s part is " + tile.Left + "," + tile.Top + " " + tile.Width + "x" + tile.Height);
             if (Screen.width != tile.Width || Screen.height != tile.Height)
             {

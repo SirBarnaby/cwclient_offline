@@ -11,7 +11,7 @@ namespace CW.Kex.Couch
         internal const uint WsPopup = 0x80000000, WsVisible = 0x10000000, WsClipSiblings = 0x04000000, WsClipChildren = 0x02000000;
         internal const uint WsCaption = 0x00C00000, WsThickFrame = 0x00040000, WsSysMenu = 0x00080000, WsMinimizeBox = 0x00020000, WsMaximizeBox = 0x00010000;
         internal const uint WsExNoActivate = 0x08000000, WsExAppWindow = 0x00040000, WsExToolWindow = 0x00000080;
-        internal const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoZOrder = 0x4, SwpNoActivate = 0x10, SwpFrameChanged = 0x20, SwpShowWindow = 0x40, SwpNoOwnerZOrder = 0x200;
+        internal const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoZOrder = 0x4, SwpNoActivate = 0x10, SwpFrameChanged = 0x20, SwpShowWindow = 0x40, SwpNoOwnerZOrder = 0x200, SwpAsyncWindowPos = 0x4000;
         internal static readonly IntPtr HwndTopMost = new IntPtr(-1), HwndNoTopMost = new IntPtr(-2), HwndTop = IntPtr.Zero;
         internal const int SwHide = 0, SwShowNoActivate = 4;
 

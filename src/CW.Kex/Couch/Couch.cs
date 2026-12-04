@@ -122,20 +122,25 @@ namespace CW.Kex.Couch
         private static uint _savedStyle, _savedExStyle;
         private static bool _styleSaved;
 
-        /// <summary>Makes the game's window a borderless part of the screen (and, for the other players' copies, one that never takes the keyboard).</summary>
-        internal static bool Place(IntPtr window, Win32.Rect r, IntPtr owner, bool noActivate)
+        /// <summary>
+        /// Makes the game's window a borderless part of the screen. Another player's copy also never
+        /// takes the keyboard and stays out of the taskbar. No copy's window is tied to another's
+        /// (an owned window): Windows then joins the two programs' input, and one copy busy or
+        /// stuck (loading, closing) held up the others, player one's quit included.
+        /// </summary>
+        internal static bool Place(IntPtr window, Win32.Rect r, bool otherPlayer)
         {
             if (window == IntPtr.Zero) return false;
             uint style = Win32.GetWindowLong(window, Win32.GwlStyle), ex = Win32.GetWindowLong(window, Win32.GwlExStyle);
             if (!_styleSaved) { _savedStyle = style; _savedExStyle = ex; _styleSaved = true; }
             uint wantStyle = (style & ~(Win32.WsCaption | Win32.WsThickFrame | Win32.WsSysMenu | Win32.WsMinimizeBox | Win32.WsMaximizeBox)) | Win32.WsPopup;
-            uint wantEx = noActivate ? (ex | Win32.WsExNoActivate) & ~Win32.WsExAppWindow : ex;
+            uint wantEx = otherPlayer ? (ex | Win32.WsExNoActivate | Win32.WsExToolWindow) & ~Win32.WsExAppWindow : ex;
             bool changed = false;
             if (style != wantStyle) { Win32.SetWindowLong(window, Win32.GwlStyle, wantStyle); changed = true; }
             if (ex != wantEx) { Win32.SetWindowLong(window, Win32.GwlExStyle, wantEx); changed = true; }
-            if (owner != IntPtr.Zero && Win32.GetWindowLongPtr(window, Win32.GwlHwndParent) != owner)
+            if (Win32.GetWindowLongPtr(window, Win32.GwlHwndParent) != IntPtr.Zero)
             {
-                Win32.SetWindowLongPtr(window, Win32.GwlHwndParent, owner);
+                Win32.SetWindowLongPtr(window, Win32.GwlHwndParent, IntPtr.Zero);
                 changed = true;
             }
             Win32.Rect now;
