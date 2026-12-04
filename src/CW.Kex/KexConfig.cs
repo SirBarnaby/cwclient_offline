@@ -85,6 +85,7 @@ namespace CW.Kex
         internal static ConfigEntry<int> RainQuality;
         internal static ConfigEntry<bool> ScreenDrops;
         internal static ConfigEntry<bool> WetSurfaces;
+        internal static ConfigEntry<bool> PuddleReflections;
         internal static ConfigEntry<float> WeatherVolume;
         internal static ConfigEntry<bool> Hdr;
         internal static ConfigEntry<float> HdrSun;
@@ -208,6 +209,7 @@ namespace CW.Kex
             RainQuality = cfg.Bind(gr, "RainQuality", 2, "0 low, 1 medium, 2 high: how many drops and splashes rain draws.");
             ScreenDrops = cfg.Bind(gr, "RainOnLens", true, "Raindrops land on the screen, run and bend the picture behind them.");
             WetSurfaces = cfg.Bind(gr, "WetSurfaces", true, "Rain darkens the map and makes it shine.");
+            PuddleReflections = cfg.Bind(gr, "PuddleReflections", true, "Puddles mirror the sky, walls, trees and players (draws the world a second time, small).");
             WeatherVolume = cfg.Bind(gr, "WeatherVolume", 0.7f, "Rain and thunder volume (0-1).");
             Hdr = cfg.Bind(gr, "Hdr", false, "HDR rendering: brighter-than-white light, a filmic tone curve and bloom.");
             HdrSun = cfg.Bind(gr, "HdrSun", 1.6f, "Sun brightness with HDR on (1-2.5).");

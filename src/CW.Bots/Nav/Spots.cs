@@ -40,7 +40,7 @@ namespace CW.Bots.Nav
     /// </summary>
     internal sealed class SpotMap
     {
-        private const int Version = 4;
+        private const int Version = 5;
         private const int RouteSamples = 220;
         private const int MaxLanes = 90;
         private const int MaxSpots = 64;

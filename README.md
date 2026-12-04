@@ -55,14 +55,19 @@ CW.Server backend. Everything is drawn with the game's own widgets and art and h
   world (wind, rain, footsteps, reloads, far voices) is gone and fades back in over about 2.5 s,
   longer after a louder bang; many guns at once add up, so a heavy firefight is a choir of guns until
   it stops. Strength (up to 200%), how many decibels are heard at once (a narrower window drops more)
-  and recovery time (up to 10 s) under Sound > GUNFIRE. Works through each sound's volume, so it
+  and recovery time (up to 10 s) under Sound > GUNFIRE. It only lowers each sound's volume: the
+  quiet world gets quieter but never muddier (the muffled sound is the grenade's alone), and it
   does not depend on Unity running filters on the game's sounds. The game's grenade muffle can no
   longer stick: a muffle left on from an earlier match or past its time is opened (and logged).
-- **Weather.** Clear, rain or storm, picked in the create game window. Streaks that stop at roofs,
-  splashes where they land, drops that run down the lens and bend the picture, beads of water on the
-  gun in your hands that catch the sky and run off its slopes, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
-  The world reacts: water pours off roof edges and ledges and drips, puddles form on flat
-  ground and ripple, and footsteps splash, more so in a puddle.
+- **Weather.** Clear, rain or storm, picked in the create game window. A heavy downpour in the
+  manner of Driveclub: dense streaks that blur close to the eye and stop at roofs, splash crowns
+  where they land, spray that greys out the distance, drops that run down the lens and bend the
+  picture, wet and misty maps, rain that sounds duller indoors, and in a storm wind, lightning and thunder.
+  The world reacts: puddles stand on flat and bumpy open ground and mirror the sky, walls, trees and
+  players, rippling in the rain (Settings > Weather > Reflections in puddles); water runs down walls
+  that face the sky, pours off roof edges and ledges and drips; footsteps splash, more so in a puddle.
+  The gun in your hands gets a wet film and gathers beads of every size that catch the sky; water
+  comes down its sides in runs that leave wet lines, and a drop gathers under the muzzle, hangs and falls.
 - **HDR.** Brighter-than-white light with a filmic tone curve, bloom and eye adaptation; gunfire and
   explosions light the walls around them; the sun glows and hides behind buildings. This is rendering
   inside the game: the game's Direct3D 9 cannot send an HDR10 signal to the monitor.
@@ -124,6 +129,8 @@ A separate plugin that replaces the stock bots with players who feel like a real
   slips out of the map starts again on real spawn ground, and one that spawns in a room the walk map
   has no way out of (lighthouse's bear base) steps outside while nobody is looking. Stretches of the
   walk map the bake linked one way only (on lighthouse, evac and interchange) get their way back on load.
+  Places under water (the bottom of a lake or river, deeper than wading) are left off the walk map,
+  so bots go round the water instead of walking along its bed.
 - **Camping spots.** Each map gets its own corners, windows, ledges and long sightlines, found once
   and remembered. Campers, snipers and lurkers pick the ones that suit them; pushers stay on the move.
 - **Plays the mode.** Deathmatch roams and hunts sounds; Team Elimination trades and holds; Target

@@ -10,11 +10,32 @@ namespace CW.Kex.Fx
     /// </summary>
     internal static class FxMaterials
     {
-        private const string Head = " Properties { _MainTex (\"\", 2D) = \"white\" {} _Color (\"\", Color) = (1,1,1,1) } SubShader { ";
+        private const string Head = " Properties { _MainTex (\"\", 2D) = \"white\" {} _Mask (\"\", 2D) = \"white\" {} _Color (\"\", Color) = (1,1,1,1) } SubShader { ";
         private const string Channels = " BindChannels { Bind \"vertex\", vertex Bind \"color\", color Bind \"texcoord\", texcoord } ";
 
         /// <summary>Texture times vertex colour, blended over the scene, depth tested: rain, splashes, glows.</summary>
         internal static Material WorldBlend(Texture tex) { return Make("Hidden/Kex/WorldBlend", "Tags { \"Queue\"=\"Transparent\" \"IgnoreProjector\"=\"True\" } Pass { Blend SrcAlpha OneMinusSrcAlpha ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + Channels + "SetTexture [_MainTex] { combine texture * primary } } }", tex); }
+
+        /// <summary>
+        /// Standing water. Two passes over the puddle's shape (<c>_Mask</c>, second texture
+        /// coordinates): the ground under the water darkened toward _Color by _Color's alpha, then the
+        /// mirrored world (<c>_MainTex</c>, first coordinates: where the water lies on screen) added
+        /// as light, as much as the vertex colour says (how much the water reflects at that angle).
+        /// </summary>
+        internal static Material Puddle(Texture mask)
+        {
+            const string twoUv = " BindChannels { Bind \"vertex\", vertex Bind \"color\", color Bind \"texcoord\", texcoord0 Bind \"texcoord1\", texcoord1 } ";
+            const string maskUv = " BindChannels { Bind \"vertex\", vertex Bind \"color\", color Bind \"texcoord1\", texcoord0 } ";
+            Material m = Make("Hidden/Kex/Puddle", "Tags { \"Queue\"=\"Transparent-120\" \"IgnoreProjector\"=\"True\" } "
+                + "Pass { Blend SrcAlpha OneMinusSrcAlpha ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + maskUv
+                + "SetTexture [_Mask] { constantColor [_Color] combine constant, texture * primary } "
+                + "SetTexture [_Mask] { constantColor [_Color] combine previous, previous * constant } } "
+                + "Pass { Blend SrcAlpha One ZWrite Off Cull Off Lighting Off Fog { Mode Off }" + twoUv
+                + "SetTexture [_MainTex] { combine texture * primary, primary } "
+                + "SetTexture [_Mask] { combine previous, texture * previous } } }", null);
+            m.SetTexture("_Mask", mask);
+            return m;
+        }
 
         /// <summary>
         /// A layer over the sky: drawn after the map's own sky and before everything see-through, at

@@ -65,6 +65,14 @@ namespace CW.Kex.Effects
             v.Silenced = silenced;
             // The sound is playing now: its echoes are planned before its first block is mixed.
             v.Begin();
+            if (Diagnostics.MixTap.Recording) Cue(go, kind);
+        }
+
+        /// <summary>The self-test's recording names each sound the game starts on its cue sheet.</summary>
+        private static void Cue(GameObject go, SoundKind kind)
+        {
+            AudioSource s = go.GetComponent<AudioSource>();
+            Diagnostics.MixTap.Cue(s != null && s.clip != null ? s.clip.name : null, kind.ToString(), s != null ? s.volume : 0f, s != null ? s.pitch : 1f);
         }
 
         // ------------------------------------------------------------------ the four ways in

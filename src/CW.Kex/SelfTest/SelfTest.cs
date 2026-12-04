@@ -41,8 +41,8 @@ namespace CW.Kex.SelfTest
         /// <summary>
         /// The stages <c>-kexonly=&lt;stage&gt;</c> asked for (the switch can be given more than once); null runs
         /// them all. A run always goes from the menu into a match and spawns; the stages are what it
-        /// does besides: menu, gun, play, feel, views, display, storm, sound, split, extra. A stage that is
-        /// not one of these (<c>-kexonly=spawn</c>) leaves only that short way in and out.
+        /// does besides: menu, gun, play, feel, record, views, display, storm, sound, split, extra. A stage
+        /// that is not one of these (<c>-kexonly=spawn</c>) leaves only that short way in and out.
         /// </summary>
         private static HashSet<string> _only;
         private static int _spawnHeld;
@@ -369,6 +369,9 @@ namespace CW.Kex.SelfTest
             // 7. How moving and shooting feel (1.7): landing bob, Tarkov-style recoil, filmed.
             if (Do("feel")) yield return FeelTour();
 
+            // 7b. Half a minute of the match as a player would see and hear it, for the harness (1.10.2).
+            if (Do("record")) yield return RecordTour();
+
             // The effects, one after another, each with a picture.
             if (Do("views") || Do("display") || Do("storm") || Do("sound") || Do("split")) yield return EffectsTour();
 
@@ -486,6 +489,21 @@ namespace CW.Kex.SelfTest
             int level = QualitySettings.GetQualityLevel();
             Line(tag + "quality level " + level + " of " + QualitySettings.names.Length + ", pixel lights " + QualitySettings.pixelLightCount + ", anti-aliasing " + QualitySettings.antiAliasing + ", v-sync " + QualitySettings.vSyncCount + ", target frame rate " + Application.targetFrameRate);
             yield return CostStep(tag + "as it is, again", null, null);
+        }
+
+        private static IEnumerator RainCost()
+        {
+            // Each part left out between two runs with all of it, so a PC that slows down or speeds up
+            // as the run goes on (heat, other programs) does not read as the cost of a part.
+            string[] names = { "without the puddle mirror", "without any of the rain", "without the puddle mirror", "without falling drops", "without water on walls", "without any of the rain" };
+            int[] off = { 1, 63, 1, 8, 2, 63 };
+            yield return CostStep("rain cost, all of the rain", null, null);
+            for (int i = 0; i < off.Length; i++)
+            {
+                int parts = off[i];
+                yield return CostStep("rain cost, " + names[i], delegate { Fx.Weather.WeatherDirector.TestOff = parts; }, delegate { Fx.Weather.WeatherDirector.TestOff = 0; });
+                yield return CostStep("rain cost, all of the rain", null, null);
+            }
         }
 
         private static IEnumerator CostStep(string label, Action apply, Action undo)
@@ -672,6 +690,7 @@ namespace CW.Kex.SelfTest
             KexConfig.Weather.Value = "storm";
             KexConfig.ScreenDrops.Value = true;
             KexConfig.WetSurfaces.Value = true;
+            KexConfig.PuddleReflections.Value = true;
             KexConfig.RainQuality.Value = 2;
             yield return Wait(10f);
             yield return Alive();
@@ -683,6 +702,9 @@ namespace CW.Kex.SelfTest
             yield return Alive();
             Line("rain on the gun: " + Fx.Weather.WeatherDirector.GunRainReport);
             Line("wet world: " + Fx.Weather.WeatherDirector.WorldReport);
+            Line("puddles near: " + Fx.Weather.WeatherDirector.NearestPuddles);
+            Line("puddle mirror: " + Fx.Weather.WeatherDirector.MirrorReport);
+            Line("walls: " + Fx.Weather.WeatherDirector.WallReport);
             yield return Shot("13-storm-wet");
             // The drops on the gun, close. The spawn is often under a roof, where none reach the gun:
             // there the test lets them land anyway, since the picture is of how they are drawn.
@@ -712,6 +734,24 @@ namespace CW.Kex.SelfTest
             yield return FrameClip.Record(Path.Combine(_dir, "clip-storm.rgb"), 5f, 20f, null);
             Line(FrameClip.Last);
             Line("wet world after a look around: " + Fx.Weather.WeatherDirector.WorldReport);
+            Line("puddle mirror: " + Fx.Weather.WeatherDirector.MirrorReport);
+            Line("walls: " + Fx.Weather.WeatherDirector.WallReport);
+            Line("puddles near: " + Fx.Weather.WeatherDirector.NearestPuddles);
+            // Where the puddles and the water on the walls are: red, behind what covers them, then on top of everything.
+            yield return Picture("13e-puddle-mirror-picture", Fx.Weather.WeatherDirector.MirrorPicture);
+            Fx.Weather.RainWorld.Probe = 1;
+            Fx.Weather.WallWater.Probe = 1;
+            yield return Wait(0.5f);
+            yield return Shot("13c-puddles-walls-probe");
+            Fx.Weather.RainWorld.Probe = 2;
+            Fx.Weather.WallWater.Probe = 2;
+            yield return Wait(0.5f);
+            yield return Shot("13d-puddles-walls-probe-on-top");
+            Fx.Weather.RainWorld.Probe = 0;
+            Fx.Weather.WallWater.Probe = 0;
+            Line("walls: " + Fx.Weather.WeatherDirector.WallReport);
+            // What each part of the rain costs, looking at the wet ground: one part left out at a time.
+            yield return RainCost();
             yield return LookDown(-22f);
 
             KexConfig.PhysXEffects.Value = 2;
@@ -874,6 +914,98 @@ namespace CW.Kex.SelfTest
             var mover = me != null ? me.Controller as ClientMoveController : null;
             if (mover != null && mover.state != null) mover.state.euler.x = Mathf.Clamp(mover.state.euler.x + degrees, 180f, 360f);
             yield return null;
+        }
+
+        /// <summary>
+        /// Half a minute of the match with the bots playing, recorded for the harness: the mix the player would
+        /// hear (<c>mix.wav</c> and its cue sheet, heard by nobody: see MixTap), where the view and every player
+        /// stood each frame (<c>motion.csv</c>, with notes on when the clip ended and the soldier died or came
+        /// back) and a clip of the first six seconds (<c>clip-record.rgb</c>). Nobody is at the keys of a hidden
+        /// run, so the soldier is played the simplest way a person could: running forward while the view turns
+        /// at a steady rate (a wide circle), and back in as soon as they die. On the cloud side
+        /// <c>test/sound.py</c> listens to the mix and <c>tests/harness/cw_motion.py</c> looks at how evenly
+        /// things move.
+        /// </summary>
+        private static IEnumerator RecordTour()
+        {
+            const float seconds = 30f;
+            const float turnRate = 30f; // degrees a second, a steady hand on the mouse
+            Step("record " + seconds + " s");
+            BotsLink.Console("botstart");
+            yield return Alive();
+            yield return Wait(3f);
+            bool wasPaused = AudioListener.pause;
+            AudioListener.pause = false; // the game pauses its sound while its window is not the one in use
+            double clock = AudioSettings.dspTime;
+            Diagnostics.MixTap.Begin(seconds + 3f);
+            Diagnostics.MotionLog.Begin();
+            float start = Time.realtimeSinceStartup, nextSpawn = 0f, ran = 0f;
+            bool alive = LocalAlive();
+            int deaths = 0, spawns = 0;
+            Vector3 was = Feet();
+            Action<float> each = t =>
+            {
+                Diagnostics.MixTap.Follow();
+                Diagnostics.MotionLog.Frame();
+                bool now = LocalAlive();
+                if (now != alive)
+                {
+                    if (now) spawns++;
+                    else deaths++;
+                    Diagnostics.MotionLog.Note(now ? "spawned" : "died");
+                    alive = now;
+                }
+                if (now)
+                {
+                    ScriptedKeys.Hold((int)UKeyCode.up, 0.5f);
+                    Turn(turnRate * Time.deltaTime);
+                    Vector3 feet = Feet();
+                    float step = Vector3.Distance(feet, was);
+                    if (step < 2f) ran += step; // a spawn is not running
+                    was = feet;
+                }
+                else
+                {
+                    ScriptedKeys.Hold(0, 0f);
+                    if (Time.realtimeSinceStartup >= nextSpawn)
+                    {
+                        nextSpawn = Time.realtimeSinceStartup + 1.5f;
+                        TrySpawn();
+                    }
+                }
+            };
+            yield return FrameClip.Record(Path.Combine(_dir, "clip-record.rgb"), 6f, 24f, each);
+            Diagnostics.MotionLog.Note("clip ended");
+            Line(FrameClip.Last);
+            while (Time.realtimeSinceStartup - start < seconds && !_finished)
+            {
+                yield return new WaitForEndOfFrame();
+                each(0f);
+            }
+            ScriptedKeys.Hold(0, 0f);
+            double heard = AudioSettings.dspTime - clock;
+            float took = Time.realtimeSinceStartup - start;
+            Line(Diagnostics.MixTap.End(Path.Combine(_dir, "mix.wav")) + "; the sound clock ran " + heard.ToString("F1") + " s of " + took.ToString("F1"));
+            Line(Diagnostics.MotionLog.End(Path.Combine(_dir, "motion.csv")));
+            Line("players in match while recording: " + RealPlayers());
+            Check("the soldier ran forward turning " + turnRate + " deg a second: " + ran.ToString("F0") + " m, died " + deaths + " times, came back " + spawns + " times",
+                  ran > 10f);
+            AudioListener.pause = wasPaused;
+        }
+
+        /// <summary>Where the local soldier's body is (zero without one).</summary>
+        private static Vector3 Feet()
+        {
+            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            return me != null && me.PlayerTransform != null ? me.PlayerTransform.position : Vector3.zero;
+        }
+
+        /// <summary>Turns the local soldier's view <paramref name="degrees"/> to the right, as the mouse would.</summary>
+        private static void Turn(float degrees)
+        {
+            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            var mover = me != null ? me.Controller as ClientMoveController : null;
+            if (mover != null && mover.state != null) mover.state.euler.y = Mathf.Repeat(mover.state.euler.y + degrees, 360f);
         }
 
         /// <summary>
@@ -1471,6 +1603,27 @@ namespace CW.Kex.SelfTest
             Line(problem == null && File.Exists(file)
                 ? "screenshot " + name + ".png (" + Screen.width + "x" + Screen.height + ")"
                 : "screenshot " + name + ".png not saved (" + (problem ?? "no file was written") + ")");
+        }
+
+        /// <summary>Saves a picture drawn off screen (the puddle mirror's), as it is.</summary>
+        private static IEnumerator Picture(string name, RenderTexture source)
+        {
+            yield return new WaitForEndOfFrame();
+            if (source == null) { Line("picture " + name + ".png not saved (none drawn)"); yield break; }
+            string problem = null;
+            RenderTexture before = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = source;
+                var picture = new Texture2D(source.width, source.height, TextureFormat.RGB24, false);
+                picture.ReadPixels(new Rect(0f, 0f, source.width, source.height), 0, 0);
+                picture.Apply();
+                File.WriteAllBytes(Path.Combine(_dir, name + ".png"), picture.EncodeToPNG());
+                UnityEngine.Object.Destroy(picture);
+            }
+            catch (Exception e) { problem = e.GetType().Name + ": " + e.Message; }
+            finally { RenderTexture.active = before; }
+            Line("picture " + name + ".png " + (problem == null ? "(" + source.width + "x" + source.height + ")" : "not saved (" + problem + ")"));
         }
 
         private static bool Check(string what, bool ok)

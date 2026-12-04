@@ -27,6 +27,12 @@ namespace CW.Kex.Fx.Weather
         /// </summary>
         internal static bool GunUnderOpenSky;
 
+        /// <summary>For the self-test: parts of the rain left out, to see what each costs (a sum of the Off values).</summary>
+        internal static int TestOff;
+        internal const int OffMirror = 1, OffWalls = 2, OffGun = 4, OffDrops = 8, OffWorld = 16, OffSheets = 32;
+
+        private static bool On(int part) { return (TestOff & part) == 0; }
+
         private static RoofMap _roof;
         private static RainField _rain;
         private static RainWorld _world;
@@ -37,6 +43,10 @@ namespace CW.Kex.Fx.Weather
         private static Overcast _sky;
         private static RainCurtains _curtains;
         private static Bolt _bolt;
+        private static PuddleMirror _mirror;
+        private static WallWater _walls;
+        private static PuddleMirrorHook _mirrorHook;
+        private static readonly System.Action<Camera> AlsoInMirror = c => { if (_sky != null) _sky.Draw(c); };
         private static readonly RainCurtains[] ExtraCurtains = new RainCurtains[3];
 
         /// <summary>For the self-test: what the rain on the gun found to land on, and how many beads sit on it now.</summary>
@@ -56,6 +66,27 @@ namespace CW.Kex.Fx.Weather
         {
             get { return _world == null ? "no wet world" : _world.Edges + " edges pouring, " + _world.Puddles + " puddles"; }
         }
+
+        /// <summary>For the self-test: the world mirrored in the puddles, how often and how dear.</summary>
+        /// <summary>The last mirrored picture (for the self-test), or null.</summary>
+        internal static RenderTexture MirrorPicture { get { return _mirror == null ? null : _mirror.Picture as RenderTexture; } }
+
+        internal static string MirrorReport
+        {
+            get
+            {
+                if (_world == null || !_world.Mirrored) return "puddles are not mirrors (setting off or no wet world)";
+                if (_mirror == null) return "no puddle in view yet";
+                if (!_world.WaterDrawable) return "the puddle shader does not run on this card";
+                return "mirrored " + _mirror.Drawn + " times at " + _mirror.Size + ", last " + _mirror.LastMs.ToString("F2") + " ms, water at " + _world.MirrorHeight.ToString("F2") + " m";
+            }
+        }
+
+        /// <summary>For the self-test: the puddles nearest the player, where they are on screen and how they lie on the ground.</summary>
+        internal static string NearestPuddles { get { return _world == null || FxHost.View == null ? "no wet world" : _world.Nearest(FxHost.View); } }
+
+        /// <summary>For the self-test: water running down the walls.</summary>
+        internal static string WallReport { get { return _walls == null || FxHost.View == null ? "no water on walls" : _walls.Report(FxHost.View); } }
 
         /// <summary>Is there a wet world for feet to splash in (asked before working out where the feet are)?</summary>
         internal static bool Splashy { get { return _world != null && FxHost.View != null; } }
@@ -124,11 +155,14 @@ namespace CW.Kex.Fx.Weather
             if (Amount > 0f)
             {
                 RainLights.Gather(eye);
-                _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
+                if (On(OffDrops)) _rain.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wind, _flash, dt);
                 if (_world == null) _world = new RainWorld(_roof, at => { if (_rain != null && FxHost.View != null) _rain.Splash(at, FxHost.View.transform.position); });
-                _world.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wetness, _storm, _wind, _flash, dt);
+                Mirror(cam);
+                if (On(OffWorld)) _world.Draw(cam, Amount * Mathf.Lerp(0.7f, 1f, _storm), _wetness, _storm, _wind, _flash, dt);
+                if (_walls == null) _walls = new WallWater();
+                if (On(OffWalls)) _walls.Draw(cam, Amount, _wetness, _flash, dt);
                 if (_curtains == null) _curtains = new RainCurtains();
-                _curtains.Draw(cam, Amount * Mathf.Lerp(0.6f, 1f, _storm), OpenSky, _wind, _flash, dt);
+                if (On(OffSheets)) _curtains.Draw(cam, Amount * Mathf.Lerp(0.6f, 1f, _storm), OpenSky, _wind, _flash, dt);
                 if (_sky == null) _sky = new Overcast();
                 _sky.Update(Amount, _storm, _flash, _wind, dt);
                 _sky.Draw(cam);
@@ -141,7 +175,9 @@ namespace CW.Kex.Fx.Weather
             else if (_world != null && _wetness > 0.05f)
             {
                 // The rain has stopped, but edges still drip and puddles stand for a while.
+                Mirror(cam);
                 _world.Draw(cam, 0f, _wetness, 0f, _wind, 0f, dt);
+                if (_walls != null) _walls.Draw(cam, 0f, _wetness, 0f, dt);
             }
             // The sun is behind the cloud once it has closed, and out again as it opens.
             if (_sky != null) _sky.Sun(cam, Amount > 0.55f);
@@ -163,6 +199,32 @@ namespace CW.Kex.Fx.Weather
             Sound(eye);
         }
 
+        /// <summary>Puddles are mirrors when the setting says so and the card can draw into a picture; the view's camera carries the hook that draws the mirror.</summary>
+        private static void Mirror(Camera cam)
+        {
+            bool want = KexConfig.PuddleReflections.Value && SystemInfo.supportsRenderTextures && On(OffMirror);
+            _world.Mirrored = want;
+            if (_mirrorHook != null && (!want || _mirrorHook.gameObject != cam.gameObject))
+            {
+                Object.Destroy(_mirrorHook);
+                _mirrorHook = null;
+            }
+            if (want && _mirrorHook == null) _mirrorHook = cam.gameObject.AddComponent<PuddleMirrorHook>();
+        }
+
+        /// <summary>The view is about to be drawn, moved for this frame: the world mirrored in the puddles is drawn now, for it.</summary>
+        internal static void BeforeView(Camera cam)
+        {
+            if (_world == null || !_world.WantsMirror || cam == null || cam != FxHost.View || !On(OffWorld)) return;
+            if (_mirror == null) _mirror = new PuddleMirror();
+            // Half the screen's size on high rain detail, a third below it; drawn every second frame,
+            // the frame between shows the last picture where it belongs (for the view it was drawn for).
+            int divisor = KexConfig.RainQuality.Value >= 2 ? 2 : 3;
+            bool fresh = (Time.frameCount & 1) == 0 || _mirror.Drawn == 0;
+            if (fresh && !_mirror.Draw(cam, _world.MirrorHeight, divisor, AlsoInMirror)) return;
+            _world.ShowMirror(_mirror);
+        }
+
         private static float _gunRate, _gunDt;
         private static int _gunFrame = -1;
 
@@ -170,7 +232,7 @@ namespace CW.Kex.Fx.Weather
         internal static void LateTick()
         {
             if (_gun == null) return;
-            if (_gunFrame == Time.frameCount && FxHost.InMatch && FxHost.View != null) _gun.Draw(FxHost.Arms, FxHost.View, _gunRate, _flash, _gunDt);
+            if (_gunFrame == Time.frameCount && FxHost.InMatch && FxHost.View != null && On(OffGun)) _gun.Draw(FxHost.Arms, FxHost.View, _gunRate, _flash, _gunDt);
             else _gun.Rest();
         }
 
@@ -214,7 +276,7 @@ namespace CW.Kex.Fx.Weather
 
         private static int DropsFor(int quality)
         {
-            return quality <= 0 ? 1200 : (quality == 1 ? 2800 : 5200);
+            return quality <= 0 ? 1600 : (quality == 1 ? 3800 : 7000);
         }
 
         /// <summary>
@@ -334,8 +396,7 @@ namespace CW.Kex.Fx.Weather
             if (volume > 0.005f && !_loop.isPlaying) _loop.Play();
             else if (volume <= 0.005f && _loop.isPlaying) _loop.Stop();
             // Indoors the rain is a dull drumming on the roof.
-            // After a bang close by the ear hears it dull too, like everything else quiet.
-            _muffle.cutoffFrequency = Mathf.Min(Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky), Audio.Loudness.AmbientCutoff);
+            _muffle.cutoffFrequency = Mathf.Lerp(1500f, 21000f, OpenSky * OpenSky);
         }
 
         private static void EnsureRig()
@@ -395,6 +456,12 @@ namespace CW.Kex.Fx.Weather
             _curtains = null;
             if (_bolt != null) _bolt.Destroy();
             _bolt = null;
+            if (_mirrorHook != null) Object.Destroy(_mirrorHook);
+            _mirrorHook = null;
+            if (_mirror != null) _mirror.Destroy();
+            _mirror = null;
+            if (_walls != null) _walls.Destroy();
+            _walls = null;
             for (int i = 0; i < ExtraRain.Length; i++)
             {
                 if (ExtraRain[i] != null) ExtraRain[i].Destroy();

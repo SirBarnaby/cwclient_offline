@@ -13,8 +13,8 @@ namespace CW.Kex.Fx.Weather
         private struct SavedMaterial
         {
             public Material Material;
-            public bool HasColor, HasSpec, HasShine;
-            public Color Color, Spec;
+            public bool HasColor, HasSpec, HasShine, HasReflect;
+            public Color Color, Spec, Reflect;
             public float Shine;
         }
 
@@ -44,7 +44,7 @@ namespace CW.Kex.Fx.Weather
             Color mist = Overcast.Mist(storm, flash);
             float baseDensity = _fog && _fogMode != FogMode.Linear ? _fogDensity : 0f;
             RenderSettings.fogColor = Color.Lerp(_fog ? _fogColor : mist, mist, amount);
-            RenderSettings.fogDensity = Mathf.Max(baseDensity, Mathf.Lerp(baseDensity, Mathf.Lerp(0.013f, 0.024f, storm), amount));
+            RenderSettings.fogDensity = Mathf.Max(baseDensity, Mathf.Lerp(baseDensity, Mathf.Lerp(0.017f, 0.027f, storm), amount));
 
             float dim = Mathf.Lerp(1f, Mathf.Lerp(0.78f, 0.55f, storm), amount);
             Color cool = Color.Lerp(Color.white, new Color(0.86f, 0.92f, 1f), amount);
@@ -82,7 +82,15 @@ namespace CW.Kex.Fx.Weather
                 if (s.HasColor) s.Material.SetColor("_Color", Color.Lerp(s.Color, new Color(s.Color.r * 0.74f, s.Color.g * 0.76f, s.Color.b * 0.8f, s.Color.a), amount));
                 if (s.HasSpec) s.Material.SetColor("_SpecColor", Color.Lerp(s.Spec, s.Spec + new Color(0.3f, 0.32f, 0.36f, 0f), amount));
                 if (s.HasShine) s.Material.SetFloat("_Shininess", Mathf.Lerp(s.Shine, Mathf.Max(s.Shine, 0.55f), amount));
+                // Surfaces that mirror their surroundings (the guns, polished metal) get a film of water over them that mirrors more.
+                if (s.HasReflect) s.Material.SetColor("_ReflectColor", Color.Lerp(s.Reflect, WetReflect(s.Reflect), amount));
             }
+        }
+
+        /// <summary>How much a wet surface mirrors: half again as much, and at least a dull grey sky's worth.</summary>
+        private static Color WetReflect(Color dry)
+        {
+            return new Color(Mathf.Min(1f, dry.r * 1.6f + 0.14f), Mathf.Min(1f, dry.g * 1.6f + 0.15f), Mathf.Min(1f, dry.b * 1.6f + 0.17f), dry.a);
         }
 
         private void Save()
@@ -116,13 +124,15 @@ namespace CW.Kex.Fx.Weather
                         Material = m,
                         HasColor = m.HasProperty("_Color"),
                         HasSpec = m.HasProperty("_SpecColor"),
-                        HasShine = m.HasProperty("_Shininess")
+                        HasShine = m.HasProperty("_Shininess"),
+                        HasReflect = m.HasProperty("_ReflectColor")
                     };
                     // Only surfaces that are lit: leave particles, glass and screens as they are.
                     if (!s.HasColor || m.renderQueue >= 2500) continue;
                     s.Color = m.GetColor("_Color");
                     if (s.HasSpec) s.Spec = m.GetColor("_SpecColor");
                     if (s.HasShine) s.Shine = m.GetFloat("_Shininess");
+                    if (s.HasReflect) s.Reflect = m.GetColor("_ReflectColor");
                     _materials.Add(s);
                     found = true;
                 }
@@ -155,6 +165,7 @@ namespace CW.Kex.Fx.Weather
                 if (s.HasColor) s.Material.SetColor("_Color", s.Color);
                 if (s.HasSpec) s.Material.SetColor("_SpecColor", s.Spec);
                 if (s.HasShine) s.Material.SetFloat("_Shininess", s.Shine);
+                if (s.HasReflect) s.Material.SetColor("_ReflectColor", s.Reflect);
             }
             _materials.Clear();
             _seen.Clear();

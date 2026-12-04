@@ -17,7 +17,7 @@ namespace CW.Kex.Fx.Weather
         private const float Cell = RoofMap.Cell;
         // Edges and puddles are looked for this far around the player (in squares of the roof map).
         private const int Reach = 9;
-        private const int MaxDrips = 640, MaxPuddles = 40, MaxRipples = 360, MaxWisps = 20;
+        private const int MaxDrips = 640, MaxPuddles = 64, MaxRipples = 420, MaxWisps = 32;
         private const float Gravity = 9.81f;
 
         private struct Edge
@@ -76,7 +76,11 @@ namespace CW.Kex.Fx.Weather
             internal readonly Color32[] Colors;
             private readonly Mesh _mesh;
             private readonly Material _material;
+            private Material _probe;
             private bool _shown;
+
+            /// <summary>For the self-test: 0 the layer's own material, 1 the same drawn as is, 2 drawn on top of everything.</summary>
+            internal int Probe;
 
             internal Layer(int quads, Texture texture)
             {
@@ -92,7 +96,8 @@ namespace CW.Kex.Fx.Weather
                 if (any || _shown)
                 {
                     QuadMesh.Upload(_mesh, Vertices, Colors, new Bounds(eye, new Vector3(120f, 120f, 120f)));
-                    Graphics.DrawMesh(_mesh, Matrix4x4.identity, _material, 0, cam);
+                    if (Probe == 2 && _probe == null) _probe = FxMaterials.OnTop(_material.mainTexture);
+                    Graphics.DrawMesh(_mesh, Matrix4x4.identity, Probe == 2 ? _probe : _material, 0, cam);
                 }
                 _shown = any;
             }
@@ -101,11 +106,35 @@ namespace CW.Kex.Fx.Weather
             {
                 Object.Destroy(_mesh);
                 Object.Destroy(_material);
+                if (_probe != null) Object.Destroy(_probe);
             }
         }
 
         private int _scanCursor;
         private float _nextForget;
+
+        /// <summary>The puddles as mirrors (null until <see cref="Mirrored"/> is first asked for).</summary>
+        private PuddleWater _water;
+
+        /// <summary>
+        /// For the self-test: 0 as normal; 1 draws every puddle solid red where it is, behind what
+        /// covers it; 2 the same on top of everything (shows whether a puddle is drawn, and where).
+        /// </summary>
+        internal static int Probe;
+
+        /// <summary>Puddles show the world mirrored in them (set by the weather from the setting).</summary>
+        internal bool Mirrored;
+
+        /// <summary>This frame: the height the mirror is drawn at, and whether any puddle wants it.</summary>
+        internal float MirrorHeight { get; private set; }
+
+        /// <summary>The mirrored puddles' shader runs here (for the self-test).</summary>
+        internal bool WaterDrawable { get { return _water != null && _water.Drawable; } }
+
+        internal bool WantsMirror { get { return Mirrored && _water != null && _water.Count > 0 && _haveMirror; } }
+
+        private bool _haveMirror;
+        private float _rain;
 
         internal RainWorld(RoofMap roof, System.Action<Vector3> splash)
         {
@@ -130,9 +159,11 @@ namespace CW.Kex.Fx.Weather
             float sky = Mathf.Clamp(RenderSettings.ambientLight.grayscale * 1.4f + 0.45f, 0.5f, 1f);
             byte grey = (byte)Mathf.Lerp(200f * sky, 255f, flash);
 
+            _rain = rain;
             Pour(cam, eye, rain, wet, dt, grey);
             Pools(cam, eye, rain, wet, dt, grey, flash);
-            Spray(cam, eye, rain * storm, wind, dt);
+            // Heavy rain throws up a spray that greys out the distance; a storm more of it.
+            Spray(cam, eye, rain * Mathf.Lerp(0.55f, 1f, storm), wind, dt);
         }
 
         // ------------------------------------------------------------------ finding edges and pools
@@ -220,7 +251,7 @@ namespace CW.Kex.Fx.Weather
             };
         }
 
-        /// <summary>A flat, open square that sits no higher than its neighbours holds a puddle; so do some others, at random but always the same ones.</summary>
+        /// <summary>A flat, open square with no drop beside it (walls are fine) that sits no higher than its level neighbours holds a puddle; so do some others, at random but always the same ones.</summary>
         private Puddle? FindPuddle(int cx, int cz, float top)
         {
             float sum = 0f;
@@ -229,28 +260,35 @@ namespace CW.Kex.Fx.Weather
             {
                 float other;
                 if (!Top(cx + StepX[d], cz + StepZ[d], out other)) return null;
-                if (Mathf.Abs(other - top) > 0.12f) return null;
+                // A drop beside it would drain it; a wall or a step up beside it only holds the water in.
+                if (other < top - 0.12f) return null;
+                if (other - top > 0.12f) continue;
                 sum += other;
                 count++;
             }
             float hash = Hash(cx * 3 + 11, cz * 5 - 7);
-            bool dip = top <= sum / count + 0.005f;
-            if (!(dip && hash < 0.55f) && hash > 0.16f) return null;
+            bool dip = count == 0 || top <= sum / count + 0.005f;
+            // In a downpour most flat open ground stands in water: nearly every dip, and half of the rest.
+            if (!(dip && hash < 0.9f) && hash > 0.5f) return null;
 
-            Vector3 centre = new Vector3((cx + 0.5f) * Cell + (Hash(cx, cz * 7) - 0.5f) * 0.4f, top, (cz + 0.5f) * Cell + (Hash(cx * 13, cz) - 0.5f) * 0.4f);
+            Vector3 centre = new Vector3((cx + 0.5f) * Cell + (Hash(cx, cz * 7) - 0.5f) * 0.3f, top, (cz + 0.5f) * Cell + (Hash(cx * 13, cz) - 0.5f) * 0.3f);
             RaycastHit hit;
-            if (!FxHost.MapRay(centre + Vector3.up * 0.5f, Vector3.down, 1f, out hit) || hit.normal.y < 0.97f) return null;
-            float y = hit.point.y;
-            // The four sides must be flat at the same height, or the pool would hang off an edge.
+            if (!FxHost.MapRay(centre + Vector3.up * 0.5f, Vector3.down, 1f, out hit) || hit.normal.y < 0.95f) return null;
+            float y = hit.point.y, lowest = y;
+            // The four sides must be nearly flat at about the same height, or the pool would hang off
+            // an edge. Bumpy ground is fine: the water lies level and the bumps stand out of it.
             for (int d = 0; d < 4; d++)
             {
-                Vector3 p = centre + new Vector3(StepX[d], 0f, StepZ[d]) * 0.55f;
-                if (!FxHost.MapRay(p + Vector3.up * 0.5f, Vector3.down, 1f, out hit) || Mathf.Abs(hit.point.y - y) > 0.035f || hit.normal.y < 0.97f) return null;
+                Vector3 p = centre + new Vector3(StepX[d], 0f, StepZ[d]) * 0.6f;
+                if (!FxHost.MapRay(p + Vector3.up * 0.5f, Vector3.down, 1f, out hit) || Mathf.Abs(hit.point.y - y) > 0.1f || hit.normal.y < 0.9f) return null;
+                lowest = Mathf.Min(lowest, hit.point.y);
             }
+            // Water fills the low ground first: the level sits a little over the lowest of the five points.
+            float level = Mathf.Min(y, lowest + 0.03f) + 0.012f;
             return new Puddle
             {
-                At = new Vector3(centre.x, y + 0.012f, centre.z),
-                Size = Mathf.Lerp(0.45f, 0.85f, Hash(cx * 17, cz * 29)),
+                At = new Vector3(centre.x, level, centre.z),
+                Size = Mathf.Lerp(0.75f, 1.15f, Hash(cx * 17, cz * 29)),
                 Turn = Hash(cx * 5, cz * 3) * 6.2832f,
                 Top = top
             };
@@ -346,14 +384,14 @@ namespace CW.Kex.Fx.Weather
                 Vector3 side = Vector3.Cross(Vector3.up, toEye);
                 float sl = side.magnitude;
                 if (sl < 0.0001f) { QuadMesh.Hide(_drip.Vertices, i, hidden); continue; }
-                side *= (0.0045f + dist * 0.0009f) / sl;
+                side *= (0.0065f + dist * 0.001f) / sl;
                 int v = i * 4;
                 Vector3 head = d.At, tail = d.At + Vector3.up * length;
                 _drip.Vertices[v] = tail - side;
                 _drip.Vertices[v + 1] = tail + side;
                 _drip.Vertices[v + 2] = head + side;
                 _drip.Vertices[v + 3] = head - side;
-                byte a = (byte)(Mathf.Clamp01((dist - 0.3f) / 1f) * Mathf.Clamp01((24f - dist) / 6f) * 150f);
+                byte a = (byte)(Mathf.Clamp01((dist - 0.3f) / 1f) * Mathf.Clamp01((24f - dist) / 6f) * 185f);
                 _drip.Colors[v] = _drip.Colors[v + 1] = _drip.Colors[v + 2] = _drip.Colors[v + 3] = new Color32(grey, grey, (byte)Mathf.Min(255, grey + 12), a);
             }
             _drip.Flush(cam, eye, any);
@@ -378,6 +416,14 @@ namespace CW.Kex.Fx.Weather
             int q = 0;
             _puddleKeys.Clear();
             if (fill > 0.01f) _puddleKeys.AddRange(_puddles.Keys);
+            bool mirror = Mirrored && Probe == 0;
+            _puddle.Probe = Probe;
+            if (mirror)
+            {
+                if (_water == null) _water = new PuddleWater(MaxPuddles);
+                _water.Begin();
+                _haveMirror = ChooseMirror(cam, eye);
+            }
             for (int k = 0; k < _puddleKeys.Count && q < MaxPuddles; k++)
             {
                 Puddle? maybe = _puddles[_puddleKeys[k]];
@@ -389,26 +435,44 @@ namespace CW.Kex.Fx.Weather
                 float size = p.Size * Mathf.Lerp(0.35f, 1f, fill) * Cell * 0.5f;
                 var right = new Vector3(Mathf.Cos(p.Turn), 0f, Mathf.Sin(p.Turn));
                 var across = new Vector3(-right.z, 0f, right.x);
-                // Water shows the sky at a low angle and the dark ground under it from above.
-                float grazing = dist > 0.01f ? 1f - Mathf.Abs(to.y / dist) : 0f;
-                float mirror = grazing * grazing * grazing;
-                float r = Mathf.Lerp(0.09f, sky.r * skyLight, mirror), g = Mathf.Lerp(0.1f, sky.g * skyLight, mirror), b = Mathf.Lerp(0.13f, sky.b * skyLight, mirror);
-                byte a = (byte)(Mathf.Lerp(150f, 205f, mirror) * fill * Mathf.Clamp01((Reach * Cell + 2f - dist) / 4f));
-                QuadMesh.Set(_puddle.Vertices, _puddle.Colors, q, p.At, right, across, size, size * 0.8f, new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * b), a));
+                float far = Mathf.Clamp01((Reach * Cell + 2f - dist) / 4f);
+                if (mirror)
+                {
+                    // The world mirrored in it: brighter under a lit sky, white in a flash.
+                    bool level = _haveMirror && Mathf.Abs(p.At.y - MirrorHeight) < 0.35f;
+                    _water.Add(p.At, right, across, size, size * 0.8f, eye, fill * far, Mathf.Lerp(0.85f, 1.15f, skyLight), level);
+                }
+                else
+                {
+                    // Water shows the sky at a low angle and the dark ground under it from above.
+                    float grazing = dist > 0.01f ? 1f - Mathf.Abs(to.y / dist) : 0f;
+                    float sheen = grazing * grazing * grazing;
+                    float r = Mathf.Lerp(0.09f, sky.r * skyLight, sheen), g = Mathf.Lerp(0.1f, sky.g * skyLight, sheen), b = Mathf.Lerp(0.13f, sky.b * skyLight, sheen);
+                    byte a = (byte)(Mathf.Lerp(150f, 205f, sheen) * fill * far);
+                    var colour = Probe > 0 ? new Color32(255, 0, 0, 255) : new Color32((byte)(255f * r), (byte)(255f * g), (byte)(255f * b), a);
+                    QuadMesh.Set(_puddle.Vertices, _puddle.Colors, q, p.At, right, across, size, size * 0.8f, colour);
+                }
                 q++;
 
-                // Rings where drops hit the water: what makes a puddle read as water.
+                // Rings where drops hit the water: what makes a puddle read as water. Close by, some drops throw a crown too.
                 if (rain > 0.05f && dist < 16f)
                 {
-                    p.Owed = Mathf.Min(p.Owed + rain * 9f * size * dt, 3f);
+                    p.Owed = Mathf.Min(p.Owed + rain * 14f * size * dt, 4f);
                     while (p.Owed >= 1f)
                     {
                         p.Owed -= 1f;
                         Vector2 off = Random.insideUnitCircle * size * 0.8f;
-                        Ring(p.At + new Vector3(off.x, 0.002f, off.y), Random.Range(0.07f, 0.16f));
+                        Vector3 at = p.At + new Vector3(off.x, 0.002f, off.y);
+                        Ring(at, Random.Range(0.07f, 0.16f));
+                        if (dist < 10f && Random.value < 0.3f) _splash(at);
                     }
                     _puddles[_puddleKeys[k]] = p;
                 }
+            }
+            if (mirror)
+            {
+                _water.Draw(cam, eye);
+                q = 0;
             }
             for (int i = q; i < MaxPuddles; i++) QuadMesh.Hide(_puddle.Vertices, i, hidden);
             _puddle.Flush(cam, eye, q > 0);
@@ -425,9 +489,67 @@ namespace CW.Kex.Fx.Weather
                 float t = w.Age / w.Life;
                 float s = w.Size * (0.15f + 0.85f * Mathf.Sqrt(t));
                 QuadMesh.Set(_ripple.Vertices, _ripple.Colors, i, w.At, Vector3.right, Vector3.forward, s, s,
-                    new Color32(grey, grey, grey, (byte)(120f * (1f - t) * (1f - t))));
+                    new Color32(grey, grey, grey, (byte)(135f * (1f - t) * (1f - t))));
             }
             _ripple.Flush(cam, eye, any);
+        }
+
+        /// <summary>
+        /// The height to mirror the world at this frame: that of the puddle that fills most of the
+        /// view (the biggest for its distance, in front of the eye). False when none is in view.
+        /// </summary>
+        private bool ChooseMirror(Camera cam, Vector3 eye)
+        {
+            Vector3 forward = cam.transform.forward;
+            float best = 0f;
+            for (int k = 0; k < _puddleKeys.Count; k++)
+            {
+                Puddle? maybe = _puddles[_puddleKeys[k]];
+                if (!maybe.HasValue) continue;
+                Vector3 to = maybe.Value.At - eye;
+                float dist = to.magnitude;
+                if (dist < 0.01f || dist > Reach * Cell + 2f) continue;
+                float facing = Vector3.Dot(to / dist, forward);
+                if (facing < 0.2f) continue;
+                float score = maybe.Value.Size * facing / Mathf.Max(dist, 1.5f);
+                if (score <= best) continue;
+                best = score;
+                MirrorHeight = maybe.Value.At.y;
+            }
+            return best > 0f;
+        }
+
+        /// <summary>For the self-test: the four puddles nearest the eye, how far, where on screen, and the water's height over the ground under its middle.</summary>
+        internal string Nearest(Camera cam)
+        {
+            Vector3 eye = cam.transform.position;
+            var near = new List<Puddle>();
+            foreach (var maybe in _puddles.Values)
+                if (maybe.HasValue) near.Add(maybe.Value);
+            near.Sort((a, b) => (a.At - eye).sqrMagnitude.CompareTo((b.At - eye).sqrMagnitude));
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < near.Count && i < 4; i++)
+            {
+                Puddle p = near[i];
+                Vector3 seen = cam.WorldToViewportPoint(p.At);
+                RaycastHit hit;
+                string over = FxHost.MapRay(p.At + Vector3.up * 0.5f, Vector3.down, 1.5f, out hit) ? (p.At.y - hit.point.y).ToString("+0.000;-0.000") + " m over the ground" : "no ground under it";
+                if (text.Length > 0) text.Append("; ");
+                text.Append((p.At - eye).magnitude.ToString("F1")).Append(" m, ")
+                    .Append(seen.z > 0f ? "on screen at " + seen.x.ToString("F2") + "," + seen.y.ToString("F2") : "behind the view")
+                    .Append(", size ").Append((p.Size * Cell).ToString("F2")).Append(" m, ").Append(over);
+            }
+            return near.Count + " puddles: " + (text.Length > 0 ? text.ToString() : "none");
+        }
+
+        /// <summary>
+        /// Right before the view is drawn: the puddles take their part of the mirrored picture
+        /// (<paramref name="mirror"/>'s latest, drawn this frame or the one before).
+        /// </summary>
+        internal void ShowMirror(PuddleMirror mirror)
+        {
+            if (_water == null) return;
+            _water.Project(mirror.Picture, mirror.DrawnFor, _rain, Time.time);
         }
 
         private void Ring(Vector3 at, float size)
@@ -480,22 +602,22 @@ namespace CW.Kex.Fx.Weather
                 if (strength < 0.05f) { QuadMesh.Hide(_wisp.Vertices, i, hidden); continue; }
                 Vector3 flat = w.At - eye;
                 flat.y = 0f;
-                if (w.Size <= 0f || flat.sqrMagnitude > 20f * 20f)
+                if (w.Size <= 0f || flat.sqrMagnitude > 26f * 26f)
                 {
                     // A new puff somewhere around, on open ground.
-                    Vector2 r = Random.insideUnitCircle * 16f;
+                    Vector2 r = Random.insideUnitCircle * 22f;
                     float top;
                     float x = eye.x + r.x, z = eye.z + r.y;
                     if (!_roof.TopAt(x, z, out top) || top > eye.y + 1.5f || top < eye.y - 6f) { w.Size = 0f; _wisps[i] = w; QuadMesh.Hide(_wisp.Vertices, i, hidden); continue; }
-                    w.At = new Vector3(x, top + Random.Range(0.25f, 0.55f), z);
-                    w.Size = Random.Range(1.6f, 3.2f);
+                    w.At = new Vector3(x, top + Random.Range(0.25f, 0.8f), z);
+                    w.Size = Random.Range(2f, 4.2f);
                     w.Phase = Random.value * 6.2832f;
                 }
                 w.At += wind * (0.35f * dt);
                 w.Phase += dt * 0.4f;
                 _wisps[i] = w;
                 float dist = (w.At - eye).magnitude;
-                float a = strength * 26f * Mathf.Clamp01((dist - 1.5f) / 3f) * Mathf.Clamp01((20f - dist) / 5f) * (0.6f + 0.4f * Mathf.Sin(w.Phase));
+                float a = strength * 34f * Mathf.Clamp01((dist - 2f) / 4f) * Mathf.Clamp01((26f - dist) / 6f) * (0.6f + 0.4f * Mathf.Sin(w.Phase));
                 if (a < 1f) { QuadMesh.Hide(_wisp.Vertices, i, hidden); continue; }
                 any = true;
                 QuadMesh.Set(_wisp.Vertices, _wisp.Colors, i, w.At, right, up, w.Size, w.Size * 0.35f, new Color32(190, 196, 206, (byte)a));
@@ -509,6 +631,8 @@ namespace CW.Kex.Fx.Weather
             _puddle.Destroy();
             _ripple.Destroy();
             _wisp.Destroy();
+            if (_water != null) _water.Destroy();
+            _water = null;
         }
     }
 }

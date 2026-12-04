@@ -167,6 +167,7 @@ namespace CW.Kex
         internal static string RainDetail => T("Rain detail", "Детализация дождя");
         internal static string RainOnLens => T("Raindrops on the screen", "Капли на экране");
         internal static string WetSurfaces => T("Wet surfaces", "Мокрые поверхности");
+        internal static string PuddleReflections => T("Reflections in puddles", "Отражения в лужах");
         internal static string WeatherVolume => T("Rain and thunder", "Дождь и гром");
         internal static string WeatherNote => T("The weather itself is picked in Create game: clear, rain or storm.", "Сама погода выбирается при создании игры: ясно, дождь или гроза.");
 

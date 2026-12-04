@@ -14,12 +14,15 @@ namespace CW.Kex.Fx.Weather
     /// </summary>
     internal sealed class GunRain
     {
-        private const int MaxBeads = 128;
-        private const float PerSecond = 55f;
+        private const int MaxBeads = 400;
+        /// <summary>The drop hanging from the muzzle has the last place in the drops and glints.</summary>
+        private const int Hanging = MaxBeads;
+        private const float PerSecond = 65f;
         private const int Budget = 900, PerMesh = 220;
         private const float RingLife = 0.09f;
-        // How far a drop runs before it is gone: short, so it never leaves a narrow part.
-        private const float MaxRun = 0.014f;
+        // How far a drop runs before it is gone: short, so it never leaves a narrow part; water
+        // coming down a side from the top runs a little further.
+        private const float MaxRun = 0.014f, RunnerRun = 0.03f;
         // Drops sit this far off the surface (in metres), enough for the depth test and no more.
         private const float Lift = 0.0005f;
         /// <summary>The least half-width of a bead on screen, in pixels.</summary>
@@ -37,7 +40,7 @@ namespace CW.Kex.Fx.Weather
         {
             internal Transform On;
             internal Vector3 Local, Normal;
-            internal float Born, Life, Hold, Size;
+            internal float Born, Life, Hold, Size, Run, Pull;
         }
 
         /// <summary>Points spread evenly over one mesh, read once: mesh data is slow to fetch.</summary>
@@ -49,9 +52,18 @@ namespace CW.Kex.Fx.Weather
         }
 
         private readonly Bead[] _beads = new Bead[MaxBeads];
-        private readonly Vector3[] _dropVertices = new Vector3[MaxBeads * 4], _trailVertices = new Vector3[MaxBeads * 4], _ringVertices = new Vector3[MaxBeads * 4];
-        private readonly Color32[] _dropColors = new Color32[MaxBeads * 4], _trailColors = new Color32[MaxBeads * 4], _ringColors = new Color32[MaxBeads * 4];
-        private readonly Mesh _dropMesh = QuadMesh.Make(MaxBeads), _trailMesh = QuadMesh.Make(MaxBeads), _ringMesh = QuadMesh.Make(MaxBeads);
+        private readonly Vector3[] _dropVertices = new Vector3[(MaxBeads + 1) * 4], _glintVertices = new Vector3[(MaxBeads + 1) * 4],
+            _trailVertices = new Vector3[MaxBeads * 4], _ringVertices = new Vector3[MaxBeads * 4];
+        private readonly Color32[] _dropColors = new Color32[(MaxBeads + 1) * 4], _glintColors = new Color32[(MaxBeads + 1) * 4],
+            _trailColors = new Color32[MaxBeads * 4], _ringColors = new Color32[MaxBeads * 4];
+        private readonly Mesh _dropMesh = QuadMesh.Make(MaxBeads + 1), _glintMesh = QuadMesh.Make(MaxBeads + 1), _trailMesh = QuadMesh.Make(MaxBeads), _ringMesh = QuadMesh.Make(MaxBeads);
+        /// <summary>The sky's highlight on each drop, added as light: what makes a bead read as water from across the room.</summary>
+        private readonly Material _glintMaterial = FxMaterials.WorldAdd(Procedural.Dot);
+
+        // The drop that gathers under the front of the gun, hangs, lets go and falls, again and again.
+        private Spot _muzzle;
+        private bool _haveMuzzle, _muzzleDirty = true;
+        private float _hangBorn = -1f, _hangGrow;
         private readonly Material _dropMaterial = FxMaterials.WorldBlend(Procedural.Droplet), _trailMaterial = FxMaterials.WorldBlend(Procedural.WetTrail),
             _ringMaterial = FxMaterials.WorldBlend(Procedural.Ring);
         private readonly List<Spot> _spots = new List<Spot>();
@@ -174,8 +186,8 @@ namespace CW.Kex.Fx.Weather
                 float ran = age - b.Hold, run = 0f, speed = 0f;
                 if (ran > 0f && steep > 0.25f)
                 {
-                    speed = 0.3f * steep * ran;
-                    run = Mathf.Min(0.5f * speed * ran, MaxRun);
+                    speed = b.Pull * steep * ran;
+                    run = Mathf.Min(0.5f * speed * ran, b.Run);
                 }
                 Vector3 lift = n * (Lift * unit);
                 Vector3 at = landed - uphill * (run * unit) + lift;
@@ -185,7 +197,7 @@ namespace CW.Kex.Fx.Weather
                     continue;
                 }
 
-                float fade = Mathf.Clamp01((b.Life - age) / 0.45f) * (1f - Mathf.Clamp01((run - MaxRun * 0.7f) / (MaxRun * 0.3f)));
+                float fade = Mathf.Clamp01((b.Life - age) / 0.45f) * (1f - Mathf.Clamp01((run - b.Run * 0.7f) / (b.Run * 0.3f)));
                 float grow = Mathf.Clamp01(0.5f + age / 0.05f);
                 // A running drop is long along its way, its round head below and a thin tail above.
                 float stretch = 1f + Mathf.Clamp01(speed / 0.05f) * 0.8f;
@@ -228,6 +240,7 @@ namespace CW.Kex.Fx.Weather
                 Vector3 dAcross = drawn.MultiplyVector(across), dUphill = drawn.MultiplyVector(uphill);
                 QuadMesh.Set(_dropVertices, _dropColors, i, centre, drawn.MultiplyVector(beadAcross), drawn.MultiplyVector(beadUp),
                     size / Mathf.Sqrt(stretch), size * stretch * Mathf.Lerp(0.72f, 1f, facing), colour);
+                Glint(i, at + n * (size * 0.35f), beadUp, beadAcross, size, drawn, eye, unit, fade * Mathf.Lerp(0.6f, 1f, facing), sky, flash, pixelsPerUnit);
 
                 if (run > 0.0005f)
                 {
@@ -256,6 +269,7 @@ namespace CW.Kex.Fx.Weather
                     QuadMesh.Hide(_ringVertices, i, hidden);
                 }
             }
+            if (Hang(toArms, drawn, eye, down, toArms.MultiplyVector(view.forward).normalized, unit, now, rate, baseLight, sky, flash, pixelsPerUnit, hidden)) any = true;
             if (!any && !_drawn)
             {
                 Show(false);
@@ -265,6 +279,7 @@ namespace CW.Kex.Fx.Weather
 
             var bounds = new Bounds(eye, Vector3.one * (20f * unit));
             QuadMesh.Upload(_dropMesh, _dropVertices, _dropColors, bounds);
+            QuadMesh.Upload(_glintMesh, _glintVertices, _glintColors, bounds);
             QuadMesh.Upload(_trailMesh, _trailVertices, _trailColors, bounds);
             QuadMesh.Upload(_ringMesh, _ringVertices, _ringColors, bounds);
             Show(any);
@@ -329,8 +344,115 @@ namespace CW.Kex.Fx.Weather
             return eye.localToWorldMatrix * Matrix4x4.Scale(new Vector3(1f, 1f, aspect)) * eye.worldToLocalMatrix;
         }
 
+        /// <summary>
+        /// The drop under the front of the gun: water running to the muzzle gathers there into a drop
+        /// that grows and stretches for a few seconds, lets go and falls, and the next one starts.
+        /// True when one is drawn.
+        /// </summary>
+        private bool Hang(Matrix4x4 toArms, Matrix4x4 drawn, Vector3 eye, Vector3 down, Vector3 ahead, float unit, float now, float rate,
+            float light, float sky, float flash, float pixelsPerUnit, Vector3 hidden)
+        {
+            if (_muzzleDirty) FindMuzzle(toArms, ahead, down, unit);
+            if (_haveMuzzle && _hangBorn < 0f && rate > 0.05f)
+            {
+                _hangBorn = now;
+                _hangGrow = Random.Range(2.2f, 4f);
+            }
+            float t = now - _hangBorn;
+            const float FallTime = 0.35f;
+            if (!_haveMuzzle || _hangBorn < 0f || _muzzle.On == null || t > _hangGrow + FallTime)
+            {
+                // The last one has fallen: another gathers only while it rains on the gun.
+                if (_hangBorn >= 0f && t > _hangGrow + FallTime) _hangBorn = -1f;
+                QuadMesh.Hide(_dropVertices, Hanging, hidden);
+                QuadMesh.Hide(_glintVertices, Hanging, hidden);
+                return false;
+            }
+            float size, stretch, fall = 0f, alpha = 1f;
+            if (t < _hangGrow)
+            {
+                float k = t / _hangGrow;
+                size = Mathf.Lerp(0.0012f, 0.0042f, k * (2f - k));
+                stretch = 1f + 0.65f * k * k;
+            }
+            else
+            {
+                float f = t - _hangGrow;
+                size = 0.0042f;
+                stretch = Mathf.Lerp(1.65f, 1.25f, f / FallTime);
+                fall = 4.9f * f * f;
+                alpha = Mathf.Clamp01((FallTime - f) / 0.12f);
+            }
+            Matrix4x4 m = toArms * _muzzle.On.localToWorldMatrix;
+            Vector3 tip = m.MultiplyPoint3x4(_muzzle.Local);
+            float s = size * unit;
+            Vector3 centre = tip + down * (s * stretch * 0.85f + fall * unit);
+            Vector3 toEye = eye - centre;
+            if (toEye.sqrMagnitude < 0.0004f * unit * unit) return false;
+            toEye.Normalize();
+            Vector3 hangUp = -down - toEye * Vector3.Dot(-down, toEye);
+            if (hangUp.sqrMagnitude < 0.01f) return false;
+            hangUp.Normalize();
+            Vector3 across = Vector3.Cross(toEye, hangUp);
+            Vector3 at = Front(drawn.MultiplyPoint3x4(centre), eye, unit);
+            s = Mathf.Max(s, MinPixels * (at - eye).magnitude / pixelsPerUnit);
+            byte l = (byte)(255f * light);
+            QuadMesh.Set(_dropVertices, _dropColors, Hanging, at, drawn.MultiplyVector(across), drawn.MultiplyVector(hangUp), s, s * stretch,
+                new Color32(l, l, (byte)Mathf.Min(255f, l * 1.04f), (byte)(240f * alpha)));
+            Glint(Hanging, centre, hangUp, across, s, drawn, eye, unit, alpha, sky, flash, pixelsPerUnit);
+            return true;
+        }
+
+        /// <summary>
+        /// Where water drips off the gun: the lowest point of its front end (the muzzle, a
+        /// suppressor, whatever sticks out furthest), as the gun is held now.
+        /// </summary>
+        private void FindMuzzle(Matrix4x4 toArms, Vector3 ahead, Vector3 down, float unit)
+        {
+            _muzzleDirty = false;
+            _haveMuzzle = false;
+            float front = float.MinValue;
+            for (int i = 0; i < _spots.Count; i++)
+            {
+                Spot s = _spots[i];
+                if (s.On == null || s.Part == null || !s.Part.enabled) continue;
+                front = Mathf.Max(front, Vector3.Dot((toArms * s.On.localToWorldMatrix).MultiplyPoint3x4(s.Local), ahead));
+            }
+            float lowest = float.MaxValue;
+            for (int i = 0; i < _spots.Count; i++)
+            {
+                Spot s = _spots[i];
+                if (s.On == null || s.Part == null || !s.Part.enabled) continue;
+                Vector3 p = (toArms * s.On.localToWorldMatrix).MultiplyPoint3x4(s.Local);
+                if (Vector3.Dot(p, ahead) < front - 0.02f * unit) continue;
+                float height = -Vector3.Dot(p, down);
+                if (height >= lowest) continue;
+                lowest = height;
+                _muzzle = s;
+                _haveMuzzle = true;
+            }
+        }
+
+        /// <summary>
+        /// The sky's highlight on drop <paramref name="i"/>: a small bright spot on the side of the dome
+        /// that faces up, added as light. Brighter under a lit sky, white in a flash.
+        /// </summary>
+        private void Glint(int i, Vector3 top, Vector3 beadUp, Vector3 beadAcross, float size, Matrix4x4 drawn, Vector3 eye, float unit, float strength, float sky, float flash, float pixelsPerUnit)
+        {
+            if (Probe > 0 || strength <= 0.01f)
+            {
+                QuadMesh.Hide(_glintVertices, i, eye - beadUp * (900f * unit));
+                return;
+            }
+            Vector3 centre = Front(drawn.MultiplyPoint3x4(top + beadUp * (size * 0.36f) - beadAcross * (size * 0.26f)), eye, unit);
+            float half = Mathf.Max(size * 0.2f, 1f * (centre - eye).magnitude / pixelsPerUnit);
+            byte a = (byte)(255f * Mathf.Clamp01(strength * Mathf.Lerp(0.35f, 0.6f, sky) + flash * 0.4f));
+            QuadMesh.Set(_glintVertices, _glintColors, i, centre, drawn.MultiplyVector(beadAcross), drawn.MultiplyVector(beadUp), half, half, new Color32(255, 255, 255, a));
+        }
+
         private void HideAll(int i, Vector3 hidden)
         {
+            QuadMesh.Hide(_glintVertices, i, hidden);
             QuadMesh.Hide(_dropVertices, i, hidden);
             QuadMesh.Hide(_trailVertices, i, hidden);
             QuadMesh.Hide(_ringVertices, i, hidden);
@@ -359,6 +481,7 @@ namespace CW.Kex.Fx.Weather
             Part(_trailMesh, _trailMaterial);
             Part(_ringMesh, _ringMaterial);
             _dropRenderer = Part(_dropMesh, _dropMaterial);
+            Part(_glintMesh, _glintMaterial);
             _probeShown = 0;
             Transform t = _holder.transform;
             t.parent = arms;
@@ -398,6 +521,8 @@ namespace CW.Kex.Fx.Weather
         /// <summary>One drop arrives: on a spot that faces the sky and the eye, so it is a drop the player can see.</summary>
         private void Land(Camera cam, Vector3 eye, float now, Matrix4x4 squash)
         {
+            // About one in four is water coming down a side of the gun from the top, not a new drop.
+            bool runner = Random.value < 0.25f;
             for (int attempt = 0; attempt < 10; attempt++)
             {
                 Spot s = _spots[Random.Range(0, _spots.Count)];
@@ -407,25 +532,52 @@ namespace CW.Kex.Fx.Weather
                 float length = n.magnitude;
                 if (length < 0.000001f) continue;
                 n /= length;
-                if (n.y < 0.2f) continue;
+                // Rain lands on what faces the sky; water that gathered on top comes down the sides.
+                if (runner ? (n.y < -0.15f || n.y > 0.55f) : n.y < 0.2f) continue;
                 Vector3 at = m.MultiplyPoint3x4(s.Local);
                 if (Vector3.Dot(n, eye - at) <= 0f) continue;
                 Vector3 seen = cam.WorldToViewportPoint(squash.MultiplyPoint3x4(at));
                 if (seen.z <= 0f || seen.x < -0.05f || seen.x > 1.05f || seen.y < -0.05f || seen.y > 1.05f) continue;
 
-                _beads[_nextBead] = new Bead
-                {
-                    On = s.On,
-                    Local = s.Local,
-                    Normal = s.Normal,
-                    Born = now,
-                    Life = Random.Range(1.6f, 3.4f),
-                    Hold = Random.Range(0.3f, 1.2f),
-                    Size = Random.value < 0.22f ? Random.Range(0.0026f, 0.0036f) : Random.Range(0.0013f, 0.0024f)
-                };
+                _beads[_nextBead] = runner ? Runner(s, now) : Sitter(s, n, now);
                 _nextBead = (_nextBead + 1) % MaxBeads;
                 return;
             }
+        }
+
+        /// <summary>
+        /// A drop landing from the sky. On the flat top of the gun it stays, and a wet gun gathers a
+        /// crowd of them, small and big; on a slope it holds a moment and runs.
+        /// </summary>
+        private static Bead Sitter(Spot s, Vector3 n, float now)
+        {
+            float pick = Random.value;
+            float size;
+            if (pick < 0.08f) size = Random.Range(0.0038f, 0.0052f);
+            else if (pick < 0.3f) size = Random.Range(0.0025f, 0.0037f);
+            else size = Random.Range(0.0011f, 0.0024f);
+            bool flat = n.y > 0.8f;
+            float life = flat ? Random.Range(5f, 12f) : Random.Range(1.8f, 3.6f);
+            return new Bead
+            {
+                On = s.On, Local = s.Local, Normal = s.Normal, Born = now, Size = size,
+                Life = life,
+                Hold = flat ? life : Random.Range(0.3f, 1.2f),
+                Run = MaxRun, Pull = 0.3f
+            };
+        }
+
+        /// <summary>Water coming down a side of the gun: a bigger drop that lets go at once and runs, leaving a wet line.</summary>
+        private static Bead Runner(Spot s, float now)
+        {
+            return new Bead
+            {
+                On = s.On, Local = s.Local, Normal = s.Normal, Born = now,
+                Size = Random.Range(0.0026f, 0.0042f),
+                Life = Random.Range(2.5f, 4.5f),
+                Hold = Random.Range(0.05f, 0.4f),
+                Run = RunnerRun, Pull = Random.Range(0.08f, 0.14f)
+            };
         }
 
         /// <summary>
@@ -458,6 +610,8 @@ namespace CW.Kex.Fx.Weather
                 if (Lands(parts[i])) signature = unchecked(signature * 31 + parts[i].GetInstanceID());
             if (signature == _signature) return;
             _signature = signature;
+            _muzzleDirty = true;
+            _hangBorn = -1f;
             if (Explain) Tell(arms);
             if (_meshes.Count > 96) _meshes.Clear();
 
@@ -492,7 +646,7 @@ namespace CW.Kex.Fx.Weather
                 }
                 found.Add(samples);
                 from.Add(part);
-                total += Area(samples, part, skin != null);
+                total += Weight(samples, part, skin != null);
             }
 
             _spots.Clear();
@@ -503,7 +657,7 @@ namespace CW.Kex.Fx.Weather
                 var skin = part as SkinnedMeshRenderer;
                 Transform[] bones = skin != null ? skin.bones : null;
                 // Each part gets landing points by its share of the whole surface: a rifle's body many, a screw none to speak of.
-                int take = Mathf.Clamp(Mathf.RoundToInt(Budget * Area(samples, part, skin != null) / Mathf.Max(total, 0.000001f)), 4, samples.Local.Length);
+                int take = Mathf.Clamp(Mathf.RoundToInt(Budget * Weight(samples, part, skin != null) / Mathf.Max(total, 0.000001f)), 4, samples.Local.Length);
                 for (int k = 0; k < take; k++)
                 {
                     Transform on = bones == null ? part.transform : (samples.Bone[k] < bones.Length ? bones[samples.Bone[k]] : null);
@@ -555,6 +709,15 @@ namespace CW.Kex.Fx.Weather
             if (part == null || !part.enabled || !(part is SkinnedMeshRenderer || part is MeshRenderer)) return false;
             Material m = part.sharedMaterial;
             return m != null && m.renderQueue < 2500;
+        }
+
+        /// <summary>
+        /// A part's share of the rain: its area, three times over for the gun itself (rigid parts)
+        /// against the arms and gloves (skinned), where water soaks in and shows little.
+        /// </summary>
+        private static float Weight(Samples samples, Renderer part, bool skinned)
+        {
+            return Area(samples, part, skinned) * (skinned ? 1f : 3f);
         }
 
         private static float Area(Samples samples, Renderer part, bool skinned)
@@ -673,6 +836,8 @@ namespace CW.Kex.Fx.Weather
         {
             if (_holder != null) Object.Destroy(_holder);
             Object.Destroy(_dropMesh);
+            Object.Destroy(_glintMesh);
+            Object.Destroy(_glintMaterial);
             Object.Destroy(_trailMesh);
             Object.Destroy(_ringMesh);
             Object.Destroy(_dropMaterial);

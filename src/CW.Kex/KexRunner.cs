@@ -17,11 +17,17 @@ namespace CW.Kex
         }
 
         // -kexmute on the command line: unattended test runs at night stay silent.
-        private static readonly bool Mute = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-kexmute") >= 0;
+        internal static readonly bool Mute = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-kexmute") >= 0;
 
         private void LateUpdate()
         {
-            if (Mute && AudioListener.volume != 0f) AudioListener.volume = 0f;
+            if (Mute)
+            {
+                // While the self-test records the match's sound, its tap on the listener keeps the run silent
+                // instead: the mix is only there to record with the game's volume up.
+                float want = Diagnostics.MixTap.Silencing ? 1f : 0f;
+                if (AudioListener.volume != want) AudioListener.volume = want;
+            }
             try { Fx.Weather.WeatherDirector.LateTick(); }
             catch (System.Exception e)
             {

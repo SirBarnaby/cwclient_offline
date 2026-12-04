@@ -115,9 +115,9 @@ namespace CW.Kex.Fx.Audio
                 cutoff = FarSound.Cutoff(Kind, distance, _gameMin);
             }
 
-            // Audio HDR: lowered through the volume (works even where Unity never runs this filter).
-            float cut = Loudness.Lower(_volume, s, Kind, distance, own, Silenced);
-            cutoff = Mathf.Min(cutoff, Loudness.Dull(cut));
+            // Audio HDR: lowered through the volume only (works even where Unity never runs this filter).
+            // It never dulls: a quieter world stays clear, the grenade's muffle is the game's alone.
+            Loudness.Lower(_volume, s, Kind, distance, own, Silenced);
 
             // What reaches the filter: the raw sound, or (where Unity applies volume and distance first) the heard one.
             bool post = VoiceStats.PostVolume;

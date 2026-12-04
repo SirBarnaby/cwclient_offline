@@ -5,7 +5,7 @@ using CW.Bots.Nav;
 using HarmonyLib;
 using UnityEngine;
 
-[assembly: System.Reflection.AssemblyVersion("3.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.4.1.0")]
 
 namespace CW.Bots
 {
@@ -13,7 +13,7 @@ namespace CW.Bots
     public class Plugin : BaseUnityPlugin
     {
         internal const string Guid = "com.cw.bots";
-        internal const string Version = "3.4.0";
+        internal const string Version = "3.4.1";
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<bool> AutoBake;

@@ -33,7 +33,8 @@ namespace CW.Kex.Fx.Audio
             if (now < _next) return;
             _next = now + 0.5f;
 
-            ClientNetPlayer me = Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            // Out of a match there is no player (the game's Peer is not even made yet in the menu, and asking for it throws).
+            ClientNetPlayer me = FxHost.InMatch ? LocalPlayer() : null;
             AudioLowPassFilter live = null;
             if (me != null)
             {
@@ -47,12 +48,24 @@ namespace CW.Kex.Fx.Audio
             {
                 float fade = Mathf.Max(0.01f, Fade(me));
                 float over = Timer(me) + 21000f / (2200f * fade) + 1f;
-                if (now > over || !FxHost.InMatch) Open(live, FxHost.InMatch ? "its time was up" : "the match is over");
+                if (now > over) Open(live, "its time was up");
             }
 
             if (FxHost.Ear != null) Sweep(FxHost.Ear.gameObject, live);
             AudioListener game = FxHost.FindListener();
             if (game != null && (FxHost.Ear == null || game.gameObject != FxHost.Ear.gameObject)) Sweep(game.gameObject, live);
+        }
+
+        private static ClientNetPlayer LocalPlayer()
+        {
+            try
+            {
+                return Peer.ClientGame != null ? Peer.ClientGame.LocalPlayer : null;
+            }
+            catch (System.NullReferenceException)
+            {
+                return null;
+            }
         }
 
         /// <summary>Any closed low-pass on an ear's object other than the live grenade muffle is left over from an earlier player.</summary>

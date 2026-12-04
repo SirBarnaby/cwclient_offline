@@ -233,7 +233,10 @@ namespace CW.Bots
         internal void Adopt(NavGrid grid)
         {
             var spawns = NavBaker.SpawnGrounds(Mask);
-            int gone = grid.Tidy(spawns);
+            string lakes;
+            var underWater = Water.Finder(Mask, out lakes);
+            int gone = grid.Tidy(spawns, underWater);
+            if (grid.Drowned > 0) Plugin.Log.LogInfo("nav for " + grid.Map + ": " + grid.Drowned + " places under water left out (water: " + lakes + ")");
             if (gone > 0 || grid.Regions > 1 || grid.Mended > 0)
                 Plugin.Log.LogInfo("nav for " + grid.Map + ": " + grid.Mended + " one-way level links given their way back, "
                                    + gone + " places nobody can get to from a spawn point (or walk out of) taken off the map, "

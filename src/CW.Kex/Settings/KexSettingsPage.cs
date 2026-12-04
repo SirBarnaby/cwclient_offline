@@ -224,6 +224,7 @@ namespace CW.Kex.Settings
             Choice(gui, Text.RainDetail, KexConfig.RainQuality, Text.LowMediumHigh);
             Check(gui, Text.RainOnLens, KexConfig.ScreenDrops);
             Check(gui, Text.WetSurfaces, KexConfig.WetSurfaces);
+            Check(gui, Text.PuddleReflections, KexConfig.PuddleReflections);
             Slide(gui, Text.WeatherVolume, KexConfig.WeatherVolume, 0f, 1f, Percent(KexConfig.WeatherVolume.Value), 0.01f);
             Note(gui, Text.WeatherNote);
         }

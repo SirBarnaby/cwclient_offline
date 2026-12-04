@@ -6,7 +6,7 @@ namespace CW.Kex.Fx
     /// <summary>Small textures and sounds made in code, so the effects need no asset files.</summary>
     internal static class Procedural
     {
-        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet, _droplet, _trail, _puddle, _haze;
+        private static Texture2D _streak, _ring, _dot, _crown, _bead, _ripple, _beam, _clouds, _sheet, _droplet, _trail, _puddle, _haze, _black;
 
         /// <summary>A rain streak: thin, bright in the middle, fading to both ends.</summary>
         internal static Texture2D Streak
@@ -261,6 +261,16 @@ namespace CW.Kex.Fx
                     float wet = Mathf.Clamp01((1.25f - r) / 0.25f) * 0.35f;
                     return new Color(1f, 1f, 1f, Mathf.Max(pool * pool * (3f - 2f * pool), wet));
                 });
+            }
+        }
+
+        /// <summary>Plain black: a picture that adds nothing.</summary>
+        internal static Texture2D Black
+        {
+            get
+            {
+                if (_black != null) return _black;
+                return _black = Paint(2, 2, delegate { return Color.black; });
             }
         }
 

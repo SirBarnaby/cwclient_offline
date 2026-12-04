@@ -20,7 +20,8 @@
 #      raises or resizes anything.
 #   5. Waits for the game to exit by itself (hard limit -MaxMinutes: asks it to close, then ends it).
 #   6. Notes whether the three plugin settings files still match -CfgBefore (nothing is restored),
-#      copies report.txt, the logs and the PNGs to <OutDir>, and puts the saved screen mode back.
+#      copies report.txt, the logs, the PNGs and the recordings the run made (the record stage's
+#      mix, cue sheet, motion log and clips) to <OutDir>, and puts the saved screen mode back.
 #
 # With -Desktop <name> the game does not start on the desktop you are looking at. The script makes a
 # second, private desktop in the same Windows session (CreateDesktop) and starts the launcher on it
@@ -261,6 +262,7 @@ try {
     }
 
     # --- flag + launch (detached through WMI, hidden console)
+    $runStart = Get-Date
     [IO.File]::WriteAllBytes((Join-Path $game 'BepInEx\config\kex-selftest.flag'), [byte[]]@())
     if ($StartMinimised) {
         $launcher = Join-Path $OutDir 'hidden-launch.cmd'
@@ -441,6 +443,10 @@ finally {
         if (Test-Path $src) { Copy-Item $src $OutDir -Force }
     }
     Get-ChildItem (Join-Path $game 'BepInEx\kex-selftest') -Filter *.png -ErrorAction SilentlyContinue | Copy-Item -Destination $OutDir -Force
+    # The recordings this run made; older ones (a clip is tens of megabytes) stay where they are.
+    Get-ChildItem (Join-Path $game 'BepInEx\kex-selftest') -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -ge $runStart -and $_.Extension -in '.wav', '.csv', '.rgb', '.txt' -and $_.Name -ne 'report.txt' } |
+        Copy-Item -Destination $OutDir -Force
     $out = Join-Path $game 'CWClient_Data\output_log.txt'
     if (Test-Path $out) { Copy-Item $out $OutDir -Force }
 

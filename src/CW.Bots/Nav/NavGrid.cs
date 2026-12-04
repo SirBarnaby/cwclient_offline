@@ -125,6 +125,39 @@ namespace CW.Bots.Nav
         /// <summary>Level walking links given their way back by the last <see cref="Tidy"/> (for the nav log line).</summary>
         internal int Mended { get; private set; }
 
+        /// <summary>Places under water at the last <see cref="Tidy"/> (they lose their links, so the tidy takes them off).</summary>
+        internal int Drowned { get; private set; }
+
+        /// <summary>Unlinks every place under water: nothing leads there and nothing leads out.</summary>
+        private int CutOffUnderWater(System.Func<Vector3, bool> underWater)
+        {
+            if (Count == 0 || LinkTo == null) return 0;
+            var wet = new bool[Count];
+            int drowned = 0;
+            for (int i = 0; i < wet.Length; i++)
+                if (underWater(Pos[i])) { wet[i] = true; drowned++; }
+            if (drowned == 0) return 0;
+            var start = new int[Count + 1];
+            var to = new List<int>(LinkTo.Length);
+            var flags = new List<byte>(LinkTo.Length);
+            for (int i = 0; i < Count; i++)
+            {
+                start[i] = to.Count;
+                if (wet[i]) continue;
+                for (int k = LinkStart[i]; k < LinkStart[i + 1]; k++)
+                {
+                    if (wet[LinkTo[k]]) continue;
+                    to.Add(LinkTo[k]);
+                    flags.Add(LinkFlags[k]);
+                }
+            }
+            start[Count] = to.Count;
+            LinkStart = start;
+            LinkTo = to.ToArray();
+            LinkFlags = flags.ToArray();
+            return drowned;
+        }
+
         /// <summary>Gives every level walking link its way back (see <see cref="Core.NavPrune.MendOneWay"/>).</summary>
         private int MendOneWay()
         {
@@ -138,10 +171,11 @@ namespace CW.Bots.Nav
         /// Takes away the places nobody can walk out of or to, and numbers the regions. Done for a
         /// fresh bake and for a grid read from the cache alike (it is quick). Returns how many places went.
         /// </summary>
-        internal int Tidy(IList<Vector3> spawns = null)
+        internal int Tidy(IList<Vector3> spawns = null, System.Func<Vector3, bool> underWater = null)
         {
             _lowest = float.NaN;
             Mended = MendOneWay();
+            Drowned = underWater == null ? 0 : CutOffUnderWater(underWater);
             bool[] keep;
             int[] region;
             int[] from = null;

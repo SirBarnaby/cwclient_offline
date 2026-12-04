@@ -9,8 +9,8 @@ namespace CW.Kex.Fx.Audio
     /// 6 dB for each doubling of distance) and the <see cref="HdrWindow"/> decides how far it drops:
     /// right after a shot the quiet world (wind, birds, footsteps, reloads, far voices) is gone and
     /// comes back over two to three seconds, longer after a louder bang; in a heavy firefight only
-    /// the guns are left. Sounds are lowered through their own volume, so this works whether or not
-    /// Unity runs the voices' filters; where it does, a lowered sound is also dulled.
+    /// the guns are left. Sounds are lowered through their own volume only, so this works whether or
+    /// not Unity runs the voices' filters, and the world gets quieter without getting muddy.
     /// </summary>
     internal static class Loudness
     {
@@ -59,16 +59,6 @@ namespace CW.Kex.Fx.Audio
             return Window.Cut(level, _strength, most);
         }
 
-        /// <summary>The highest frequency (Hz) left of a sound lowered by <paramref name="cutDb"/>: a stunned ear loses the highs first.</summary>
-        internal static float Dull(float cutDb)
-        {
-            float d = Mathf.Clamp01(cutDb / 36f);
-            if (d <= 0.02f) return 22050f;
-            return Mathf.Exp(Mathf.Lerp(LogFull, LogDull, d * d));
-        }
-
-        private static readonly float LogFull = Mathf.Log(22050f), LogDull = Mathf.Log(1800f);
-
         /// <summary>
         /// Lowers <paramref name="source"/> (kept in <paramref name="volume"/>) for the loudness of the
         /// moment; returns the cut in dB. One rule for the voices and the sounds of the place.
@@ -79,9 +69,6 @@ namespace CW.Kex.Fx.Audio
             volume.Apply(source, cut);
             return cut;
         }
-
-        /// <summary>How far the wind and rain of the place are dulled now (Hz).</summary>
-        internal static float AmbientCutoff => Dull(CutDb(SoundKind.Ambient, AtOneMetre[(int)SoundKind.Ambient], false));
 
         /// <summary>A shot at <paramref name="at"/>; <paramref name="own"/> for the player's own gun, <paramref name="silenced"/> with a suppressor on.</summary>
         internal static void Gunshot(Vector3 at, bool own, bool silenced)

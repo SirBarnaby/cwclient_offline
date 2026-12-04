@@ -19,7 +19,7 @@ namespace CW.Kex.Fx.Weather
         // How much of the world one copy of the streak picture covers, across and down.
         private static readonly float[] Across = { 3f, 5f, 9f }, Down = { 4f, 6.5f, 11f };
         private static readonly float[] Fall = { 11.5f, 10.5f, 9.5f };
-        private static readonly float[] Alpha = { 46f, 62f, 78f };
+        private static readonly float[] Alpha = { 58f, 80f, 104f };
         private static readonly float[] RowAt = { -1f, -0.45f, 0.5f, 1f };
 
         private readonly Mesh _mesh;
