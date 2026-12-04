@@ -66,6 +66,7 @@ namespace CW.Kex.Couch
         {
             int pad = Pad(player);
             if (pad >= 0) return Text.CouchGamepad(pad + 1);
+            if (player > 1 && SelfTest.SelfTest.CouchTest) return "the self-test's own keys";
             string k = Keyboard(player), m = Mouse(player);
             if (k.Length == 0 && m.Length == 0) return player == 1 ? Text.CouchPcKeys : Text.CouchNothing;
             string kn = k.Length > 0 ? CouchRaw.NameOf(k, false) : string.Empty, mn = m.Length > 0 ? CouchRaw.NameOf(m, true) : string.Empty;

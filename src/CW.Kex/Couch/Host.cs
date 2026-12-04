@@ -27,6 +27,10 @@ namespace CW.Kex.Couch
         private static readonly IntPtr[] CopyWindows = new IntPtr[3];
         private static readonly string[] Stage = new string[3];
         private static readonly string[] Nick = new string[3];
+        private static readonly float[] Started = new float[3];
+        private static readonly bool[] Answered = new bool[3];
+        /// <summary>A copy that has not said a word by then is not running CW Kex: it is closed.</summary>
+        private const float SilentLimit = 150f;
         private static IntPtr _window;
         private static Win32.Rect _screen, _tile;
         private static string _savedScreen = string.Empty;
@@ -174,10 +178,26 @@ namespace CW.Kex.Couch
         internal static void Quitting()
         {
             if (!Running) return;
-            // The other copies close when they see this, or when this copy is gone.
+            // The other copies close when they see this, or when this copy is gone. One that never
+            // answered would not see it either.
             _endAt = Time.realtimeSinceStartup;
             Write();
+            for (int i = 0; i < Copies.Length; i++)
+                if (!Answered[i]) EndCopy(i, "it never answered");
             Couch.RestoreSavedScreen(_savedScreen);
+        }
+
+        private static void EndCopy(int i, string why)
+        {
+            Process c = Copies[i];
+            if (c == null) return;
+            try
+            {
+                if (c.HasExited) return;
+                Plugin.Log.LogWarning("split screen: player " + (i + 2) + "'s copy is ended: " + why);
+                c.Kill();
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("split screen: ending player " + (i + 2) + "'s copy: " + e.Message); }
         }
 
         // ------------------------------------------------------------------ the other copies
@@ -210,7 +230,15 @@ namespace CW.Kex.Couch
                 };
                 // The game asks Windows for admin rights; a copy started from here runs with this copy's rights instead.
                 psi.EnvironmentVariables["__COMPAT_LAYER"] = "RunAsInvoker";
+                // BepInEx's loader marks the process it loaded into; a copy that inherits the mark skips
+                // loading, and would be the plain game with no split screen in it.
+                var marks = new List<string>();
+                foreach (string key in psi.EnvironmentVariables.Keys)
+                    if (key.StartsWith("DOORSTOP_", StringComparison.OrdinalIgnoreCase)) marks.Add(key);
+                foreach (string key in marks) psi.EnvironmentVariables.Remove(key);
                 Copies[i] = Process.Start(psi);
+                Started[i] = Time.realtimeSinceStartup;
+                Answered[i] = false;
                 Stage[i] = "starting";
                 Plugin.Log.LogInfo("split screen: started player " + player + "'s copy (" + CouchPlan.Describe(player) + ") at " + r.Left + "," + r.Top + " " + r.Width + "x" + r.Height
                                    + (Copies[i] != null ? ", process " + Copies[i].Id : string.Empty));
@@ -233,8 +261,15 @@ namespace CW.Kex.Couch
                     CopyWindows[i] = new IntPtr(seat.Int("window", 0));
                     Stage[i] = seat["stage"];
                     Nick[i] = seat["nick"];
+                    Answered[i] = true;
                 }
                 Process c = Copies[i];
+                if (!Answered[i] && c != null && Time.realtimeSinceStartup - Started[i] > SilentLimit)
+                {
+                    EndCopy(i, "it did not answer within " + SilentLimit + " s (CW Kex did not load in it?)");
+                    Stage[i] = "failed";
+                    Restarts[i] = 2;
+                }
                 bool gone;
                 try { gone = c == null || c.HasExited; }
                 catch (Exception) { gone = true; }
