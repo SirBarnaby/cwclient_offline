@@ -34,6 +34,21 @@ namespace CW.Kex.Couch
         private static float _readySince = -1f;
         private static string _stage = "starting";
 
+        /// <summary>Tests: where this copy is (starting, signing, menu, joining, match), and why it is not free to join.</summary>
+        internal static string StageNow { get { return _stage; } }
+        internal static string FreeNow
+        {
+            get
+            {
+                try
+                {
+                    return "profile " + LoadProfile.profileLoaded + ", splash " + LoadProfile.splashScreenOn + ", menu " + MenuUp()
+                           + ", connections " + Network.connections.Length + ", peer " + Peer.PeerType;
+                }
+                catch (Exception e) { return e.GetType().Name; }
+            }
+        }
+
         internal static int HostMatch { get { return _host == null ? 0 : _host.Int("match", 0); } }
         internal static int HostPort { get { return _host == null ? 0 : _host.Int("port", 0); } }
 

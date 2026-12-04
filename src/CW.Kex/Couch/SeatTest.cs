@@ -59,6 +59,8 @@ namespace CW.Kex.Couch
             r.Append("messages=").Append(CouchMessages.Counts).Append('\n');
             r.Append("screen=").Append(Screen.width).Append('x').Append(Screen.height).Append('\n');
             r.Append("nick=").Append(Nick()).Append('\n');
+            r.Append("stage=").Append(SeatSide.StageNow).Append('\n');
+            r.Append("free=").Append(SeatSide.FreeNow).Append('\n');
             Vector2 engine = CouchInput.EngineMouse;
             r.Append("engine=").Append((int)engine.x).Append(',').Append((int)engine.y).Append('\n');
             r.Append("click=").Append((int)CouchInput.LastClickAt.x).Append(',').Append((int)CouchInput.LastClickAt.y).Append('\n');

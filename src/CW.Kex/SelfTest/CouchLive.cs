@@ -140,6 +140,8 @@ namespace CW.Kex.SelfTest
             until = Time.realtimeSinceStartup + 240f;
             while (!AllSeats("menu") && Couch.Host.Running && Time.realtimeSinceStartup < until && !LiveStop()) yield return Wait(1f);
             if (LiveStop()) yield break;
+            for (int p = 2; p <= LivePlayers; p++)
+                Line("player " + p + ": player one sees stage \"" + Couch.Host.StageOf(p) + "\"; the copy says \"" + SeatText(p, "stage") + "\" (" + SeatText(p, "free") + ")");
             if (!Check("every player's copy signed in and is in its main menu", AllSeats("menu"))) { _liveStopped = true; Couch.Host.End("live test"); yield break; }
             yield return Wait(4f);
             yield return LiveDesktop("live-02-split-menu", 2560);
