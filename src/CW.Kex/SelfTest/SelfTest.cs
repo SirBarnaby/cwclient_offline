@@ -1051,6 +1051,8 @@ namespace CW.Kex.SelfTest
                 foreach (string line in File.ReadAllLines(report)) if (line != "end=1") Line("  seat 2: " + line);
                 Check("player two's soldier ran on its own keyboard: " + seat["moved"] + " m", seat.Float("moved", 0f) > 3f);
                 Check("player two's view turned with its own mouse: " + seat["turned"] + " degrees", Mathf.Abs(seat.Float("turned", 0f)) > 20f);
+                if (GunGame.GunGameServer.Active)
+                    Check("player two's gun game level shows on its own screen (" + seat["gungame"] + ")", seat.Int("gungame", -1) >= 0);
             }
 
             Step("split screen end");

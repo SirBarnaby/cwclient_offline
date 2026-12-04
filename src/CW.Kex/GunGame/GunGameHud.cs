@@ -41,7 +41,7 @@ namespace CW.Kex.GunGame
         [HarmonyPostfix]
         private static void FormsGameGUIPostfix()
         {
-            if (!GunGameServer.Active) { Pending.Clear(); return; }
+            if (!GunGameView.Active) { Pending.Clear(); return; }
             try
             {
                 // Not over the loading card: it stays up until the player presses READY.
@@ -91,19 +91,19 @@ namespace CW.Kex.GunGame
             }
             if (me == int.MinValue || Peer.HardcoreMode && !LocalAlive()) return;
 
-            int level = GunGameServer.LevelOf(me);
-            int gun = GunGameServer.GunAt(level);
+            int level = GunGameView.LevelOf(me);
+            int gun = GunGameView.GunAt(level);
             bool last = level >= GunPaths.Levels - 1;
             Color keep = gui.color;
 
             // Level strip, centred above the XP bars.
             if (LocalAlive())
             {
-                string kills = GunGameServer.KillsPerGun > 1 && !last
-                    ? "   " + Text.Kills + " " + GunGameServer.KillsOnCurrentGun(me) + "/" + GunGameServer.KillsPerGun
+                string kills = GunGameView.KillsPerGun > 1 && !last
+                    ? "   " + Text.Kills + " " + GunGameView.KillsOnCurrentGun(me) + "/" + GunGameView.KillsPerGun
                     : string.Empty;
                 string strip = Text.GunGameUpper + "   " + Text.Level + " " + (level + 1) + "/" + GunPaths.Levels + "   " + GunGameServer.GunName(gun) + kills
-                               + (last ? "   " + Text.FinalGun.ToUpper() : "   " + Text.Next + ": " + GunGameServer.GunName(GunGameServer.GunAt(level + 1)));
+                               + (last ? "   " + Text.FinalGun.ToUpper() : "   " + Text.Next + ": " + GunGameServer.GunName(GunGameView.GunAt(level + 1)));
                 float w = gui.CalcWidth(strip, gui.fontDNC57, 16) + 24f;
                 gui.color = new Color(1f, 1f, 1f, 0.9f);
                 gui.TextFieldBacgr(new Rect((Screen.width - w) / 2f, Screen.height - 44f, w, 22f), strip, 16, last ? "#ff9314" : "#ffffff", TextAnchor.UpperCenter, 0.6f);
@@ -121,7 +121,7 @@ namespace CW.Kex.GunGame
                 gui.BeginGroup(new Rect(Screen.width - tex.width, (Screen.height - gui.Height) / 2 + 160, tex.width, tex.height));
                 gui.Picture(new Vector2(0f, 0f), tex);
                 gui.TextLabel(new Rect(0f, 0f, tex.width, 18f), _bannerUp ? Text.LevelUp : Text.LevelLost, 10, _bannerUp ? "#fe7800_Micra" : "#ff3c3c_Micra", TextAnchor.MiddleCenter);
-                gui.TextLabel(new Rect(-6f, 14f, 200f, 40f), GunGameServer.GunName(GunGameServer.GunAt(_bannerLevel)), 16, "#ffffff", TextAnchor.MiddleCenter);
+                gui.TextLabel(new Rect(-6f, 14f, 200f, 40f), GunGameServer.GunName(GunGameView.GunAt(_bannerLevel)), 16, "#ffffff", TextAnchor.MiddleCenter);
                 gui.TextLabel(new Rect(25f, 16f, 200f, 40f), (_bannerLevel + 1).ToString(), 22, "#ffffff", TextAnchor.UpperRight);
                 gui.TextLabel(new Rect(223f, 26f, 200f, 40f), "/" + GunPaths.Levels, 17, "#ffffff");
                 gui.EndGroup();

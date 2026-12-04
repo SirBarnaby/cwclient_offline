@@ -85,10 +85,15 @@ namespace CW.Kex.Couch
             Report.Append("wframes=").Append(_keysSeen).Append(" of ").Append(_frames).Append('\n');
             Report.Append("messages=").Append(CouchMessages.Counts).Append('\n');
             Report.Append("screen=").Append(Screen.width).Append('x').Append(Screen.height).Append('\n');
+            ClientNetPlayer me = Me;
+            int id = me != null ? (int)me.ID : -1;
+            Report.Append("gungame=").Append(GunGame.GunGameView.Active && id >= 0 ? GunGame.GunGameView.LevelOf(id) : -1).Append('\n');
             Report.Append("end=1\n");
             try
             {
                 Directory.CreateDirectory(Dir);
+                // What this player sees, for a person to look at afterwards (saved at the end of the frame).
+                Application.CaptureScreenshot(Path.Combine(Dir, "seat" + Couch.Seat + "-view.png"));
                 File.WriteAllText(Path.Combine(Dir, "seat" + Couch.Seat + ".txt"), Report.ToString());
             }
             catch (IOException e) { Plugin.Log.LogWarning("split screen test: report not saved: " + e.Message); }

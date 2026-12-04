@@ -145,6 +145,7 @@ namespace CW.Kex.Couch
                 Plugin.Log.LogInfo("split screen: following player one's split screen (" + link["players"] + " players)");
             }
             _host = link;
+            GunGame.GunGameView.Follow(link["gunlevels"], HostGuns);
             Players = Mathf.Clamp(link.Int("players", 2), 2, 4);
             _stacked = link.Int("stacked", 0) != 0;
             _screen = new Win32.Rect { Left = link.Int("screen.left", 0), Top = link.Int("screen.top", 0), Right = link.Int("screen.right", 1920), Bottom = link.Int("screen.bottom", 1080) };

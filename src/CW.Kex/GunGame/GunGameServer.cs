@@ -58,8 +58,12 @@ namespace CW.Kex.GunGame
             return KillsOnGun.TryGetValue(playerId, out n) ? n : 0;
         }
 
+        /// <summary>Every player's level, for the split-screen players' copies.</summary>
+        internal static string Share() { return GunGameView.Share(Levels); }
+
         private static void ForgetProgress()
         {
+            GunGameView.Changes++;
             Levels.Clear();
             KillsOnGun.Clear();
             PendingSwaps.Clear();
@@ -308,6 +312,7 @@ namespace CW.Kex.GunGame
                 if (have < _killsPerGun)
                 {
                     KillsOnGun[k] = have;
+                    GunGameView.Changes++;
                     return;
                 }
             }
@@ -333,6 +338,7 @@ namespace CW.Kex.GunGame
             Equip(p); // the next spawn brings this gun
             KexMatch.RaiseGunLevelChanged(id, old, level);
             GunGameHud.OnLevelChanged(id, old, level);
+            GunGameView.Changes++;
             if (swap && !PendingSwaps.Exists(w => w.Id == id)) PendingSwaps.Add(new Swap { Id = id });
         }
 

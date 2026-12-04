@@ -38,6 +38,7 @@ namespace CW.Kex.Couch
         private static bool _wasFull;
         private static bool _placed, _top, _virtual;
         private static float _resizeAt, _nextLook, _nextWrite, _endAt;
+        private static int _gunChanges;
         private static int _resizeAsks;
         private static int _match, _port;
         private static bool _hosting;
@@ -318,7 +319,7 @@ namespace CW.Kex.Couch
             }
 
             Hosting();
-            if (now >= _nextWrite) Write();
+            if (now >= _nextWrite || GunGame.GunGameView.Changes != _gunChanges) Write();
             if (now < _nextLook) return;
             _nextLook = now + 0.25f;
 
@@ -426,6 +427,8 @@ namespace CW.Kex.Couch
             link.Set("port", _port);
             // A gun game hands out guns the other copies never chose: they load them with the map.
             link["guns"] = _hosting && GunGame.GunGameServer.Armed ? string.Join(",", Array.ConvertAll(GunGame.GunGameServer.Guns, g => g.ToString(System.Globalization.CultureInfo.InvariantCulture))) : string.Empty;
+            _gunChanges = GunGame.GunGameView.Changes;
+            link["gunlevels"] = _hosting ? GunGame.GunGameServer.Share() : string.Empty;
             link["password"] = _password;
             link.Set("quit", Ending ? 1 : 0);
             link.Set("mousescale", CouchInput.MouseScale);
