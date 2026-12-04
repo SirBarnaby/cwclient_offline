@@ -308,7 +308,7 @@ namespace CW.Kex.Couch
             if (!CreateGameWindow.WeaponDataReady()) { _readySince = -1f; return; }
             if (_readySince < 0f) _readySince = now;
             if (now - _readySince < 3f) return;
-            if (_joinTries >= 5) { _joined = match; _joinTries = 0; Plugin.Log.LogWarning("split screen: player one's match " + match + " could not be joined"); return; }
+            if (_joinTries >= 12) { _joined = match; _joinTries = 0; Plugin.Log.LogWarning("split screen: player one's match " + match + " could not be joined"); return; }
             _joinTries++;
             _joinAt = now + 6f;
             JoinNow("player one hosts match " + match);

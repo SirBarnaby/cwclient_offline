@@ -426,7 +426,9 @@ namespace CW.Kex.Couch
             int port = 0;
             try
             {
-                hosting = Network.isServer && Peer.ServerGame != null;
+                // Announced once player one is in the match too: while the host's own copy is still
+                // loading the map, it takes no one in, and the others' tries ran out (live run 118).
+                hosting = Network.isServer && Peer.ServerGame != null && Main.IsGameLoaded;
                 if (hosting) port = Network.player.port;
             }
             catch (Exception) { hosting = false; }
