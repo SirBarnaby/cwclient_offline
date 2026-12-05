@@ -451,10 +451,10 @@ namespace CW.Kex.SelfTest
             string[][] steps =
             {
                 new[] { "lighter picture while split (the default)", "reset" },
-                new[] { "lighter picture without nearer grass, trees, detail and shadows", "near=0" },
-                new[] { "lighter picture (the default), again", "near=1" },
-                new[] { "lighter picture without nearer grass, trees, detail and shadows, again", "near=0" },
-                new[] { "lighter picture (the default), a third time", "near=1" },
+                new[] { "lighter picture, stock hosting", "smooth=0|reset" },
+                new[] { "lighter picture (the default), again", "smooth=1|reset" },
+                new[] { "lighter picture, stock hosting, again", "smooth=0|reset" },
+                new[] { "lighter picture (the default), a third time", "smooth=1|reset" },
                 new[] { "full picture", "lighter=0" },
                 new[] { "lighter picture, bots held still", "lighter=1\nbots=0|lighter=1" },
                 new[] { "lighter picture, only player one draws", "bots=1|cameras=0" },
