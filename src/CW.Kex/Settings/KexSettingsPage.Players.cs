@@ -186,7 +186,6 @@ namespace CW.Kex.Settings
         {
             if (Event.current.type != EventType.Repaint) return;
             if (Time.realtimeSinceStartup > _listenUntil) { StopListening(); return; }
-            CouchRaw.Tell();
             for (int i = 0; i < 4; i++)
             {
                 CouchPad.State now = CouchPad.Read(i);

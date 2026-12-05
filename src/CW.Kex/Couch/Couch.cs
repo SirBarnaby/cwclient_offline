@@ -54,7 +54,6 @@ namespace CW.Kex.Couch
         /// <summary>Every frame (CouchRunner.Update).</summary>
         internal static void Tick()
         {
-            CouchRaw.Tell();
             CouchPace.Tick();
             Pace();
             CouchDetail.Tick();
