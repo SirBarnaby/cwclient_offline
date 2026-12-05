@@ -252,7 +252,7 @@ namespace CW.Kex.Couch
                 foreach (string a in Environment.GetCommandLineArgs())
                 {
                     string l = a.ToLowerInvariant();
-                    if (l == "-force-d3d11" || l == "-force-d3d9" || l == "-force-opengl" || l == "-kexmute" || l == "-kexhidden") args.Add(a);
+                    if (l == "-force-d3d11" || l == "-force-d3d9" || l == "-force-opengl" || l == "-kexmute" || l == "-kexhidden" || l == "-kexheadless") args.Add(a);
                 }
                 args.Add("-popupwindow");
                 args.Add("-screen-width");

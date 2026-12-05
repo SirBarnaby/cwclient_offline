@@ -71,23 +71,32 @@ namespace CW.Kex.SelfTest
             _liveWindow = Couch.Win32.GameWindow();
             Line("live split screen test: " + LivePlayers + " players, test devices " + (CouchRaw.TestDevices ? "on" : "OFF") + ", window " + Screen.width + "x" + Screen.height + ", " + LiveInput.Power());
             if (!Check("the made-up players' devices are switched on (-kextestdevices)", CouchRaw.TestDevices)) { _liveStopped = true; yield break; }
+            if (LiveInput.Headless)
+            {
+                // A desktop of its own: the PC stays the owner's; nothing waits for them or watches them.
+                Line("headless: every player's input goes straight into each copy's own reading of keyboards and mice");
+                try { File.Delete(LiveInput.InputFile); } catch (IOException) { }
+            }
             float until = Time.realtimeSinceStartup + 600f;
-            while (LiveInput.IdleMs() < 45000 && Time.realtimeSinceStartup < until) yield return Wait(2f);
-            if (!Check("nobody used the PC for 45 s before the live test (idle " + LiveInput.IdleMs() / 1000 + " s)", LiveInput.IdleMs() >= 45000))
+            while (!LiveInput.Headless && LiveInput.IdleMs() < 45000 && Time.realtimeSinceStartup < until) yield return Wait(2f);
+            if (!LiveInput.Headless && !Check("nobody used the PC for 45 s before the live test (idle " + LiveInput.IdleMs() / 1000 + " s)", LiveInput.IdleMs() >= 45000))
             {
                 _liveStopped = true;
                 yield break;
             }
-            Line("watching for a person at the PC");
-            LiveInput.WatchPerson();
-            yield return Wait(1f);
-            Line("watch running");
-            for (int i = 0; i < 5 && !LiveInput.GameInFront(); i++)
+            if (!LiveInput.Headless)
             {
-                LiveInput.BringToFront(_liveWindow);
-                yield return Wait(0.5f);
+                Line("watching for a person at the PC");
+                LiveInput.WatchPerson();
+                yield return Wait(1f);
+                Line("watch running");
+                for (int i = 0; i < 5 && !LiveInput.GameInFront(); i++)
+                {
+                    LiveInput.BringToFront(_liveWindow);
+                    yield return Wait(0.5f);
+                }
+                if (!Check("the game's window is in front", LiveInput.GameInFront())) { _liveStopped = true; LiveInput.StopWatching(); yield break; }
             }
-            if (!Check("the game's window is in front", LiveInput.GameInFront())) { _liveStopped = true; LiveInput.StopWatching(); yield break; }
 
             // ---- the Players page, with real clicks
             Step("live: players page");
@@ -580,6 +589,15 @@ namespace CW.Kex.SelfTest
         {
             Rect r;
             if (!LiveTargets.Find(name, out r)) { Check("button \"" + name + "\" is on screen to click", false); yield break; }
+            if (LiveInput.Headless)
+            {
+                // Before the screen is split, player one's clicks are the engine's own Windows mouse, which
+                // a desktop of its own does not have: the button is pressed as the page's own click would.
+                if (name == "change") Settings.KexSettingsPage.TestPressChange = true;
+                else if (name == "start") Settings.KexSettingsPage.TestPressStart = true;
+                yield return Wait(0.4f);
+                yield break;
+            }
             yield return CursorOnWindow(r.center.x, r.center.y);
             LiveInput.Mouse(1, 0, 0, LiveInput.LeftDown);
             yield return Wait(0.08f);
@@ -589,6 +607,7 @@ namespace CW.Kex.SelfTest
 
         private static IEnumerator CursorOnWindow(float x, float y)
         {
+            if (LiveInput.Headless) yield break;
             int dx, dy;
             LiveInput.ClientToDesktop(_liveWindow, x, y, out dx, out dy);
             LiveInput.CursorTo(dx, dy);

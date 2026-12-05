@@ -30,11 +30,52 @@ namespace CW.Kex.Couch
         internal static readonly bool Live = Couch.IsSeat && Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseatlive") >= 0;
 
         private static float _nextLive;
+        private static long _inputRead;
+
+        /// <summary>
+        /// A headless live test's input line ("k player vk make up extended" or "m player dx dy buttons
+        /// wheel"), given to this copy's reading of keyboards and mice as from made-up player's device.
+        /// </summary>
+        internal static void Play(string line)
+        {
+            if (!CouchRaw.Running) return;
+            string[] w = line.Split(' ');
+            int[] n = new int[w.Length];
+            for (int i = 1; i < w.Length; i++) int.TryParse(w[i], out n[i]);
+            if (w[0] == "k" && w.Length >= 6) CouchRaw.InjectKey(CouchRaw.TestPath(n[1], false), n[2], n[3], n[4] != 0, n[5] != 0);
+            else if (w[0] == "m" && w.Length >= 6) CouchRaw.InjectMouse(CouchRaw.TestPath(n[1], true), n[2], n[3], n[4], n[5]);
+        }
+
+        /// <summary>A headless test's other players: the input lines written since the last frame.</summary>
+        private static void TakeInput()
+        {
+            string file = SelfTest.LiveInput.InputFile;
+            try
+            {
+                if (!File.Exists(file)) return;
+                using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (f.Length < _inputRead) _inputRead = 0;
+                    if (f.Length == _inputRead) return;
+                    f.Position = _inputRead;
+                    var bytes = new byte[f.Length - _inputRead];
+                    int got = f.Read(bytes, 0, bytes.Length);
+                    string text = Encoding.ASCII.GetString(bytes, 0, got);
+                    int end = text.LastIndexOf('\n');
+                    if (end < 0) return;
+                    _inputRead += end + 1;
+                    foreach (string line in text.Substring(0, end).Split('\n'))
+                        if (line.Length > 0) Play(line);
+                }
+            }
+            catch (IOException) { }
+        }
         private static int _perfDone;
 
         internal static void LiveTick()
         {
             SelfTest.LiveTargets.On = true;
+            if (SelfTest.LiveInput.Headless) TakeInput();
             float now = Time.realtimeSinceStartup;
             if (Me != null && !Alive() && now >= _nextSpawn) { _nextSpawn = now + 2f; Spawn(); }
             if (now < _nextLive) return;

@@ -27,7 +27,7 @@ namespace CW.Kex.Settings
         private static Rect _changeRect;
 
         /// <summary>The self-test presses CHANGE (or DONE) on the next drawing of the page, as a click would.</summary>
-        internal static bool TestPressChange;
+        internal static bool TestPressChange, TestPressStart;
 
         /// <summary>The live self-test turns to player N's controls, as the arrows would.</summary>
         internal static void ShowPlayer(int player)
@@ -135,7 +135,8 @@ namespace CW.Kex.Settings
             Texture2D startLook = gui.mainMenuButtons[1];
             if (startLook != null) SelfTest.LiveTargets.Note("start", new Rect(X + 20f, 465f, startLook.width, startLook.height));
             if (gui.Button(new Vector2(X + 20f, 465f), gui.mainMenuButtons[0], startLook, gui.mainMenuButtons[1],
-                           running ? Text.CouchEnd : Text.CouchStart, 15, "#FFFFFF").Clicked)
+                           running ? Text.CouchEnd : Text.CouchStart, 15, "#FFFFFF").Clicked
+                || (TestPressStart && Event.current.type == EventType.Repaint && !(TestPressStart = false)))
             {
                 StopListening();
                 if (running) Couch.Host.End("ended on the Players page");

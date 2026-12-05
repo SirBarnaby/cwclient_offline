@@ -328,15 +328,15 @@ namespace CW.Kex.Couch
         /// The self-test's seat: a key of the made-up device <paramref name="path"/>, handled exactly as
         /// one from a real keyboard (only a test run's seat is ever given such a device).
         /// </summary>
-        internal static void InjectKey(string path, int vkey, int make, bool up)
+        internal static void InjectKey(string path, int vkey, int make, bool up, bool extended = false)
         {
-            Key(TestDevice(path, false), vkey, make, up ? 1 : 0);
+            Key(TestDevice(path, false), vkey, make, (up ? 1 : 0) | (extended ? 2 : 0));
         }
 
         /// <summary>The self-test's seat: a move or button of the made-up mouse <paramref name="path"/>.</summary>
-        internal static void InjectMouse(string path, int dx, int dy, int buttons)
+        internal static void InjectMouse(string path, int dx, int dy, int buttons, int wheel = 0)
         {
-            MouseEvent(TestDevice(path, true), buttons, 0, dx, dy);
+            MouseEvent(TestDevice(path, true), buttons, wheel, dx, dy);
         }
 
         private static Device TestDevice(string path, bool mouse)

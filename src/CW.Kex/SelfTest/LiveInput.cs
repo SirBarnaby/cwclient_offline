@@ -23,9 +23,41 @@ namespace CW.Kex.SelfTest
         /// <summary>The extra information that marks input as made-up player <paramref name="player"/>'s (player one's too: it then counts as one more of the PC's own devices).</summary>
         private static IntPtr Tag(int player) { return new IntPtr(Couch.CouchRaw.TestTag | player); }
 
+        /// <summary>
+        /// -kexheadless: the test runs on a desktop of its own while the PC is in use. Nothing goes
+        /// through Windows: each made-up player's keys and mouse go straight into every copy's own
+        /// reading of keyboards and mice (the copy then decides whose they are, as with real devices),
+        /// player one's copy at once and the others through kex-selftest\input.txt.
+        /// </summary>
+        internal static readonly bool Headless = Array.IndexOf(Environment.GetCommandLineArgs(), "-kexheadless") >= 0;
+
+        /// <summary>The file the other players' copies take headless input from.</summary>
+        internal static string InputFile { get { return System.IO.Path.Combine(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "kex-selftest"), "input.txt"); } }
+
+        private static void Broadcast(string line)
+        {
+            Sent++;
+            try { System.IO.File.AppendAllText(InputFile, line + "\n"); }
+            catch (System.IO.IOException) { Refused = "input file busy"; }
+            Couch.SeatTest.Play(line);
+        }
+
+        /// <summary>A Windows mouse event's buttons and wheel as raw input reports them.</summary>
+        internal static int RawButtons(uint flags)
+        {
+            int b = 0;
+            if ((flags & LeftDown) != 0) b |= 0x1;
+            if ((flags & LeftUp) != 0) b |= 0x2;
+            if ((flags & RightDown) != 0) b |= 0x4;
+            if ((flags & RightUp) != 0) b |= 0x8;
+            if ((flags & Wheel) != 0) b |= 0x400;
+            return b;
+        }
+
         /// <summary>Mouse travel, buttons or wheel of player <paramref name="player"/>'s mouse.</summary>
         internal static bool Mouse(int player, int dx, int dy, uint flags, int wheel = 0)
         {
+            if (Headless) { Broadcast("m " + player + " " + dx + " " + dy + " " + RawButtons(flags) + " " + wheel); return true; }
             if (!Allowed()) return false;
             int size = IntPtr.Size == 4 ? 28 : 40, u = IntPtr.Size == 4 ? 4 : 8;
             IntPtr buf = Marshal.AllocHGlobal(size);
@@ -47,6 +79,14 @@ namespace CW.Kex.SelfTest
         /// <summary>A key of player <paramref name="player"/>'s keyboard, down or up.</summary>
         internal static bool Key(int player, int vk, bool up)
         {
+            if (Headless)
+            {
+                bool ext = (vk >= 0x21 && vk <= 0x2E) || vk == 0xA3 || vk == 0xA5;
+                int make = (int)MapVirtualKeyW((uint)vk, 0);
+                if (vk == 0xA1) make = 0x36;
+                Broadcast("k " + player + " " + vk + " " + make + " " + (up ? 1 : 0) + " " + (ext ? 1 : 0));
+                return true;
+            }
             if (!Allowed()) return false;
             int size = IntPtr.Size == 4 ? 28 : 40, u = IntPtr.Size == 4 ? 4 : 8;
             IntPtr buf = Marshal.AllocHGlobal(size);
