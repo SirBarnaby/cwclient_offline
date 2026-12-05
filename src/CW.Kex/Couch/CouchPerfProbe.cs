@@ -104,6 +104,12 @@ namespace CW.Kex.Couch
                 _special = value == "0" ? "bots held still" : string.Empty;
                 return true;
             }
+            if (key == "near")
+            {
+                CouchDetail.NearDetail = value == "1";
+                _special = CouchDetail.NearDetail ? string.Empty : "lighter picture without nearer detail";
+                return true;
+            }
             if (key == "terrain")
             {
                 CouchDetail.Terrains(value == "0");

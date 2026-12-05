@@ -447,18 +447,17 @@ namespace CW.Kex.SelfTest
         private static IEnumerator LivePerf()
         {
             // Every copy changes the same way at once, so each line says what that part costs the whole split screen.
+            // The same two set-ups taken in turn, so a laptop warming up as it goes counts against both alike.
             string[][] steps =
             {
                 new[] { "lighter picture while split (the default)", "reset" },
-                new[] { "lighter picture, bots held still", "bots=0|reset" },
-                new[] { "full picture", "bots=1\nlighter=0|lighter=0" },
-                new[] { "full picture, picture effects off", "effects=0" },
-                new[] { "lighter picture, no shadows", "effects=1\nlighter=1\nshadows=0" },
-                new[] { "lighter picture, near grass and trees", "shadows=1\nterrain=0" },
-                new[] { "lighter picture, half detail distance", "terrain=1\nlod=0.5" },
-                new[] { "lighter picture, simple models", "lod=-1\nmodels=lq" },
-                new[] { "lighter picture, near grass and trees, half detail distance, simple models, no shadows", "terrain=0\nlod=0.5\nshadows=0" },
-                new[] { "lighter picture, only player one draws", "terrain=1\nlod=-1\nmodels=hq\nshadows=1|terrain=1\nlod=-1\nmodels=hq\nshadows=1\ncameras=0" },
+                new[] { "lighter picture without nearer grass, trees, detail and shadows", "near=0" },
+                new[] { "lighter picture (the default), again", "near=1" },
+                new[] { "lighter picture without nearer grass, trees, detail and shadows, again", "near=0" },
+                new[] { "lighter picture (the default), a third time", "near=1" },
+                new[] { "full picture", "lighter=0" },
+                new[] { "lighter picture, bots held still", "lighter=1\nbots=0|lighter=1" },
+                new[] { "lighter picture, only player one draws", "bots=1|cameras=0" },
                 new[] { "lighter picture, only the other players draw", "cameras=0|cameras=1" },
                 new[] { "lighter picture again", "cameras=1|reset" },
             };
@@ -633,9 +632,16 @@ namespace CW.Kex.SelfTest
             for (int p = 2; p <= LivePlayers; p++)
             {
                 CouchLink s = Seat(p);
-                if (s == null || s.Int("alive", 0) != 1) return false;
+                if (s == null || s.Int("alive", 0) != 1 || !Fresh(s)) return false;
             }
             return true;
+        }
+
+        /// <summary>The copy wrote this in the last two seconds (a copy still loading the map writes nothing).</summary>
+        private static bool Fresh(CouchLink s)
+        {
+            long ticks;
+            return s != null && long.TryParse(s["time"], out ticks) && Math.Abs(DateTime.Now.Ticks - ticks) < TimeSpan.TicksPerSecond * 2;
         }
 
         private static int[] CursorOf(int p)
