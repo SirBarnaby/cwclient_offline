@@ -28,7 +28,17 @@ namespace CW.Kex.SelfTest
         private static IntPtr _liveWindow;
         private static string _ownerLogin;
 
-        private const int VkW = 0x57, VkEscape = 0x1B, VkK = 0x4B;
+        private const int VkW = 0x57, VkEscape = 0x1B, VkK = 0x4B, VkUp = 0x26, VkBack = 0x08;
+
+        /// <summary>-kexshare: players one and two share player one's keyboard (two take its arrows side).</summary>
+        private static readonly bool Share = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-kexshare") >= 0;
+
+        /// <summary>Whose keyboard (as a test device) player <paramref name="p"/> types on.</summary>
+        private static int Board(int p) { return Share && p == 2 ? 1 : p; }
+
+        /// <summary>Player <paramref name="p"/>'s key for walking forward and for the menu.</summary>
+        private static int Forward(int p) { return Share && p == 2 ? VkUp : VkW; }
+        private static int MenuKey(int p) { return Share && p == 2 ? VkBack : VkEscape; }
 
         private static int ArgInt(string prefix, int fallback)
         {
@@ -120,15 +130,17 @@ namespace CW.Kex.SelfTest
                 // The player presses a key on their keyboard and clicks with their mouse, on the words beside the button.
                 Rect change;
                 if (LiveTargets.Find("change", out change)) yield return CursorOnWindow(change.xMin - 110f, change.center.y);
-                LiveInput.Key(p, VkK, false);
-                LiveInput.Key(p, VkK, true);
+                // Sharing: player two presses an arrow on player one's keyboard to take its arrows side.
+                LiveInput.Key(Board(p), Forward(p) == VkUp ? VkUp : VkK, false);
+                LiveInput.Key(Board(p), Forward(p) == VkUp ? VkUp : VkK, true);
                 yield return Wait(0.3f);
                 LiveInput.Mouse(p, 0, 0, LiveInput.LeftDown);
                 LiveInput.Mouse(p, 0, 0, LiveInput.LeftUp);
                 yield return Wait(0.8f);
                 if (LiveStop()) yield break;
-                Check("player " + p + " got their own keyboard and mouse by pressing a key and clicking (" + CouchPlan.Describe(p) + ")",
-                      CouchPlan.Keyboard(p) == CouchRaw.TestPath(p, false) && CouchPlan.Mouse(p) == CouchRaw.TestPath(p, true) && !Settings.KexSettingsPage.Listening);
+                string board = Share && p == 2 ? KeyboardHalf.Spec(CouchRaw.TestPath(1, false), Half.Arrows) : CouchRaw.TestPath(p, false);
+                Check("player " + p + " got " + (Share && p == 2 ? "the arrows side of player one's keyboard" : "their own keyboard") + " and mouse by pressing a key and clicking (" + CouchPlan.Describe(p) + ")",
+                      CouchPlan.Keyboard(p) == board && CouchPlan.Mouse(p) == CouchRaw.TestPath(p, true) && !Settings.KexSettingsPage.Listening);
             }
             Settings.KexSettingsPage.ShowPlayer(1);
             yield return Wait(0.5f);
@@ -235,9 +247,9 @@ namespace CW.Kex.SelfTest
         private static IEnumerator LiveWalk(int p)
         {
             Vector3[] before = AllFeet();
-            LiveInput.Key(p, VkW, false);
+            LiveInput.Key(Board(p), Forward(p), false);
             yield return Wait(2.5f);
-            LiveInput.Key(p, VkW, true);
+            LiveInput.Key(Board(p), Forward(p), true);
             yield return Wait(0.8f);
             Vector3[] after = AllFeet();
             string others = string.Empty;
@@ -283,8 +295,8 @@ namespace CW.Kex.SelfTest
 
         private static IEnumerator LiveMenu(int p)
         {
-            LiveInput.Key(p, VkEscape, false);
-            LiveInput.Key(p, VkEscape, true);
+            LiveInput.Key(Board(p), MenuKey(p), false);
+            LiveInput.Key(Board(p), MenuKey(p), true);
             yield return Wait(1.2f);
             int draws0 = Draws(p);
             int[] c0 = CursorOf(p);
@@ -309,8 +321,8 @@ namespace CW.Kex.SelfTest
                   + ", drawn " + (Draws(p) - draws0) + " times, menu " + (Locked(p) ? "not open" : "open") + "); everyone else keeps playing"
                   + (notPlaying.Length > 0 ? " (" + notPlaying.Trim() + ")" : string.Empty),
                   !Locked(p) && Draws(p) > draws0 && (c1[0] != c0[0] || c1[1] != c0[1]) && othersPlaying);
-            LiveInput.Key(p, VkEscape, false);
-            LiveInput.Key(p, VkEscape, true);
+            LiveInput.Key(Board(p), MenuKey(p), false);
+            LiveInput.Key(Board(p), MenuKey(p), true);
             yield return Wait(1.2f);
             Check("player " + p + "'s Esc closes their menu again", Locked(p));
         }

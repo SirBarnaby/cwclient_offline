@@ -277,9 +277,11 @@ namespace CW.Kex
         internal static string CouchNothing => T("Nothing yet: press CHANGE", "Пока ничего: нажмите ВЫБРАТЬ");
         internal static string CouchListen(int player)
         {
-            return T("Player " + player + ": press a key on your keyboard and click your mouse, or press A on your gamepad.",
-                     "Игрок " + player + ": нажмите клавишу на своей клавиатуре и щёлкните своей мышью, или нажмите A на своём геймпаде.");
+            return T("Player " + player + ": press a key on your keyboard and click your mouse, or press A on your gamepad. Sharing a keyboard? Press an arrow key: you play on the arrows side, the other player keeps WASD.",
+                     "Игрок " + player + ": нажмите клавишу на своей клавиатуре и щёлкните своей мышью, или нажмите A на своём геймпаде. Одна клавиатура на двоих? Нажмите стрелку: вы играете стрелками, другой игрок - на WASD.");
         }
+        internal static string CouchArrowsSide => T(" (arrows side)", " (стрелки)");
+        internal static string CouchWasdSide => T(" (WASD side)", " (WASD)");
         internal static string CouchNeedTwo => T("Choose two or more players first.", "Сначала выберите двух игроков или больше.");
         internal static string CouchNoControls(int player)
         {

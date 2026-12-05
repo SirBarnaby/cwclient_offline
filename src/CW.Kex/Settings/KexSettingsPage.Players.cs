@@ -217,9 +217,8 @@ namespace CW.Kex.Settings
                     KexConfig.CouchKeyboard[p - 1].Value = string.Empty;
                     KexConfig.CouchMouse[p - 1].Value = string.Empty;
                 }
-                CouchPlan.Release(path, press.Click, -1, p);
-                if (press.Click) { KexConfig.CouchMouse[p - 1].Value = path; _gotMouse = true; }
-                else { KexConfig.CouchKeyboard[p - 1].Value = path; _gotKeyboard = true; }
+                if (press.Click) { CouchPlan.Release(path, true, -1, p); KexConfig.CouchMouse[p - 1].Value = path; _gotMouse = true; }
+                else { CouchPlan.TakeKeyboard(p, path, press.ArrowsSide); _gotKeyboard = true; }
                 _startProblem = string.Empty;
             }
             if (_gotKeyboard && _gotMouse) StopListening();

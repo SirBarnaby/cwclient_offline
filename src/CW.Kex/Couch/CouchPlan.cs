@@ -61,6 +61,33 @@ namespace CW.Kex.Couch
             KexConfig.CouchPad[player - 1].Value = -1;
         }
 
+        /// <summary>
+        /// Player <paramref name="player"/> picked keyboard <paramref name="path"/> by pressing a key on
+        /// it. A key on the arrows side shares the keyboard: that player gets the arrows side, and
+        /// whoever had all of it keeps the rest (WASD). Any other key takes the rest of a keyboard whose
+        /// arrows side another player has, or the whole keyboard.
+        /// </summary>
+        internal static void TakeKeyboard(int player, string path, bool arrowsSide)
+        {
+            if (!Valid(player) || string.IsNullOrEmpty(path)) return;
+            string id = CouchRaw.Id(path);
+            Half mine = arrowsSide ? Half.Arrows : Half.Whole;
+            for (int p = 1; p <= 4; p++)
+            {
+                if (p == player) continue;
+                Half theirs;
+                if (!string.Equals(KeyboardHalf.Device(Keyboard(p), out theirs), id, System.StringComparison.OrdinalIgnoreCase)) continue;
+                if (arrowsSide)
+                {
+                    // They keep (or are left) the WASD side; a player who had the arrows side gives it up.
+                    KexConfig.CouchKeyboard[p - 1].Value = theirs == Half.Arrows ? string.Empty : KeyboardHalf.Spec(id, Half.Wasd);
+                }
+                else if (theirs == Half.Arrows) mine = Half.Wasd;
+                else KexConfig.CouchKeyboard[p - 1].Value = string.Empty;
+            }
+            KexConfig.CouchKeyboard[player - 1].Value = KeyboardHalf.Spec(id, mine);
+        }
+
         /// <summary>Takes a device away from whoever else had it, so one device never plays for two.</summary>
         internal static void Release(string path, bool mouse, int pad, int keep)
         {
@@ -71,7 +98,7 @@ namespace CW.Kex.Couch
                 if (!string.IsNullOrEmpty(path))
                 {
                     path = CouchRaw.Id(path);
-                    if (!mouse && string.Equals(Keyboard(p), path, System.StringComparison.OrdinalIgnoreCase)) KexConfig.CouchKeyboard[p - 1].Value = string.Empty;
+                    if (!mouse && string.Equals(KeyboardHalf.Device(Keyboard(p)), path, System.StringComparison.OrdinalIgnoreCase)) KexConfig.CouchKeyboard[p - 1].Value = string.Empty;
                     if (mouse && string.Equals(Mouse(p), path, System.StringComparison.OrdinalIgnoreCase)) KexConfig.CouchMouse[p - 1].Value = string.Empty;
                 }
             }
@@ -85,7 +112,9 @@ namespace CW.Kex.Couch
             if (player > 1 && SelfTest.SelfTest.CouchTest) return "the self-test's own keys";
             string k = Keyboard(player), m = Mouse(player);
             if (k.Length == 0 && m.Length == 0) return player == 1 ? Text.CouchPcKeys : Text.CouchNothing;
-            string kn = k.Length > 0 ? CouchRaw.NameOf(k, false) : string.Empty, mn = m.Length > 0 ? CouchRaw.NameOf(m, true) : string.Empty;
+            Half half;
+            string board = KeyboardHalf.Device(k, out half);
+            string kn = k.Length > 0 ? CouchRaw.NameOf(board, false) + (half == Half.Arrows ? Text.CouchArrowsSide : half == Half.Wasd ? Text.CouchWasdSide : string.Empty) : string.Empty, mn = m.Length > 0 ? CouchRaw.NameOf(m, true) : string.Empty;
             if (kn.Length > 0 && mn.Length > 0) return kn + " + " + mn;
             return kn.Length > 0 ? kn : mn;
         }

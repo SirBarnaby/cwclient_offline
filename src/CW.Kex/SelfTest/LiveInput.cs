@@ -56,7 +56,9 @@ namespace CW.Kex.SelfTest
                 Marshal.WriteInt32(buf, 0, (int)InputKeyboard);
                 Marshal.WriteInt16(buf, u, (short)vk);
                 Marshal.WriteInt16(buf, u + 2, (short)MapVirtualKeyW((uint)vk, 0));
-                Marshal.WriteInt32(buf, u + 4, (int)(up ? KeyUp : 0));
+                // The arrow block, Insert to Page Down and the right Ctrl and Alt are "extended" keys.
+                bool extended = (vk >= 0x21 && vk <= 0x2E) || vk == 0xA3 || vk == 0xA5;
+                Marshal.WriteInt32(buf, u + 4, (int)((up ? KeyUp : 0) | (extended ? 1u : 0u)));
                 Marshal.WriteIntPtr(buf, u + 12, Tag(player));
                 Sent++;
                 return SendInput(1, buf, size) == 1;

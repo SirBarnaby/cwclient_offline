@@ -205,7 +205,11 @@ namespace CW.Kex.Couch
             CouchRaw.CursorX = Screen.width / 2;
             CouchRaw.CursorY = Screen.height / 2;
             CouchMessages.Start(_window, true, KexConfig.CouchKeepFocus.Value);
-            CouchInput.Begin(own && keyboard.Length > 0, mouse.Length > 0, pad);
+            // An arrows-side player with no mouse of their own looks around with the number pad: the
+            // view still turns from this copy's own input, never from the PC's mouse.
+            Half half;
+            KeyboardHalf.Device(keyboard, out half);
+            CouchInput.Begin(own && keyboard.Length > 0, mouse.Length > 0 || half == Half.Arrows, pad);
             BotsLink.SetNow("CouchDevice", pad >= 0 ? pad + 1 : 0);
             Audio.SecondSpeaker.Muted = true;
             CouchSpeaker.Use(seat);

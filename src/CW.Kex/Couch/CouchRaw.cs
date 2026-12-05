@@ -40,6 +40,8 @@ namespace CW.Kex.Couch
         {
             internal Device Device;
             internal bool Click;
+            /// <summary>A key on the arrows side of the keyboard (a player picking it shares that keyboard).</summary>
+            internal bool ArrowsSide;
         }
 
         private static readonly Dictionary<IntPtr, Device> Devices = new Dictionary<IntPtr, Device>();
@@ -47,7 +49,7 @@ namespace CW.Kex.Couch
         private static readonly object Gate = new object();
 
         // This copy's own player.
-        private static readonly HashSet<string> MyKeyboards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Half> MyKeyboards = new Dictionary<string, Half>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> MyMice = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly bool[] KeyHeld = new bool[Keys];
         private static readonly int[] KeyPressCount = new int[Keys], KeyReleaseCount = new int[Keys];
@@ -130,13 +132,24 @@ namespace CW.Kex.Couch
                 MyKeyboards.Clear();
                 MyMice.Clear();
                 Others.Clear();
-                if (!string.IsNullOrEmpty(keyboard)) MyKeyboards.Add(Id(keyboard));
+                OthersHalf.Clear();
+                Half half;
+                string board = Id(KeyboardHalf.Device(keyboard, out half));
+                if (board.Length > 0) MyKeyboards[board] = half;
                 if (!string.IsNullOrEmpty(mouse)) MyMice.Add(Id(mouse));
                 _restKeyboards = others != null && MyKeyboards.Count == 0;
                 _restMice = others != null && MyMice.Count == 0;
                 if (others != null)
                     foreach (string o in others)
-                        if (!string.IsNullOrEmpty(o)) Others.Add(Id(o));
+                    {
+                        if (string.IsNullOrEmpty(o)) continue;
+                        string id = Id(KeyboardHalf.Device(o, out half));
+                        Others.Add(id);
+                        // Shared keyboards: what one other player has of it (two halves taken leave none).
+                        Half had;
+                        OthersHalf[id] = OthersHalf.TryGetValue(id, out had) && had != half ? Half.Whole : half;
+                    }
+                _lookX = _lookY = 0;
                 Array.Clear(KeyHeld, 0, Keys);
                 Array.Clear(VkState, 0, VkState.Length);
                 Array.Clear(ButtonHeld, 0, ButtonHeld.Length);
@@ -144,13 +157,23 @@ namespace CW.Kex.Couch
         }
 
         private static readonly HashSet<string> Others = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Half> OthersHalf = new Dictionary<string, Half>(StringComparer.OrdinalIgnoreCase);
         private static bool _restKeyboards, _restMice;
 
         /// <summary>Under the lock: the device plays for this copy's player.</summary>
         private static bool IsMine(Device d)
         {
             if (d.IsMouse) return MyMice.Contains(d.Path) || (_restMice && !Others.Contains(d.Path));
-            return MyKeyboards.Contains(d.Path) || (_restKeyboards && !Others.Contains(d.Path));
+            return HalfOf(d) != Half.None;
+        }
+
+        /// <summary>Under the lock: the part of keyboard <paramref name="d"/> this copy's player plays with.</summary>
+        private static Half HalfOf(Device d)
+        {
+            Half h;
+            if (MyKeyboards.TryGetValue(d.Path, out h)) return h;
+            if (!_restKeyboards) return Half.None;
+            return OthersHalf.TryGetValue(d.Path, out h) ? KeyboardHalf.Rest(h) : Half.Whole;
         }
 
         /// <summary>One frame's worth of this copy's keys and mouse, taken on the game's thread.</summary>
@@ -164,6 +187,14 @@ namespace CW.Kex.Couch
                 Array.Copy(ButtonHeld, buttons, 5);
                 Array.Copy(ButtonPressCount, clicks, 5);
                 Array.Copy(ButtonReleaseCount, unclicks, 5);
+                int now = Environment.TickCount;
+                if (_lookX != 0 || _lookY != 0)
+                {
+                    int ms = Math.Max(0, Math.Min(100, now - _lookAt));
+                    _dx += _lookX * LookSpeed * ms / 1000;
+                    _dy += _lookY * LookSpeed * ms / 1000;
+                }
+                _lookAt = now;
                 dx = _dx; dy = _dy; wheel = _wheel;
                 _dx = _dy = _wheel = 0;
             }
@@ -324,12 +355,25 @@ namespace CW.Kex.Couch
             bool up = (flags & 1) != 0, e0 = (flags & 2) != 0;
             dev.LastUse = Environment.TickCount;
             int key = RawKeyMap.ToKeyCode(vkey, make, e0);
-            bool mine;
+            bool mine, arrowsSide = KeyboardHalf.OnArrowsSide(key);
             lock (Gate)
             {
-                mine = IsMine(dev);
-                if (!up) Presses.Enqueue(new Press { Device = dev, Click = false });
+                Half half = HalfOf(dev);
+                mine = KeyboardHalf.Plays(half, key);
+                if (!up) Presses.Enqueue(new Press { Device = dev, Click = false, ArrowsSide = arrowsSide });
                 if (Presses.Count > 64) Presses.Dequeue();
+                if (mine && half == Half.Arrows)
+                {
+                    // The arrows side stands for the game's own keys.
+                    int lx, ly;
+                    if (KeyboardHalf.Look(key, out lx, out ly)) { Looking(lx, ly, !up); return; }
+                    key = ActionKey(KeyboardHalf.Action(key));
+                    if (key <= 0) return;
+                    if (key >= KeyboardHalf.K.Mouse0 && key <= KeyboardHalf.K.Mouse4) { Button(key - KeyboardHalf.K.Mouse0, !up); return; }
+                    vkey = KeyboardHalf.VirtualKey(key);
+                    make = vkey == 0x10 ? 0x2A : vkey == 0 ? 0 : (int)Win32.MapVirtualKeyW((uint)vkey, 0);
+                    e0 = false;
+                }
                 if (mine)
                 {
                     if (key > 0 && key < Keys)
@@ -337,10 +381,10 @@ namespace CW.Kex.Couch
                         if (up) { if (KeyHeld[key]) KeyReleaseCount[key]++; KeyHeld[key] = false; }
                         else { if (!KeyHeld[key]) KeyPressCount[key]++; KeyHeld[key] = true; }
                     }
-                    SetVk(vkey, make, e0, !up);
+                    if (vkey > 0) SetVk(vkey, make, e0, !up);
                 }
             }
-            if (!mine || !Synthesize) return;
+            if (!mine || !Synthesize || vkey <= 0) return;
             // As Windows would send it: repeat count 1, the scan code, the extended flag, previous state and transition for a release.
             int lp = 1 | ((make & 0xFF) << 16) | (e0 ? 1 << 24 : 0) | (up ? (1 << 30) | (1 << 31) : 0);
             uint vkMsg = (uint)vkey;
@@ -350,6 +394,67 @@ namespace CW.Kex.Couch
             lock (Gate) state = (byte[])VkState.Clone();
             CouchMessages.Post(message, new IntPtr((int)vkMsg), new IntPtr(lp), state);
         }
+
+        /// <summary>The game key an arrows-side action stands for in this copy (its own CONTROLS settings); 0: none.</summary>
+        private static int ActionKey(string action)
+        {
+            if (action == null) return 0;
+            if (action == "escape") return KeyboardHalf.K.Escape;
+            try
+            {
+                UserBinds b = Main.Binds;
+                if (b == null) return 0;
+                switch (action)
+                {
+                    case "up": return (int)b.up;
+                    case "down": return (int)b.down;
+                    case "left": return (int)b.left;
+                    case "right": return (int)b.right;
+                    case "sit": return (int)b.sit;
+                    case "walk": return (int)b.walk;
+                    case "jump": return (int)b.jump;
+                    case "fire": return (int)b.fire;
+                    case "aim": return (int)b.aim;
+                    case "reload": return (int)b.reload;
+                    case "interaction": return (int)b.interaction;
+                    case "grenade": return (int)b.grenade;
+                    case "knife": return (int)b.knife;
+                    case "pistol": return (int)b.pistol;
+                    case "weapon": return (int)b.weapon;
+                    case "support": return (int)b.support;
+                    case "mortar": return (int)b.mortar;
+                    case "burst": return (int)b.burst;
+                    case "statistics": return (int)b.statistics;
+                    case "toggle": return (int)b.toggle;
+                    default: return 0;
+                }
+            }
+            catch (Exception) { return 0; }
+        }
+
+        /// <summary>Under the lock: a mouse button pressed or let go from a key.</summary>
+        private static void Button(int b, bool down)
+        {
+            if (b < 0 || b >= ButtonHeld.Length) return;
+            if (down) { if (!ButtonHeld[b]) ButtonPressCount[b]++; ButtonHeld[b] = true; }
+            else { if (ButtonHeld[b]) ButtonReleaseCount[b]++; ButtonHeld[b] = false; }
+        }
+
+        // The number pad looking around: which way is held, and since when the view was last turned.
+        private static int _lookX, _lookY, _lookLeft, _lookRight, _lookUp, _lookDown, _lookAt;
+
+        /// <summary>Under the lock.</summary>
+        private static void Looking(int x, int y, bool down)
+        {
+            int v = down ? 1 : 0;
+            if (x < 0) _lookLeft = v; else if (x > 0) _lookRight = v;
+            if (y < 0) _lookUp = v; else if (y > 0) _lookDown = v;
+            _lookX = _lookRight - _lookLeft;
+            _lookY = _lookDown - _lookUp;
+        }
+
+        /// <summary>Mouse travel a second the number pad turns the view by (about a half turn a second at the game's usual speed).</summary>
+        private const int LookSpeed = 900;
 
         /// <summary>The key state the game's thread is given with each key, so Shift and the rest type as on that keyboard.</summary>
         private static void SetVk(int vkey, int make, bool e0, bool down)
