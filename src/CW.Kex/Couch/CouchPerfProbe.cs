@@ -90,6 +90,13 @@ namespace CW.Kex.Couch
                 _special = "shadow distance " + QualitySettings.shadowDistance;
                 return true;
             }
+            if (key == "lighter")
+            {
+                // Split screen's lighter picture (CouchDetail) on or off; put into effect next frame.
+                KexConfig.CouchLighter.Value = value == "1";
+                _special = KexConfig.CouchLighter.Value ? string.Empty : "full picture";
+                return true;
+            }
             if (key == "uncapped")
             {
                 Couch.Uncapped = value == "1";

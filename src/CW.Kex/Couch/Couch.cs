@@ -57,6 +57,7 @@ namespace CW.Kex.Couch
             CouchRaw.Tell();
             CouchPace.Tick();
             Pace();
+            CouchDetail.Tick();
             if (IsSeat) SeatSide.Tick();
             else Host.Tick();
         }

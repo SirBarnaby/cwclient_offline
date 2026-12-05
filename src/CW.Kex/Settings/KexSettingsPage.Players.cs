@@ -61,6 +61,10 @@ namespace CW.Kex.Settings
             if (!running && count != players) { KexConfig.CouchPlayers.Value = count; players = count; _startProblem = string.Empty; }
             bool stacked = gui.CheckBox(new Vector2(X, _y), KexConfig.CouchStacked.Value, new Rect(40f, 0f, 400f, 30f), Text.SplitStacked, 16, players == 2 ? Label : Grey);
             if (!running && stacked != KexConfig.CouchStacked.Value) KexConfig.CouchStacked.Value = stacked;
+            _y += Step;
+            // Takes effect at once, in every player's copy.
+            bool lighter = gui.CheckBox(new Vector2(X, _y), KexConfig.CouchLighter.Value, new Rect(40f, 0f, 400f, 30f), Text.SplitLighter, 16, players >= 2 ? Label : Grey);
+            if (lighter != KexConfig.CouchLighter.Value) KexConfig.CouchLighter.Value = lighter;
             _y += Step + 8f;
 
             if (players < 2)

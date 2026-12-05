@@ -453,6 +453,7 @@ namespace CW.Kex.Couch
             link.Set("hostwindow", _window.ToInt32());
             link.Set("players", Players);
             link.Set("stacked", _stacked ? 1 : 0);
+            link.Set("lighter", KexConfig.CouchLighter.Value ? 1 : 0);
             link.Set("screen.left", _screen.Left);
             link.Set("screen.top", _screen.Top);
             link.Set("screen.right", _screen.Right);

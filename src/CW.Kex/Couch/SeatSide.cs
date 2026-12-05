@@ -157,6 +157,9 @@ namespace CW.Kex.Couch
             GunGame.GunGameView.Follow(link["gunlevels"], HostGuns);
             Players = Mathf.Clamp(link.Int("players", 2), 2, 4);
             _stacked = link.Int("stacked", 0) != 0;
+            // The lighter picture follows player one's PLAYERS page (never saved from this copy).
+            int lighter = link.Int("lighter", -1);
+            if (lighter >= 0 && (lighter != 0) != KexConfig.CouchLighter.Value) KexConfig.CouchLighter.Value = lighter != 0;
             _screen = new Win32.Rect { Left = link.Int("screen.left", 0), Top = link.Int("screen.top", 0), Right = link.Int("screen.right", 1920), Bottom = link.Int("screen.bottom", 1080) };
             _hostWindow = new IntPtr(link.Int("hostwindow", 0));
             CouchInput.MouseScale = link.Float("mousescale", 0.1f);

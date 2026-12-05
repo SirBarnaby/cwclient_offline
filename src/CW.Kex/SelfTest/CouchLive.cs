@@ -431,19 +431,20 @@ namespace CW.Kex.SelfTest
             // Every copy changes the same way at once, so each line says what that part costs the whole split screen.
             string[][] steps =
             {
-                new[] { "all copies: picture effects off", "effects=0" },
-                new[] { "effects on, SunShafts off", "effects=1\nfx:SunShafts=0" },
-                new[] { "BloomAndLensFlares off", "fx:SunShafts=1\nfx:BloomAndLensFlares=0" },
-                new[] { "AntialiasingAsPostEffect off", "fx:BloomAndLensFlares=1\nfx:AntialiasingAsPostEffect=0" },
-                new[] { "ColorCorrectionCurves off", "fx:AntialiasingAsPostEffect=1\nfx:ColorCorrectionCurves=0" },
-                new[] { "SunOnGlass off", "fx:ColorCorrectionCurves=1\nfx:SunOnGlass=0" },
-                new[] { "2 pixel lights", "fx:SunOnGlass=1\nlights=2" },
-                new[] { "no shadows", "lights=-1\nshadows=0" },
-                new[] { "back as it was", "shadows=1" },
-                new[] { "frame rate not capped", "uncapped=1" },
-                new[] { "only player one draws", "uncapped=0|uncapped=0\ncameras=0" },
-                new[] { "only the other players draw", "cameras=0|cameras=1" },
-                new[] { "back as it was", "cameras=1|reset" },
+                new[] { "lighter picture while split (the default)", "reset" },
+                new[] { "full picture", "lighter=0" },
+                new[] { "full picture, picture effects off", "effects=0" },
+                new[] { "full picture, SunShafts off", "effects=1\nfx:SunShafts=0" },
+                new[] { "full picture, BloomAndLensFlares off", "fx:SunShafts=1\nfx:BloomAndLensFlares=0" },
+                new[] { "full picture, AntialiasingAsPostEffect off", "fx:BloomAndLensFlares=1\nfx:AntialiasingAsPostEffect=0" },
+                new[] { "full picture, ColorCorrectionCurves off", "fx:AntialiasingAsPostEffect=1\nfx:ColorCorrectionCurves=0" },
+                new[] { "full picture, SunOnGlass off", "fx:ColorCorrectionCurves=1\nfx:SunOnGlass=0" },
+                new[] { "full picture, 2 pixel lights", "fx:SunOnGlass=1\nlights=2" },
+                new[] { "full picture, no shadows", "lights=-1\nshadows=0" },
+                new[] { "lighter picture, no shadows", "lighter=1" },
+                new[] { "lighter picture, only player one draws", "shadows=1|shadows=1\ncameras=0" },
+                new[] { "lighter picture, only the other players draw", "cameras=0|cameras=1" },
+                new[] { "lighter picture again", "cameras=1|reset" },
             };
             foreach (string[] step in steps)
             {

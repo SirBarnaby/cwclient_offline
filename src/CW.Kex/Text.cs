@@ -219,6 +219,7 @@ namespace CW.Kex
 
         internal static string SplitPlayers => T("Players on this PC", "Игроков на этом ПК");
         internal static string SplitStacked => T("Two players: one above the other", "Два игрока: один над другим");
+        internal static string SplitLighter => T("Lighter picture while split (smoother)", "Облегчённая графика при разделении (плавнее)");
         internal static string SplitStickSpeed => T("Stick turn speed", "Скорость поворота стика");
         internal static string SplitAimAssist => T("Slow the turn on an enemy", "Замедлять поворот на враге");
         internal static string SplitInvertY => T("Invert look up and down", "Инвертировать взгляд по вертикали");
