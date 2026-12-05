@@ -98,6 +98,8 @@ namespace CW.Kex.Couch
         private static void KeepSignedIn()
         {
             if (Main.StandaloneLogined || !LoadProfile.profileLoaded || !CVars.IsStandaloneRealm) return;
+            // A banned account also ends with a loaded profile; it keeps the game's own banned window.
+            if (Main.UserInfo == null || Main.UserInfo.banned > 0) return;
             Main.StandaloneLogined = true;
             Plugin.Log.LogInfo((IsSeat ? "player " + Seat : "this copy") + ": profile loaded without the game counting it signed in; counted signed in now (in-match interface)");
         }

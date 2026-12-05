@@ -72,6 +72,7 @@ namespace CW.Kex.Couch
                 r.Append("settingsbutton=").Append((int)button.x).Append(',').Append((int)button.y).Append(',').Append((int)button.width).Append(',').Append((int)button.height).Append('\n');
             r.Append("settings=").Append(SettingsOpen() ? 1 : 0).Append('\n');
             r.Append("hud=").Append(HudWatch.State()).Append('\n');
+            r.Append("huddrawn=").Append(HudWatch.Drawn).Append('\n');
             r.Append("time=").Append(DateTime.Now.Ticks).Append('\n');
             r.Append("end=1\n");
             try

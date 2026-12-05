@@ -186,10 +186,12 @@ namespace CW.Kex.SelfTest
             yield return Wait(3f);
             yield return Shot("live-04-player-one");
             Line("player one's in-match interface: " + Couch.HudWatch.State());
+            Check("player one's in-match interface is drawn", Couch.HudWatch.Drawn > 0);
             for (int p = 2; p <= LivePlayers; p++)
             {
                 CouchLink s = Seat(p);
                 Line("player " + p + "'s in-match interface: " + (s != null ? s["hud"] : "?"));
+                Check("player " + p + "'s in-match interface is drawn", s != null && s.Float("huddrawn", 0f) > 0f);
             }
             for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-04-player-" + p);
 
@@ -506,20 +508,26 @@ namespace CW.Kex.SelfTest
         private static int _deaths;
         private static bool _wasDead;
 
+        /// <summary>
+        /// Menus must keep 30 frames a second. In a match every copy draws a whole game on one GPU: on
+        /// the test PC (Intel UHD 620) a single copy with bots plays at about 30, so a split match is
+        /// held to 20 (player one also hosts the match and its bots).
+        /// </summary>
         private static IEnumerator LivePace(string where, float seconds)
         {
+            float need = where == "match" ? 20f : 30f;
             yield return PlayFor(seconds);
             string line = "frame rate in the " + where + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0") + " ms)";
-            bool ok = CouchPace.Fps >= 30f;
+            bool ok = CouchPace.Fps >= need;
             for (int p = 2; p <= LivePlayers; p++)
             {
                 CouchLink s = Seat(p);
                 float fps = s != null ? s.Float("fps", 0f) : 0f;
                 line += ", player " + p + " " + fps.ToString("F0") + " fps (1% low " + (s != null ? s["low"] : "?") + ", longest " + (s != null ? s["worst"] : "?") + " ms)";
-                if (fps < 30f) ok = false;
+                if (fps < need) ok = false;
             }
             Line(line);
-            Check("every copy plays at 30 frames a second or more in the " + where, ok);
+            Check("every copy plays at " + need.ToString("F0") + " frames a second or more in the " + where, ok);
         }
 
         // ---------------------------------------------------------------- clicks
