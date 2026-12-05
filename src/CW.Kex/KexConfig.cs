@@ -112,6 +112,7 @@ namespace CW.Kex
         internal static ConfigEntry<int> CouchPlayers;
         internal static ConfigEntry<bool> CouchStacked;
         internal static ConfigEntry<bool> CouchLighter;
+        internal static ConfigEntry<bool> CouchFairPace;
         internal static readonly ConfigEntry<string>[] CouchKeyboard = new ConfigEntry<string>[4];
         internal static readonly ConfigEntry<string>[] CouchMouse = new ConfigEntry<string>[4];
         internal static readonly ConfigEntry<int>[] CouchPad = new ConfigEntry<int>[4];
@@ -244,6 +245,7 @@ namespace CW.Kex
             CouchPlayers = cfg.Bind(ss, "Players", 1, new ConfigDescription("Players on this PC (1 to 4). Each other player gets a copy of the game in their part of the screen.", new AcceptableValueRange<int>(1, 4)));
             CouchStacked = cfg.Bind(ss, "Stacked", false, "Two players: one above the other instead of side by side.");
             CouchLighter = cfg.Bind(ss, "LighterPicture", true, "While the screen is split: the heaviest picture effects off and fewer lights per pixel, so every player's game runs smoothly on one graphics chip.");
+            CouchFairPace = cfg.Bind(ss, "EvenFrameRate", true, "While the screen is split, in a match: every player's game is held to about the same frame rate, so the player in front does not take the graphics chip from the others.");
             for (int i = 0; i < 4; i++)
             {
                 int n = i + 1;

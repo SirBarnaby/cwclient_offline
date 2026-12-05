@@ -463,11 +463,11 @@ namespace CW.Kex.SelfTest
             // The same two set-ups taken in turn, so a laptop warming up as it goes counts against both alike.
             string[][] steps =
             {
-                new[] { "the default (player one ahead for the processor)", "reset" },
-                new[] { "player one level with the others", "prio=normal|reset" },
-                new[] { "the default, again", "prio=above|reset" },
-                new[] { "player one level with the others, again", "prio=normal|reset" },
-                new[] { "the default, a third time", "prio=above|reset" },
+                new[] { "the default (one frame rate for every copy)", "reset" },
+                new[] { "each copy at its own rate (as before)", "fair=0|reset" },
+                new[] { "the default, again", "fair=1|reset" },
+                new[] { "each copy at its own rate, again", "fair=0|reset" },
+                new[] { "the default, a third time", "fair=1|reset" },
             };
             foreach (string[] step in steps)
             {
@@ -481,7 +481,7 @@ namespace CW.Kex.SelfTest
                 float until = Time.realtimeSinceStartup + 3f;
                 for (int p = 2; p <= LivePlayers; p++)
                     while (SeatInt(p, "perfdone") <= done[p] && Time.realtimeSinceStartup < until) yield return Wait(0.1f);
-                yield return PlayFor(6f);
+                yield return PlayFor(12f);
                 string line = "frame rate, " + step[0] + ": player one " + CouchPace.Fps.ToString("F0") + " fps (1% low " + CouchPace.Low.ToString("F0") + ", longest " + CouchPace.WorstMs.ToString("F0")
                               + " ms, " + CouchPace.Hitches + " frames over 100 ms, " + CouchPace.Collections + " heap collections)";
                 for (int p = 2; p <= LivePlayers; p++)

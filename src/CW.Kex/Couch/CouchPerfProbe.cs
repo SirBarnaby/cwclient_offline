@@ -126,6 +126,12 @@ namespace CW.Kex.Couch
                 _special = n > 0 ? "capped at " + n : string.Empty;
                 return true;
             }
+            if (key == "fair")
+            {
+                KexConfig.CouchFairPace.Value = value == "1";
+                _special = KexConfig.CouchFairPace.Value ? string.Empty : "each copy at its own rate";
+                return true;
+            }
             if (key == "uncapped")
             {
                 Couch.Uncapped = value == "1";

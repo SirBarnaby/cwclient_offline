@@ -47,6 +47,9 @@ namespace CW.Kex.Couch
             }
         }
 
+        /// <summary>The frame rate player one holds every copy to in a match (0 = none).</summary>
+        internal static int FairCap { get { return _host == null ? 0 : _host.Int("cap", 0); } }
+
         internal static int HostMatch { get { return _host == null ? 0 : _host.Int("match", 0); } }
         internal static int HostPort { get { return _host == null ? 0 : _host.Int("port", 0); } }
 
@@ -329,6 +332,7 @@ namespace CW.Kex.Couch
             link.Set("window", _window.ToInt32());
             link["stage"] = _stage;
             link["nick"] = SafeNick();
+            link.Set("fps", CouchPace.Fps);
             link.Write(CouchLink.SeatFile(Couch.Seat));
         }
 

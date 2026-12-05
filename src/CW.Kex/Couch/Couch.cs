@@ -75,13 +75,20 @@ namespace CW.Kex.Couch
         /// The copies share one graphics chip: a copy drawing frames nobody sees (a menu at 160 a second)
         /// takes them from the others.
         /// </summary>
+        internal static int ScreenRate()
+        {
+            int hz = Screen.currentResolution.refreshRate;
+            return hz < 30 || hz > 360 ? 60 : hz;
+        }
+
         private static void Pace()
         {
             if (Running && !Uncapped)
             {
                 if (_rateBefore == int.MinValue) _rateBefore = Application.targetFrameRate;
-                int hz = Screen.currentResolution.refreshRate;
-                if (hz < 30 || hz > 360) hz = 60;
+                int hz = ScreenRate();
+                int fair = IsSeat ? SeatSide.FairCap : Host.CurrentFairCap;
+                if (fair > 0 && fair < hz) hz = fair;
                 if (CapTo > 0) hz = CapTo;
                 if (Application.targetFrameRate != hz) Application.targetFrameRate = hz;
             }

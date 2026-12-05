@@ -29,6 +29,7 @@ namespace CW.Kex.Couch
         private static readonly string[] Nick = new string[3];
         private static readonly float[] Started = new float[3];
         private static readonly bool[] Answered = new bool[3];
+        private static readonly float[] SeatFps = new float[3];
         /// <summary>A copy that has not said a word by then is not running CW Kex: it is closed.</summary>
         private const float SilentLimit = 90f;
         private static IntPtr _window;
@@ -94,7 +95,8 @@ namespace CW.Kex.Couch
             _top = false;
             for (int i = 0; i < 3; i++) { Copies[i] = null; Restarts[i] = 0; CopyWindows[i] = IntPtr.Zero; Stage[i] = string.Empty; Nick[i] = string.Empty; }
             Running = true;
-            AheadForProcessor(true);
+            for (int i = 0; i < 3; i++) SeatFps[i] = 0f;
+            _fairCap = 0;
             CouchLink.Delete(CouchLink.HostFile);
             for (int p = 2; p <= 4; p++) CouchLink.Delete(CouchLink.SeatFile(p));
             Write();
@@ -170,7 +172,6 @@ namespace CW.Kex.Couch
             BotsLink.SetNow("CouchDevice", -1);
             Win32.UnclipCursor(IntPtr.Zero);
             Couch.Unplace(_window);
-            AheadForProcessor(false);
             Running = false;
             _endAt = 0f;
             Screen.SetResolution(_wasW, _wasH, _wasFull);
@@ -181,19 +182,37 @@ namespace CW.Kex.Couch
             Plugin.Log.LogInfo("split screen: ended; back to " + _wasW + "x" + _wasH + (_wasFull ? " full screen" : " window"));
         }
 
+        private static int _fairCap;
+
+        internal static int CurrentFairCap { get { return _fairCap; } }
+
         /// <summary>
-        /// Player one's copy also hosts the match and runs its bots, so with every copy on one processor
-        /// it fell far behind the others (4 players on the test laptop: 20 fps against 22-27). Ahead of
-        /// them for the processor it plays at 24 and the others lose nothing measurable (run 137).
+        /// One frame rate for every copy in a match. The copies share one graphics chip, and Windows
+        /// favours the window in front (player one's) for it: left alone, player one drew 40-46 frames
+        /// a second while player two got 9-20 (2 players on a 2560x1440 screen). So every copy is held
+        /// a few frames above the slowest one; the time player one stops spending on frames beyond
+        /// that goes to the others, and the rate rises again as they catch up. 0 = no cap (menus).
         /// </summary>
-        private static void AheadForProcessor(bool ahead)
+        private static int FairCap()
         {
-            try
+            if (!KexConfig.CouchFairPace.Value || !_hosting || Couch.Uncapped) { _fairCap = 0; return 0; }
+            int hz = Couch.ScreenRate();
+            float slowest = CouchPace.Fps;
+            for (int p = 2; p <= Players; p++)
             {
-                Process.GetCurrentProcess().PriorityClass = ahead ? ProcessPriorityClass.AboveNormal : ProcessPriorityClass.Normal;
+                float f = SeatFps[p - 2];
+                if (f <= 0f) return _fairCap; // not every copy is drawing yet
+                if (f < slowest) slowest = f;
             }
-            catch (Exception e) { Plugin.Log.LogWarning("split screen: processor priority not changed: " + e.Message); }
+            if (slowest <= 0f) return _fairCap;
+            int target = Mathf.Clamp(Mathf.RoundToInt(slowest) + FairHeadroom, FairFloor, hz);
+            // Step towards it, so the copies' frame rates (averaged over a few seconds) can follow.
+            int now = _fairCap > 0 ? _fairCap : hz;
+            _fairCap = target > now ? Math.Min(target, now + 2) : Math.Max(target, now - 4);
+            return _fairCap;
         }
+
+        private const int FairHeadroom = 4, FairFloor = 20;
 
         internal static void Quitting()
         {
@@ -294,6 +313,7 @@ namespace CW.Kex.Couch
                     CopyWindows[i] = new IntPtr(seat.Int("window", 0));
                     Stage[i] = seat["stage"];
                     Nick[i] = seat["nick"];
+                    SeatFps[i] = seat.Float("fps", 0f);
                     Answered[i] = true;
                 }
                 Process c = Copies[i];
@@ -483,6 +503,7 @@ namespace CW.Kex.Couch
             link["password"] = _password;
             link.Set("quit", Ending ? 1 : 0);
             link.Set("mousescale", CouchInput.MouseScale);
+            link.Set("cap", FairCap());
             link.Set("time", DateTime.Now.Ticks);
             for (int p = 2; p <= 4; p++)
             {
