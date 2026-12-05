@@ -185,6 +185,12 @@ namespace CW.Kex.SelfTest
             BotsLink.Console("botstop");
             yield return Wait(3f);
             yield return Shot("live-04-player-one");
+            Line("player one's in-match interface: " + Couch.HudWatch.State());
+            for (int p = 2; p <= LivePlayers; p++)
+            {
+                CouchLink s = Seat(p);
+                Line("player " + p + "'s in-match interface: " + (s != null ? s["hud"] : "?"));
+            }
             for (int p = 2; p <= LivePlayers; p++) File.WriteAllText(Path.Combine(_dir, "seat" + p + "-shot.txt"), "live-04-player-" + p);
 
             for (int p = 1; p <= LivePlayers; p++)
