@@ -33,7 +33,8 @@ namespace CW.Kex.Couch
         private static int _movePending, _moveAt;
         private static readonly object Gate = new object();
         private static IntPtr _hook, _window;
-        private static Win32.HookProc _proc;
+        /// <summary>Made once and kept for the life of the game: Windows holds on to it while hooked.</summary>
+        private static readonly Win32.HookProc Proc = OnMessage;
         private static volatile bool _block, _keepFocus;
         private static int _held, _passed;
 
@@ -56,8 +57,7 @@ namespace CW.Kex.Couch
             _keepFocus = keepFocus;
             if (_hook == IntPtr.Zero)
             {
-                _proc = OnMessage;
-                _hook = Win32.SetWindowsHookExW(Win32.WhGetMessage, _proc, IntPtr.Zero, Win32.GetCurrentThreadId());
+                _hook = Win32.SetWindowsHookExW(Win32.WhGetMessage, Proc, IntPtr.Zero, Win32.GetCurrentThreadId());
                 if (_hook == IntPtr.Zero)
                 {
                     Plugin.Log.LogError("split screen: the game's messages cannot be watched (error " + Marshal.GetLastWin32Error() + ")");

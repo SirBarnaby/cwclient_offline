@@ -65,7 +65,8 @@ namespace CW.Kex.Couch
 
         private static bool _running, _readMice, _keyboards;
         private static IntPtr _hook, _hookBuffer;
-        private static Win32.HookProc _hookProc;
+        /// <summary>Made once and kept for the life of the game: Windows holds on to it while hooked.</summary>
+        private static readonly Win32.HookProc HookProc = OnGameMessage;
 
         internal static bool Running { get { return _running; } }
 
@@ -223,8 +224,7 @@ namespace CW.Kex.Couch
             try
             {
                 if (_hookBuffer == IntPtr.Zero) _hookBuffer = Marshal.AllocHGlobal(BufferSize);
-                _hookProc = OnGameMessage;
-                _hook = Win32.SetWindowsHookExW(Win32.WhGetMessage, _hookProc, IntPtr.Zero, Win32.GetCurrentThreadId());
+                _hook = Win32.SetWindowsHookExW(Win32.WhGetMessage, HookProc, IntPtr.Zero, Win32.GetCurrentThreadId());
                 if (_hook != IntPtr.Zero) return true;
                 Plugin.Log.LogWarning("split screen: keyboards and mice cannot be told apart (error " + Marshal.GetLastWin32Error() + ")");
             }
