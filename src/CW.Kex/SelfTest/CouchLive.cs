@@ -244,8 +244,10 @@ namespace CW.Kex.SelfTest
             {
                 if (q == p) continue;
                 float d = Flat(after[q] - before[q]);
-                others += " player " + q + " " + d.ToString("F1") + " m";
-                if (d > 0.5f) stillOthers = false;
+                // Farther than anyone walks in 3 s: that player died and came back at a spawn point.
+                bool respawned = d > 40f;
+                others += " player " + q + " " + d.ToString("F1") + " m" + (respawned ? " (died and respawned)" : string.Empty);
+                if (d > 0.5f && !respawned) stillOthers = false;
             }
             float mine = Flat(after[p] - before[p]);
             Check("player " + p + " walks on their own W (" + mine.ToString("F1") + " m) and nobody else moves (" + others.Trim() + ")", mine > 2f && stillOthers);
@@ -289,9 +291,18 @@ namespace CW.Kex.SelfTest
             yield return Wait(0.8f);
             int[] c1 = CursorOf(p);
             bool othersPlaying = true;
-            for (int q = 1; q <= LivePlayers; q++) if (q != p && !Locked(q)) othersPlaying = false;
+            string notPlaying = string.Empty;
+            for (int q = 1; q <= LivePlayers; q++)
+            {
+                if (q == p || Locked(q)) continue;
+                bool alive = q == 1 ? LocalAlive() : SeatInt(q, "alive") == 1;
+                notPlaying += " player " + q + (alive ? " has a cursor" : " is dead");
+                // A dead player has the respawn screen's cursor: that is the game's own, not this player's menu.
+                if (alive) othersPlaying = false;
+            }
             Check("player " + p + "'s Esc opens their own menu with their own cursor drawn and moving (" + c0[0] + "," + c0[1] + " to " + c1[0] + "," + c1[1]
-                  + ", drawn " + (Draws(p) - draws0) + " times); everyone else keeps playing",
+                  + ", drawn " + (Draws(p) - draws0) + " times, menu " + (Locked(p) ? "not open" : "open") + "); everyone else keeps playing"
+                  + (notPlaying.Length > 0 ? " (" + notPlaying.Trim() + ")" : string.Empty),
                   !Locked(p) && Draws(p) > draws0 && (c1[0] != c0[0] || c1[1] != c0[1]) && othersPlaying);
             LiveInput.Key(p, VkEscape, false);
             LiveInput.Key(p, VkEscape, true);
@@ -442,15 +453,12 @@ namespace CW.Kex.SelfTest
                 new[] { "lighter picture, bots held still", "bots=0|reset" },
                 new[] { "full picture", "bots=1\nlighter=0|lighter=0" },
                 new[] { "full picture, picture effects off", "effects=0" },
-                new[] { "full picture, SunShafts off", "effects=1\nfx:SunShafts=0" },
-                new[] { "full picture, BloomAndLensFlares off", "fx:SunShafts=1\nfx:BloomAndLensFlares=0" },
-                new[] { "full picture, AntialiasingAsPostEffect off", "fx:BloomAndLensFlares=1\nfx:AntialiasingAsPostEffect=0" },
-                new[] { "full picture, ColorCorrectionCurves off", "fx:AntialiasingAsPostEffect=1\nfx:ColorCorrectionCurves=0" },
-                new[] { "full picture, SunOnGlass off", "fx:ColorCorrectionCurves=1\nfx:SunOnGlass=0" },
-                new[] { "full picture, 2 pixel lights", "fx:SunOnGlass=1\nlights=2" },
-                new[] { "full picture, no shadows", "lights=-1\nshadows=0" },
-                new[] { "lighter picture, no shadows", "lighter=1" },
-                new[] { "lighter picture, only player one draws", "shadows=1|shadows=1\ncameras=0" },
+                new[] { "lighter picture, no shadows", "effects=1\nlighter=1\nshadows=0" },
+                new[] { "lighter picture, near grass and trees", "shadows=1\nterrain=0" },
+                new[] { "lighter picture, half detail distance", "terrain=1\nlod=0.5" },
+                new[] { "lighter picture, simple models", "lod=-1\nmodels=lq" },
+                new[] { "lighter picture, near grass and trees, half detail distance, simple models, no shadows", "terrain=0\nlod=0.5\nshadows=0" },
+                new[] { "lighter picture, only player one draws", "terrain=1\nlod=-1\nmodels=hq\nshadows=1|terrain=1\nlod=-1\nmodels=hq\nshadows=1\ncameras=0" },
                 new[] { "lighter picture, only the other players draw", "cameras=0|cameras=1" },
                 new[] { "lighter picture again", "cameras=1|reset" },
             };

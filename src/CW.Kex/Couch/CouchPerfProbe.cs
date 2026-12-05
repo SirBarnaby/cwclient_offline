@@ -49,7 +49,7 @@ namespace CW.Kex.Couch
 
         private static readonly List<Behaviour> OneOff = new List<Behaviour>();
         private static int _lights = -1;
-        private static float _shadows = -1f;
+        private static float _shadows = -1f, _lod = -1f;
         private static string _special = string.Empty;
 
         /// <summary>"fx:Name=0|1" one kind of picture effect; "lights=N|-1" pixel lights; "shadows=0|1"; "cap=N" frame cap (-1 none).</summary>
@@ -102,6 +102,30 @@ namespace CW.Kex.Couch
             {
                 BotsLink.Console(value == "0" ? "botstop" : "botstart");
                 _special = value == "0" ? "bots held still" : string.Empty;
+                return true;
+            }
+            if (key == "terrain")
+            {
+                CouchDetail.Terrains(value == "0");
+                _special = value == "0" ? "near grass and trees" : string.Empty;
+                return true;
+            }
+            if (key == "lod" && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bias))
+            {
+                if (_lod < 0f) _lod = QualitySettings.lodBias;
+                QualitySettings.lodBias = bias < 0f ? _lod : bias;
+                _special = "detail distance " + QualitySettings.lodBias.ToString("F2");
+                return true;
+            }
+            if (key == "models")
+            {
+                foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(typeof(AutoCustomLod)))
+                {
+                    var lod = o as AutoCustomLod;
+                    if (lod == null) continue;
+                    if (value == "lq") lod.ShowLQ(); else lod.Show();
+                }
+                _special = value == "lq" ? "simple models" : string.Empty;
                 return true;
             }
             if (key == "uncapped")

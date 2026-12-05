@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -39,6 +40,50 @@ namespace CW.Kex.Couch
                 if (user != null && user.settings != null && user.settings.graphics != null) user.settings.graphics.OnProfileChanged(false);
             }
             catch (Exception e) { Plugin.Log.LogWarning("split screen: video settings not put into effect again: " + e.Message); }
+        }
+
+        private sealed class TerrainWas
+        {
+            internal Terrain Terrain;
+            internal float Detail, Density, Trees, Billboards, Basemap, Error;
+        }
+
+        private static readonly List<TerrainWas> Near = new List<TerrainWas>();
+
+        /// <summary>
+        /// Grass drawn half as far and half as thick, trees in full only near by, the ground's far
+        /// texture closer (<paramref name="near"/>), or each terrain back as the map has it.
+        /// </summary>
+        internal static void Terrains(bool near)
+        {
+            for (int i = Near.Count - 1; i >= 0; i--)
+            {
+                TerrainWas w = Near[i];
+                if (w.Terrain != null)
+                {
+                    w.Terrain.detailObjectDistance = w.Detail;
+                    w.Terrain.detailObjectDensity = w.Density;
+                    w.Terrain.treeDistance = w.Trees;
+                    w.Terrain.treeBillboardDistance = w.Billboards;
+                    w.Terrain.basemapDistance = w.Basemap;
+                    w.Terrain.heightmapPixelError = w.Error;
+                }
+                Near.RemoveAt(i);
+            }
+            if (!near) return;
+            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(typeof(Terrain)))
+            {
+                var t = o as Terrain;
+                if (t == null) continue;
+                Near.Add(new TerrainWas { Terrain = t, Detail = t.detailObjectDistance, Density = t.detailObjectDensity, Trees = t.treeDistance,
+                                          Billboards = t.treeBillboardDistance, Basemap = t.basemapDistance, Error = t.heightmapPixelError });
+                t.detailObjectDistance *= 0.5f;
+                t.detailObjectDensity *= 0.5f;
+                t.treeDistance *= 0.6f;
+                t.treeBillboardDistance *= 0.4f;
+                t.basemapDistance *= 0.5f;
+                t.heightmapPixelError = Mathf.Max(t.heightmapPixelError, 8f);
+            }
         }
 
         [HarmonyPatch(typeof(UserGraphics), "OnProfileChanged")]
