@@ -274,6 +274,7 @@ namespace CW.Kex
         internal static string CouchGamepad(int n) { return T("Gamepad " + n, "Геймпад " + n); }
         internal static string CouchPcKeys => T("This PC's keyboard and mouse", "Клавиатура и мышь этого ПК");
         internal static string CouchPcRest => T("The keyboards and mice no one else has", "Клавиатуры и мыши, не занятые другими");
+        internal static string CouchPcRestShared => T("The free keyboards and mice; WASD on the shared one", "Свободные клавиатуры и мыши; WASD на общей");
         internal static string CouchNothing => T("Nothing yet: press CHANGE", "Пока ничего: нажмите ВЫБРАТЬ");
         internal static string CouchListen(int player)
         {

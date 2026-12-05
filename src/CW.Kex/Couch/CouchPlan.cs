@@ -23,6 +23,18 @@ namespace CW.Kex.Couch
             return false;
         }
 
+        /// <summary>Another player plays on the arrows side of a keyboard player one keeps the WASD side of.</summary>
+        internal static bool SharedWithPlayerOne(int players)
+        {
+            for (int p = 2; p <= players; p++)
+            {
+                Half half;
+                KeyboardHalf.Device(Keyboard(p), out half);
+                if (Pad(p) < 0 && half == Half.Arrows) return true;
+            }
+            return false;
+        }
+
         /// <summary>The keyboards and mice players two to <paramref name="players"/> play with: player one's copy leaves them alone.</summary>
         internal static System.Collections.Generic.List<string> OthersDevices(int players)
         {

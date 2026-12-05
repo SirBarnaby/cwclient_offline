@@ -81,7 +81,7 @@ namespace CW.Kex.Settings
 
             // What they play with, and the button that changes it.
             string with = p == 1 && CouchPlan.Pad(1) < 0 && !CouchPlan.HasOwnKeyboard(1) && CouchPlan.OthersOnKeyboards(players)
-                ? Text.CouchPcRest
+                ? (CouchPlan.SharedWithPlayerOne(players) ? Text.CouchPcRestShared : Text.CouchPcRest)
                 : CouchPlan.Describe(p);
             gui.TextField(new Rect(X, _y, 120f, 30f), Text.CouchPlaysWith, 16, Label);
             gui.TextLabel(new Rect(X + 110f, _y, 230f, 30f), with, 15, "#FFFFFF", TextAnchor.UpperLeft);

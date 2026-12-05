@@ -273,7 +273,7 @@ namespace CW.Kex.SelfTest
                 if (d > 0.5f && !respawned) stillOthers = false;
             }
             float mine = Flat(after[p] - before[p]);
-            Check("player " + p + " walks on their own W (" + mine.ToString("F1") + " m) and nobody else moves (" + others.Trim() + ")", mine > 2f && stillOthers);
+            Check("player " + p + " walks on their own " + (Forward(p) == VkUp ? "Up arrow" : "W") + " (" + mine.ToString("F1") + " m) and nobody else moves (" + others.Trim() + ")", mine > 2f && stillOthers);
         }
 
         private static IEnumerator LiveTurn(int p)
@@ -326,14 +326,14 @@ namespace CW.Kex.SelfTest
                 // A dead player has the respawn screen's cursor: that is the game's own, not this player's menu.
                 if (alive) othersPlaying = false;
             }
-            Check("player " + p + "'s Esc opens their own menu with their own cursor drawn and moving (" + c0[0] + "," + c0[1] + " to " + c1[0] + "," + c1[1]
+            Check("player " + p + "'s " + (MenuKey(p) == VkBack ? "Backspace" : "Esc") + " opens their own menu with their own cursor drawn and moving (" + c0[0] + "," + c0[1] + " to " + c1[0] + "," + c1[1]
                   + ", drawn " + (Draws(p) - draws0) + " times, menu " + (Locked(p) ? "not open" : "open") + "); everyone else keeps playing"
                   + (notPlaying.Length > 0 ? " (" + notPlaying.Trim() + ")" : string.Empty),
                   !Locked(p) && Draws(p) > draws0 && (c1[0] != c0[0] || c1[1] != c0[1]) && othersPlaying);
             LiveInput.Key(Board(p), MenuKey(p), false);
             LiveInput.Key(Board(p), MenuKey(p), true);
             yield return Wait(1.2f);
-            Check("player " + p + "'s Esc closes their menu again", Locked(p));
+            Check("player " + p + "'s " + (MenuKey(p) == VkBack ? "Backspace" : "Esc") + " closes their menu again", Locked(p));
         }
 
         /// <summary>Every player's cursor moves with their own mouse only, and each is drawn.</summary>
