@@ -70,7 +70,15 @@ namespace CW.Kex.Couch
             _wantLock = Screen.lockCursor;
             _frame = -1;
             CouchRaw.Locked = _wantLock;
-            if (!Active) Patch();
+            _unpatchDue = false;
+            if (!Active && _patched == 0)
+            {
+                // Never from inside the game's GUI pass (START SPLIT SCREEN is clicked in one): the
+                // game's own GUI methods are among those changed, and one changed while it runs left
+                // player one's copy without its in-match interface for the rest of the match.
+                if (Event.current != null) _patchDue = true;
+                else Patch();
+            }
             Active = true;
             if (rawMouse || pad >= 0) CouchCursorPos.Install();
             Plugin.Log.LogInfo("split screen: this player's input is " + (rawKeys ? "their own keyboard" : "the engine's keyboard")
@@ -83,13 +91,32 @@ namespace CW.Kex.Couch
             Active = false;
             bool lockNow = _wantLock;
             CouchCursorPos.Remove();
-            Unpatch();
+            _patchDue = false;
+            if (Event.current != null) _unpatchDue = true;
+            else Unpatch();
             if (!Screen.showCursor) Screen.showCursor = true;
             Screen.lockCursor = lockNow;
             Win32.UnclipCursor(IntPtr.Zero);
         }
 
         // ------------------------------------------------------------------ every frame
+
+        private static bool _patchDue, _unpatchDue;
+
+        /// <summary>Every frame, outside the GUI pass: the game's methods changed or put back as <see cref="Begin"/> and <see cref="End"/> asked.</summary>
+        internal static void Upkeep()
+        {
+            if (_patchDue)
+            {
+                _patchDue = false;
+                Patch();
+            }
+            if (_unpatchDue)
+            {
+                _unpatchDue = false;
+                Unpatch();
+            }
+        }
 
         /// <summary>On the game's thread each frame: the gamepad's work in the menus, and the real cursor kept out of the way.</summary>
         internal static void Tick(bool inFront, IntPtr window)
