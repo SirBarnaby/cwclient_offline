@@ -219,6 +219,8 @@ namespace CW.Kex.SelfTest
             for (int p = 2; p <= LivePlayers; p++)
             {
                 CouchLink s = Seat(p);
+                // A report being written at that moment reads as none: take the next one.
+                for (float readBy = Time.realtimeSinceStartup + 3f; s == null && Time.realtimeSinceStartup < readBy; s = Seat(p)) yield return Wait(0.25f);
                 Line("player " + p + "'s in-match interface: " + (s != null ? s["hud"] : "?"));
                 Check("player " + p + "'s in-match interface is drawn", s != null && s.Float("huddrawn", 0f) > 0f);
             }
