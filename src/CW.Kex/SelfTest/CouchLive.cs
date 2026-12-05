@@ -170,6 +170,14 @@ namespace CW.Kex.SelfTest
                 Line("player " + p + ": player one sees stage \"" + Couch.Host.StageOf(p) + "\"; the copy says \"" + SeatText(p, "stage") + "\" (" + SeatText(p, "free") + ")");
             if (!Check("every player's copy signed in and is in its main menu", AllSeats("menu"))) { _liveStopped = true; Couch.Host.End("live test"); yield break; }
             yield return Wait(4f);
+            // A copy that has just got its part of the screen puts its cursor in the middle once: wait
+            // until no cursor has moved for a second, so a check never takes that for another player's mouse.
+            for (int i = 0; i < 10; i++)
+            {
+                string before = AllCursors();
+                yield return Wait(1f);
+                if (AllCursors() == before) break;
+            }
             yield return LiveCursors("menu");
             if (LiveStop()) yield break;
             yield return LiveSeatClicks();
@@ -687,6 +695,13 @@ namespace CW.Kex.SelfTest
         {
             long ticks;
             return s != null && long.TryParse(s["time"], out ticks) && Math.Abs(DateTime.Now.Ticks - ticks) < TimeSpan.TicksPerSecond * 2;
+        }
+
+        private static string AllCursors()
+        {
+            var b = new System.Text.StringBuilder();
+            for (int p = 1; p <= LivePlayers; p++) { int[] c = CursorOf(p); b.Append(c[0]).Append(',').Append(c[1]).Append(' '); }
+            return b.ToString();
         }
 
         private static int[] CursorOf(int p)
