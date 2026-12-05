@@ -205,6 +205,7 @@ namespace CW.Kex.SelfTest
             BotsLink.Console("botstart");
             yield return Wait(4f);
             yield return LivePace("match", 20f);
+            BotsLink.Console("botperf");
             yield return LivePerf();
             Line("player one was killed " + _deaths + " time(s) while the bots played and was put back in each time; now " + (LocalAlive() ? "alive" : "dead"));
             yield return Shot("live-07-player-one");
@@ -432,7 +433,8 @@ namespace CW.Kex.SelfTest
             string[][] steps =
             {
                 new[] { "lighter picture while split (the default)", "reset" },
-                new[] { "full picture", "lighter=0" },
+                new[] { "lighter picture, bots held still", "bots=0|reset" },
+                new[] { "full picture", "bots=1\nlighter=0|lighter=0" },
                 new[] { "full picture, picture effects off", "effects=0" },
                 new[] { "full picture, SunShafts off", "effects=1\nfx:SunShafts=0" },
                 new[] { "full picture, BloomAndLensFlares off", "fx:SunShafts=1\nfx:BloomAndLensFlares=0" },

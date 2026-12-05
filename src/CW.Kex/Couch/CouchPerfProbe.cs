@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Reflection;
+using CW.Kex.ServerCreator;
 using UnityEngine;
 
 namespace CW.Kex.Couch
@@ -95,6 +96,12 @@ namespace CW.Kex.Couch
                 // Split screen's lighter picture (CouchDetail) on or off; put into effect next frame.
                 KexConfig.CouchLighter.Value = value == "1";
                 _special = KexConfig.CouchLighter.Value ? string.Empty : "full picture";
+                return true;
+            }
+            if (key == "bots")
+            {
+                BotsLink.Console(value == "0" ? "botstop" : "botstart");
+                _special = value == "0" ? "bots held still" : string.Empty;
                 return true;
             }
             if (key == "uncapped")
