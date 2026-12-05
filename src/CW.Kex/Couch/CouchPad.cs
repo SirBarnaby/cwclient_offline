@@ -40,7 +40,7 @@ namespace CW.Kex.Couch
         internal static State Read(int index)
         {
             var st = new State();
-            if (index < 0 || index > 3 || _library > 2) return st;
+            if (index < 0 || index > 3 || _library > 2 || CouchRaw.TestLeftOut == "pads") return st;
             int now = Environment.TickCount;
             // An empty slot is slow to ask, so it is asked once a second.
             if (Missing[index] && now - RetryAt[index] < 0) return st;

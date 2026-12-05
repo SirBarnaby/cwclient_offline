@@ -72,17 +72,31 @@ namespace CW.Kex.Couch
         internal static bool Running { get { return _running; } }
 
         /// <summary>Starts reading, on the game's thread; <paramref name="readMice"/>: the mice are told apart too.</summary>
+        /// <summary>Live self-test only (-kextestdevices with -kexrawoff=kbd|mice|pads): the part of the reading left out.</summary>
+        internal static readonly string TestLeftOut = LeftOut();
+
+        private static string LeftOut()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-kextestdevices") < 0) return string.Empty;
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a.StartsWith("-kexrawoff=", StringComparison.OrdinalIgnoreCase)) return a.Substring(11).ToLowerInvariant();
+            return string.Empty;
+        }
+
         internal static void Start(bool readMice)
         {
             if (_running) return;
             _failure = null;
-            _readMice = readMice && WatchMice();
+            _readMice = readMice && TestLeftOut != "mice" && WatchMice();
             int speed = 10;
             try { if (Win32.SystemParametersInfoW(0x70 /* SPI_GETMOUSESPEED */, 0, ref speed, 0)) _pointerSpeed = Math.Max(1, Math.Min(20, speed)) / 10f; }
             catch (Exception) { _pointerSpeed = 1f; }
             _up = false;
-            _thread = new Thread(Loop) { IsBackground = true, Name = "CW Kex split screen input" };
-            _thread.Start();
+            if (TestLeftOut != "kbd")
+            {
+                _thread = new Thread(Loop) { IsBackground = true, Name = "CW Kex split screen input" };
+                _thread.Start();
+            }
             _running = true;
             Plugin.Log.LogInfo("split screen: reading every keyboard" + (_readMice ? " and mouse" : string.Empty) + " on its own");
         }

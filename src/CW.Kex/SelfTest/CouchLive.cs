@@ -91,6 +91,13 @@ namespace CW.Kex.SelfTest
             settings.settingsState = SettingsState.GAME;
             Settings.KexSettingsPage.ShowGroup(Settings.KexSettingsPage.PlayersGroupIndex);
             yield return Wait(0.8f);
+            int stress = ArgInt("-kexstress=", 0);
+            if (stress > 0)
+            {
+                yield return LiveStress(stress);
+                _liveStopped = true;
+                yield break;
+            }
             for (int p = 2; p <= LivePlayers; p++)
             {
                 Settings.KexSettingsPage.ShowPlayer(p);
@@ -502,6 +509,31 @@ namespace CW.Kex.SelfTest
         // ---------------------------------------------------------------- clicks
 
         /// <summary>Before split screen: the real cursor onto a button and a click with player one's mouse.</summary>
+        /// <summary>
+        /// -kexstress=N: CHANGE, a key and a click of player two's devices, DONE, N times over (the
+        /// moment the game once crashed at); -kexrawoff=kbd|mice|pads leaves one part of it out.
+        /// </summary>
+        private static IEnumerator LiveStress(int rounds)
+        {
+            Step("live: stress CHANGE");
+            Settings.KexSettingsPage.ShowPlayer(2);
+            yield return Wait(0.6f);
+            Line("stress: " + rounds + " rounds of CHANGE, key, click, DONE; left out: " + (CouchRaw.TestLeftOut.Length > 0 ? CouchRaw.TestLeftOut : "nothing"));
+            for (int i = 1; i <= rounds; i++)
+            {
+                yield return LiveClick("change");
+                LiveInput.Key(2, VkK, false);
+                LiveInput.Key(2, VkK, true);
+                for (int m = 0; m < 10; m++) { LiveInput.Mouse(2, 7, 3, LiveInput.Move); LiveInput.Mouse(1, -3, 2, LiveInput.Move); yield return null; }
+                yield return Wait(0.2f);
+                if (Settings.KexSettingsPage.Listening) yield return LiveClick("change");
+                yield return Wait(0.2f);
+                if (LiveStop()) yield break;
+                if (i % 10 == 0) Line("stress: " + i + " rounds done");
+            }
+            Check("the game came through " + rounds + " rounds of CHANGE and DONE", true);
+        }
+
         private static IEnumerator LiveClick(string name)
         {
             Rect r;
