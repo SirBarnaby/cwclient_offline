@@ -258,6 +258,7 @@ namespace CW.Kex.SelfTest
         private static IEnumerator LiveTurn(int p)
         {
             float[] before = AllYaw();
+            Vector3[] were = AllFeet();
             for (int i = 0; i < 15; i++)
             {
                 LiveInput.Mouse(p, 20, 0, LiveInput.Move);
@@ -265,14 +266,16 @@ namespace CW.Kex.SelfTest
             }
             yield return Wait(0.8f);
             float[] after = AllYaw();
+            Vector3[] are = AllFeet();
             string others = string.Empty;
             bool stillOthers = true;
             for (int q = 1; q <= LivePlayers; q++)
             {
                 if (q == p) continue;
                 float d = Mathf.Abs(Mathf.DeltaAngle(before[q], after[q]));
-                others += " player " + q + " " + d.ToString("F0") + "°";
-                if (d > 1f) stillOthers = false;
+                bool respawned = Flat(are[q] - were[q]) > 40f;
+                others += " player " + q + " " + d.ToString("F0") + "°" + (respawned ? " (died and respawned)" : string.Empty);
+                if (d > 1f && !respawned) stillOthers = false;
             }
             float mine = Mathf.Abs(Mathf.DeltaAngle(before[p], after[p]));
             Check("player " + p + " turns with their own mouse (" + mine.ToString("F0") + "°) and nobody else turns (" + others.Trim() + ")", mine > 5f && stillOthers);
@@ -388,11 +391,19 @@ namespace CW.Kex.SelfTest
             for (int p = 2; p <= LivePlayers; p++)
             {
                 int bx = 0, by = 0, bw = 0, bh = 0;
-                string[] r = SeatText(p, "settingsbutton").Split(',');
-                bool known = r.Length == 4 && int.TryParse(r[0], out bx) && int.TryParse(r[1], out by) && int.TryParse(r[2], out bw) && int.TryParse(r[3], out bh);
+                bool known = false;
+                // The copy reports its button once its menu has drawn it; give a busy copy a few seconds.
+                float waitUntil = Time.realtimeSinceStartup + 6f;
+                while (true)
+                {
+                    string[] r = SeatText(p, "settingsbutton").Split(',');
+                    known = r.Length == 4 && int.TryParse(r[0], out bx) && int.TryParse(r[1], out by) && int.TryParse(r[2], out bw) && int.TryParse(r[3], out bh) && bw > 0;
+                    if (known || Time.realtimeSinceStartup > waitUntil) break;
+                    yield return Wait(0.25f);
+                }
                 if (!Check("player " + p + "'s SETTINGS button is on their screen to click", known)) continue;
                 int cx = bx + bw / 2, cy = by + bh / 2;
-                for (int tries = 0; tries < 6; tries++)
+                for (int tries = 0; tries < 12; tries++)
                 {
                     int[] at = CursorOf(p);
                     int dx = cx - at[0], dy = cy - at[1];
@@ -452,14 +463,11 @@ namespace CW.Kex.SelfTest
             // The same two set-ups taken in turn, so a laptop warming up as it goes counts against both alike.
             string[][] steps =
             {
-                new[] { "lighter picture while split (the default)", "reset" },
-                new[] { "player one ahead of the others for the processor", "prio=above|reset" },
-                new[] { "the default, again", "prio=normal|reset" },
-                new[] { "the other players held to 24 frames", "reset|cap=24" },
-                new[] { "player one ahead and the others held to 24", "prio=above|cap=24" },
-                new[] { "the default, a third time", "prio=normal|cap=0" },
-                new[] { "the other players behind player one for the processor", "reset|prio=below" },
-                new[] { "the default, a fourth time", "reset|prio=normal" },
+                new[] { "the default (player one ahead for the processor)", "reset" },
+                new[] { "player one level with the others", "prio=normal|reset" },
+                new[] { "the default, again", "prio=above|reset" },
+                new[] { "player one level with the others, again", "prio=normal|reset" },
+                new[] { "the default, a third time", "prio=above|reset" },
             };
             foreach (string[] step in steps)
             {
