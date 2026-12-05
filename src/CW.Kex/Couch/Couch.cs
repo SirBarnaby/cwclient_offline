@@ -65,6 +65,9 @@ namespace CW.Kex.Couch
 
         /// <summary>Tests: the frame rate is left free while split screen runs.</summary>
         internal static bool Uncapped;
+
+        /// <summary>Tests only: a frame cap below the screen's rate (0 = the screen's rate).</summary>
+        internal static int CapTo;
         private static int _rateBefore = int.MinValue;
 
         /// <summary>
@@ -79,6 +82,7 @@ namespace CW.Kex.Couch
                 if (_rateBefore == int.MinValue) _rateBefore = Application.targetFrameRate;
                 int hz = Screen.currentResolution.refreshRate;
                 if (hz < 30 || hz > 360) hz = 60;
+                if (CapTo > 0) hz = CapTo;
                 if (Application.targetFrameRate != hz) Application.targetFrameRate = hz;
             }
             else if (_rateBefore != int.MinValue)

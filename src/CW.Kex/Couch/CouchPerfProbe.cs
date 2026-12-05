@@ -110,6 +110,22 @@ namespace CW.Kex.Couch
                 _special = KexConfig.SmoothHosting.Value ? string.Empty : "stock hosting";
                 return true;
             }
+            if (key == "prio")
+            {
+                // This copy's share of the processor against the other copies.
+                var self = System.Diagnostics.Process.GetCurrentProcess();
+                self.PriorityClass = value == "above" ? System.Diagnostics.ProcessPriorityClass.AboveNormal
+                                   : value == "below" ? System.Diagnostics.ProcessPriorityClass.BelowNormal
+                                   : System.Diagnostics.ProcessPriorityClass.Normal;
+                _special = value == "normal" ? string.Empty : "priority " + value;
+                return true;
+            }
+            if (key == "cap" && int.TryParse(value, out n))
+            {
+                Couch.CapTo = n;
+                _special = n > 0 ? "capped at " + n : string.Empty;
+                return true;
+            }
             if (key == "uncapped")
             {
                 Couch.Uncapped = value == "1";

@@ -453,15 +453,13 @@ namespace CW.Kex.SelfTest
             string[][] steps =
             {
                 new[] { "lighter picture while split (the default)", "reset" },
-                new[] { "lighter picture, stock hosting", "smooth=0|reset" },
-                new[] { "lighter picture (the default), again", "smooth=1|reset" },
-                new[] { "lighter picture, stock hosting, again", "smooth=0|reset" },
-                new[] { "lighter picture (the default), a third time", "smooth=1|reset" },
-                new[] { "full picture", "lighter=0" },
-                new[] { "lighter picture, bots held still", "lighter=1\nbots=0|lighter=1" },
-                new[] { "lighter picture, only player one draws", "bots=1|cameras=0" },
-                new[] { "lighter picture, only the other players draw", "cameras=0|cameras=1" },
-                new[] { "lighter picture again", "cameras=1|reset" },
+                new[] { "player one ahead of the others for the processor", "prio=above|reset" },
+                new[] { "the default, again", "prio=normal|reset" },
+                new[] { "the other players held to 24 frames", "reset|cap=24" },
+                new[] { "player one ahead and the others held to 24", "prio=above|cap=24" },
+                new[] { "the default, a third time", "prio=normal|cap=0" },
+                new[] { "the other players behind player one for the processor", "reset|prio=below" },
+                new[] { "the default, a fourth time", "reset|prio=normal" },
             };
             foreach (string[] step in steps)
             {

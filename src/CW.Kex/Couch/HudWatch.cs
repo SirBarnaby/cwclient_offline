@@ -4,7 +4,7 @@ using HarmonyLib;
 namespace CW.Kex.Couch
 {
     /// <summary>
-    /// For the self-tests only (<c>-kexselftest</c>, or a player's copy started with <c>-kexseattest</c>):
+    /// For the self-tests only (<c>-kexselftest</c> or its flag file, or a player's copy started for a test):
     /// whether this copy draws the game's in-match interface, and if not, which way its GUI pass went.
     /// Only counts; changes nothing; never patched in normal play.
     /// </summary>
@@ -12,7 +12,9 @@ namespace CW.Kex.Couch
     {
         private static readonly bool Wanted =
             Array.IndexOf(Environment.GetCommandLineArgs(), "-kexselftest") >= 0
-            || Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseattest") >= 0;
+            || Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseattest") >= 0
+            || Array.IndexOf(Environment.GetCommandLineArgs(), "-kexseatlive") >= 0
+            || System.IO.File.Exists(System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "kex-selftest.flag"));
 
         private static int _calls, _entered, _menuBranch, _popupBranch, _gameBranch, _noBranch;
         private static string _thrown = string.Empty;
