@@ -54,6 +54,7 @@ namespace CW.Kex.Couch
         /// <summary>Every frame (CouchRunner.Update).</summary>
         internal static void Tick()
         {
+            KeepSignedIn();
             CouchInput.Upkeep();
             CouchPace.Tick();
             Pace();
@@ -85,6 +86,20 @@ namespace CW.Kex.Couch
                 Application.targetFrameRate = _rateBefore;
                 _rateBefore = int.MinValue;
             }
+        }
+
+        /// <summary>
+        /// The game draws its in-match interface only while it counts itself signed in; otherwise its
+        /// GUI pass goes to the sign-in window, which is closed, and the match is played with no
+        /// interface at all. Its own sign-in button sets that, but a sign-in that reached the game
+        /// another way (a player's copy, a remembered session) loaded the profile without it, in about
+        /// half the split screen starts. A loaded profile is a signed-in player.
+        /// </summary>
+        private static void KeepSignedIn()
+        {
+            if (Main.StandaloneLogined || !LoadProfile.profileLoaded || !CVars.IsStandaloneRealm) return;
+            Main.StandaloneLogined = true;
+            Plugin.Log.LogInfo((IsSeat ? "player " + Seat : "this copy") + ": profile loaded without the game counting it signed in; counted signed in now (in-match interface)");
         }
 
         internal static void Quitting()
