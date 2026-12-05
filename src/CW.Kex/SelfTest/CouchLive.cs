@@ -174,9 +174,9 @@ namespace CW.Kex.SelfTest
             // until no cursor has moved for a second, so a check never takes that for another player's mouse.
             for (int i = 0; i < 10; i++)
             {
-                string before = AllCursors();
+                string before = CursorsNow();
                 yield return Wait(1f);
-                if (AllCursors() == before) break;
+                if (CursorsNow() == before) break;
             }
             yield return LiveCursors("menu");
             if (LiveStop()) yield break;
@@ -697,7 +697,7 @@ namespace CW.Kex.SelfTest
             return s != null && long.TryParse(s["time"], out ticks) && Math.Abs(DateTime.Now.Ticks - ticks) < TimeSpan.TicksPerSecond * 2;
         }
 
-        private static string AllCursors()
+        private static string CursorsNow()
         {
             var b = new System.Text.StringBuilder();
             for (int p = 1; p <= LivePlayers; p++) { int[] c = CursorOf(p); b.Append(c[0]).Append(',').Append(c[1]).Append(' '); }
