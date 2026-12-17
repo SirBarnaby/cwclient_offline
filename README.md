@@ -68,7 +68,7 @@ This repository has the plugins' source code. It does **not** include the game. 
 
 - the Contract Wars PC client, version **1.6797**, with [BepInEx 5](https://github.com/BepInEx/BepInEx/releases)
 - the `CW.ClientEmu` plugin from [CW.Patches](https://github.com/EFT-SDK/CW.Patches), which points the game at a local server
-- [CW.Server](https://github.com/EFT-SDK/CW.Server), the community server that runs on your PC
+- [CW.Server](https://github.com/EFT-SDK/CW.Server), the community server that runs on your PC (its ready-made ZIP needs the [ASP.NET Core Runtime 9](https://dotnet.microsoft.com/download/dotnet/9.0))
 - the [.NET SDK](https://dotnet.microsoft.com/download), to build the plugins
 
 Then:
@@ -84,7 +84,8 @@ Then:
 
 4. Copy `CW.Kex.dll` and `CW.Bots.dll` from each project's `bin\Release` folder into the game's `BepInEx\plugins` folder.
 5. Put the server in a `CWServer` folder inside the game folder. Copy `src\Play Contract Wars.cmd` next to `CWClient.exe`, and `src\CWServer\choose-port.ps1` into `CWServer`.
-6. Run `Play Contract Wars.cmd`. It starts the server, then the game, and closes the server when you quit.
+6. In `BepInEx\config\com.cw.clientemu.cfg`, set `Host = 127.0.0.1:8099`. The default is an online server, not your own PC. If the file isn't there yet, start the game once and close it.
+7. Run `Play Contract Wars.cmd`. It starts the server, then the game, and closes the server when you quit.
 
 In the main menu, click **CREATE GAME**, choose how many bots you want, and play.
 
@@ -114,6 +115,6 @@ Found a bug or have an idea? Open an [issue](https://github.com/SirBarnaby/cwcli
 
 ## Credits
 
-Contract Wars belongs to its original developers. The local server and the plugin that connects to it are [CW.Server](https://github.com/EFT-SDK/CW.Server) and [CW.Patches](https://github.com/EFT-SDK/CW.Patches) by EFT-SDK. The plugins run on [BepInEx](https://github.com/BepInEx/BepInEx) and [Harmony](https://github.com/pardeike/Harmony), and reverb uses Valve's [Steam Audio](https://github.com/ValveSoftware/steam-audio).
+Contract Wars belongs to its original developers. CW Bots is built on the bots in EFT-SDK's [CW.Patches](https://github.com/EFT-SDK/CW.Patches) and has grown a lot since. The local server and the plugin that connects to it are [CW.Server](https://github.com/EFT-SDK/CW.Server) and [CW.Patches](https://github.com/EFT-SDK/CW.Patches) by EFT-SDK. The plugins run on [BepInEx](https://github.com/BepInEx/BepInEx) and [Harmony](https://github.com/pardeike/Harmony), and reverb uses Valve's [Steam Audio](https://github.com/ValveSoftware/steam-audio).
 
 Like bots in old shooters? See [Barnabots for Max Payne 3](https://github.com/SirBarnaby/maxpayne3_barnabot).
