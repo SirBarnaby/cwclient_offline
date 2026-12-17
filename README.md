@@ -7,6 +7,8 @@
 <p align="center"><em>Contract Wars on your own PC, with bots that prefire, jump-peek and complain in chat.</em></p>
 
 <p align="center">
+  <a href="https://github.com/SirBarnaby/cwclient_offline/releases/latest"><img src="https://img.shields.io/badge/download-v1.11.0-24292f?style=flat" alt="Download version 1.11.0" /></a>
+  &nbsp;
   <a href="#install"><img src="https://img.shields.io/badge/client-1.6797-24292f?style=flat" alt="Contract Wars client 1.6797" /></a>
   &nbsp;
   <img src="https://img.shields.io/badge/bots-up%20to%2029-24292f?style=flat" alt="Up to 29 bots" />
@@ -64,33 +66,23 @@ They keep their names and personalities between matches, so you will start to re
 
 ## Install
 
-This repository has the plugins' source code. It does **not** include the game. You need:
+You need the Contract Wars PC client, version **1.6797**. The download does **not** include the game. Make a copy of the game folder first, so you can always go back.
 
-- the Contract Wars PC client, version **1.6797**, with [BepInEx 5](https://github.com/BepInEx/BepInEx/releases)
-- the `CW.ClientEmu` plugin from [CW.Patches](https://github.com/EFT-SDK/CW.Patches), which points the game at a local server
-- [CW.Server](https://github.com/EFT-SDK/CW.Server), the community server that runs on your PC (its ready-made ZIP needs the [ASP.NET Core Runtime 9](https://dotnet.microsoft.com/download/dotnet/9.0))
-- the [.NET SDK](https://dotnet.microsoft.com/download), to build the plugins
-
-Then:
-
-1. Download this repository (*Code → Download ZIP*) and extract it.
-2. Make a [publicized](https://github.com/BepInEx/BepInEx.AssemblyPublicizer) copy of the game's `CWClient_Data\Managed\Assembly-CSharp.dll` and save it as `lib\Assembly-CSharp.dll`.
-3. Build both plugins, with the path to your own game folder:
-
-   ```powershell
-   dotnet build -c Release src/CW.Kex -p:GameDir="C:\Games\cwclient"
-   dotnet build -c Release src/CW.Bots -p:GameDir="C:\Games\cwclient"
-   ```
-
-4. Copy `CW.Kex.dll` and `CW.Bots.dll` from each project's `bin\Release` folder into the game's `BepInEx\plugins` folder.
-5. Put the server in a `CWServer` folder inside the game folder. Copy `src\Play Contract Wars.cmd` next to `CWClient.exe`, and `src\CWServer\choose-port.ps1` into `CWServer`.
-6. In `BepInEx\config\com.cw.clientemu.cfg`, set `Host = 127.0.0.1:8099`. The default is an online server, not your own PC. If the file isn't there yet, start the game once and close it.
-7. Run `Play Contract Wars.cmd`. It starts the server, then the game, and closes the server when you quit.
+1. Extract `CWClient.zip` from [CW.Patches](https://github.com/EFT-SDK/CW.Patches/releases) into the game folder, next to `CWClient.exe`. It brings BepInEx and the plugin that connects the game to a local server.
+2. Extract `CW.Server.zip` from [CW.Server](https://github.com/EFT-SDK/CW.Server/releases) into a new `CWServer` folder inside the game folder.
+3. Install the [ASP.NET Core Runtime 9 (x64)](https://dotnet.microsoft.com/download/dotnet/9.0), which the server needs.
+4. Extract `ContractWars-Offline-1.11.0.zip` from the [latest release](https://github.com/SirBarnaby/cwclient_offline/releases/latest) into the game folder **last**, and replace files when asked.
+5. Run `Play Contract Wars.cmd`. It starts the server, then the game, and closes the server when you quit.
 
 In the main menu, click **CREATE GAME**, choose how many bots you want, and play.
 
 > [!TIP]
 > For room reverb, copy the 32-bit `phonon.dll` from [Steam Audio 4.6](https://github.com/ValveSoftware/steam-audio/releases) into `BepInEx\plugins\CWKex\`. Everything else works without it.
+
+> [!NOTE]
+> Keep the renderer on **Direct3D 9**, the default. Direct3D 11 needs shader files made from the game's own, which can't be shared here.
+
+Want to build the plugins yourself? The steps are in the [technical guide](docs/TECHNICAL.md#build).
 
 The optional server patch that makes the skill reset button work, the console commands and the notes for plugin authors are in the [technical guide](docs/TECHNICAL.md).
 
